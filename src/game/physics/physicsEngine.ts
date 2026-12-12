@@ -165,7 +165,7 @@ export class PhysicsEngine {
   }
 
   public stepDoors(dt: number): void {
-    this.doors.stepDoors(this.world, dt);
+    this.doors.stepDoors(this.world, dt, this.worldTime);
   }
 
   public stepDummies(dt: number): void {

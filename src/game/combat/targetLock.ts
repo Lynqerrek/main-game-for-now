@@ -95,16 +95,17 @@ export class TargetLockController {
     const isNpcAttacker = Boolean(ctx.selfDummy && ctx.selfDummy.id !== 'player_cj');
     for (const dummy of dummies) {
       if (dummy === ctx.selfDummy) continue;
+      if (ctx.selfDummy?.groupId && dummy.groupId === ctx.selfDummy.groupId) continue;
       const dummyRag = dummy.getActiveRagdoll?.();
       const isRagdollRecovering = dummyRag?.mode === 'GET_UP';
       const isRagdollLimp = dummyRag?.mode === 'LIMP';
-      if (isNpcAttacker && dummy.id === 'player_cj' && (isRagdollLimp || isRagdollRecovering)) {
+      if (isNpcAttacker && (isRagdollLimp || isRagdollRecovering || dummy.health <= 0)) {
         continue;
       }
       if (dummy.health <= 0 && !isRagdollRecovering && !isRagdollLimp) continue;
       if (
-        dummy.baseY > ctx.pos.y + 2.0 ||
-        dummy.baseY + dummy.height < ctx.pos.y - (ctx.grounded ? 0.55 : 1.35)
+        dummy.baseY > ctx.pos.y + 2.25 ||
+        dummy.baseY + dummy.height < ctx.pos.y - (ctx.grounded ? 1.15 : 1.45)
       ) {
         continue;
       }

@@ -1210,13 +1210,16 @@ export class LocomotionController {
       undefined,
       state.selfDummy
     );
-    // GTA-style high-altitude freefall ragdoll when dropping steeply off towers (> ~4.8m drop, unless lining up a ladder catch)
+    // GTA-style high-altitude freefall ragdoll when dropping steeply off towers (> ~4.8m drop, or earlier if staggered off a ledge)
+    const staggeredOffEdge =
+      state.hitStaggerTimer > 0 && state.vel.y <= -6.8 && state.pos.y - dropFloor.y > 1.75;
     if (
       !state.grounded &&
-      state.vel.y <= -13.6 &&
-      state.airborneTime > 0.68 &&
-      state.pos.y - dropFloor.y > 2.0 &&
-      !this.ladder.isNearAnyLadder(state, physics)
+      ((state.vel.y <= -13.6 &&
+        state.airborneTime > 0.68 &&
+        state.pos.y - dropFloor.y > 2.0 &&
+        !this.ladder.isNearAnyLadder(state, physics)) ||
+        staggeredOffEdge)
     ) {
       const moveLen = Math.hypot(state.vel.x, state.vel.z);
       const dirX = moveLen > 0.15 ? state.vel.x / moveLen : Math.sin(state.currentRotation);

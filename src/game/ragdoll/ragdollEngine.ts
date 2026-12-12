@@ -250,6 +250,7 @@ export class RagdollEngine {
     actorRagdoll.allowAutoGetUp = !wasted;
     const nowSec = performance.now() * 0.001;
 
+    let hadDummyPush = false;
     for (const dummy of dummies) {
       if (dummy === excludeDummy) continue;
       if (dummy.health <= 0 && !dummy.getActiveRagdoll?.()) continue;
@@ -268,6 +269,7 @@ export class RagdollEngine {
         isHumanStance ? 0.5 : 0
       );
       if (push) {
+        hadDummyPush = true;
         const pLen = Math.hypot(push.pushX, push.pushZ) || 1;
         const pnx = push.pushX / pLen;
         const pnz = push.pushZ / pLen;
@@ -300,6 +302,9 @@ export class RagdollEngine {
           }
         }
       }
+    }
+    if (hadDummyPush) {
+      actorRagdoll.reconcilePostExternalPush();
     }
 
     actorRagdoll.step(dt);
@@ -369,10 +374,16 @@ export class RagdollEngine {
       (actorRagdoll.mode === 'GET_UP' || pelClearance < 0.56);
     rotationRef.grounded = ragState.onGround;
 
-    // Track pelvis smoothly without jarring camera height snaps
-    const getUpAnchorOffset = actorRagdoll.mode === 'GET_UP'
-      ? (actorRagdoll.isGetUpLowRoof() ? 0.43 : 0.88)
-      : 0.28;
+    // Track pelvis smoothly without jarring height snaps when transitioning from ground LIMP into GET_UP
+    const targetStandOffset = actorRagdoll.isGetUpLowRoof() ? 0.43 : 0.88;
+    const getUpAnchorOffset =
+      actorRagdoll.mode === 'GET_UP'
+        ? THREE.MathUtils.lerp(
+            0.28,
+            targetStandOffset,
+            THREE.MathUtils.smoothstep(actorRagdoll.getGetUpProgress(), 0.0, 0.72)
+          )
+        : 0.28;
     const targetAnchorY = Math.max(ragFloor.y, this.pelvisTmp.y - getUpAnchorOffset);
     pos.x = this.pelvisTmp.x;
     pos.z = this.pelvisTmp.z;

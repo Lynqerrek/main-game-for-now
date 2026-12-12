@@ -192,6 +192,7 @@ export interface SwingingDoor {
   closedDirX: number;
   closedDirZ: number;
   angle: number;
+  prevAngle?: number;
   angularVel: number;
   minAngle: number;
   maxAngle: number;
@@ -225,6 +226,7 @@ export interface StrikeHitResult {
 export interface FightingDummy {
   id: string;
   kind?: 'post' | 'human';
+  groupId?: string;
   root: THREE.Group;
   bodyPivot: THREE.Group;
   x: number;

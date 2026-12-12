@@ -132,11 +132,11 @@ export class ImpactEvaluator {
     const isKick = isFrontPushKick || isRoundhouseKick || isLowLegKick || isStomp;
     const isLegStrike = isKick || isClinchKnee;
     const punchHeightBottom = !ctx.grounded
-      ? ctx.pos.y - 1.15
+      ? ctx.pos.y - 1.25
       : isStomp || isDownBackfist
-      ? ctx.pos.y - 0.65
-      : ctx.pos.y - 0.15;
-    const punchHeightTop = ctx.pos.y + (ctx.crouching ? 1.25 : 2.02);
+      ? ctx.pos.y - 0.72
+      : ctx.pos.y - 0.45;
+    const punchHeightTop = ctx.pos.y + (ctx.crouching ? 1.32 : 2.15);
     const isLeftSide =
       isJab ||
       state.punchType === 'LEFT_HOOK' ||
@@ -211,10 +211,11 @@ export class ImpactEvaluator {
           if (pass === 0 && dummy !== locked) continue;
           if (pass === 1 && dummy === locked) continue;
           if (dummy === ctx.selfDummy) continue;
+          if (ctx.selfDummy?.groupId && dummy.groupId === ctx.selfDummy.groupId) continue;
           const dummyRag = dummy.getActiveRagdoll?.();
           const isGettingUp = dummyRag?.mode === 'GET_UP';
           const isActiveLimp = dummyRag?.mode === 'LIMP';
-          if (isNpcAttacker && dummy.id === 'player_cj' && (isActiveLimp || isGettingUp)) {
+          if (isNpcAttacker && (isActiveLimp || isGettingUp || dummy.health <= 0)) {
             continue;
           }
           if (dummy.health <= 0 && !isGettingUp && !isActiveLimp) continue;

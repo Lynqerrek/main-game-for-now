@@ -21,7 +21,15 @@ import {
   StrikeHitPayload,
   StrikeHitResult,
 } from '../types';
-import { CharacterControlIntent, createDefaultControlIntent, PedRole } from './types';
+import {
+  CharacterControlIntent,
+  createDefaultControlIntent,
+  getCombatSkillTier,
+  NpcCombatSkillTier,
+  NpcMood,
+  NpcTemperament,
+  PedRole,
+} from './types';
 
 const { STEP_UP_MAX_GROUNDED, STEP_UP_MAX_AIR } = PHYSICS_CONSTANTS;
 
@@ -43,6 +51,11 @@ export interface PedActorConfig {
   id: string;
   title: string;
   role: PedRole;
+  groupId?: string;
+  temperament?: NpcTemperament;
+  bravery?: number;
+  combatSkill?: number;
+  combatSkillRange?: [number, number];
   spawnPos: THREE.Vector3;
   spawnYaw: number;
   style?: PlayerRigStyleOptions;
@@ -64,6 +77,17 @@ export interface PedActorConfig {
   onSpawnImpactFx: (x: number, y: number, z: number, strength: number) => void;
   onCameraImpactVel: (delta: number) => void;
   onWasted?: () => void;
+  onStrikeReceived?: (
+    victim: PedActor,
+    attackerDummy: FightingDummy | undefined,
+    knockdown: boolean,
+    wastedNow: boolean
+  ) => void;
+  onImpulseReceived?: (
+    victim: PedActor,
+    strength: number,
+    knockdown: boolean
+  ) => void;
   onTriggerAirKick?: () => void;
 }
 
@@ -75,8 +99,18 @@ export class PedActor {
   public readonly id: string;
   public readonly title: string;
   public readonly role: PedRole;
+  public readonly groupId: string;
+  public readonly temperament: NpcTemperament;
+  public readonly bravery: number;
+  public combatSkill = 0.5;
+  public combatSkillTier: NpcCombatSkillTier = 'SCRAPPER';
   public readonly hasDuffelBag: boolean;
   public readonly showOverheadHud: boolean;
+
+  private readonly explicitCombatSkill?: number;
+  private readonly combatSkillRange: [number, number];
+  private readonly baseOutgoingDamageMult: number;
+  private readonly baseOutgoingBalanceMult: number;
 
   public readonly rig: PlayerRig;
   public readonly combat: CombatEngine;
@@ -91,7 +125,14 @@ export class PedActor {
   public readonly spawnYaw: number;
 
   public damageReceivedSeq = 0;
+  public impulseReceivedSeq = 0;
   public lastHitTimestamp = -999;
+  public lastAttackerDummyId: string | null = null;
+  public timesKnockedOut = 0;
+  public postKoPeaceTimer = 0;
+  public aiMood: NpcMood = 'CALM';
+  public aiStatusLabel = '';
+  public aiTargetActorId: string | null = null;
 
   private readonly physics: PhysicsEngine;
   private readonly ragdollEngine: RagdollEngine;
@@ -99,6 +140,8 @@ export class PedActor {
   private readonly onSpawnImpactFx: (x: number, y: number, z: number, strength: number) => void;
   private readonly onCameraImpactVel: (delta: number) => void;
   private readonly onWastedCb?: () => void;
+  private readonly onStrikeReceivedCb?: PedActorConfig['onStrikeReceived'];
+  private readonly onImpulseReceivedCb?: PedActorConfig['onImpulseReceived'];
   private readonly onTriggerAirKickCb?: () => void;
 
   private readonly hudRoot: THREE.Group | null = null;
@@ -162,6 +205,32 @@ export class PedActor {
     this.id = cfg.id;
     this.title = cfg.title;
     this.role = cfg.role;
+    this.groupId = cfg.groupId ?? (cfg.role === 'player' ? 'player_grove' : cfg.id);
+    this.temperament =
+      cfg.temperament ??
+      (cfg.role === 'civilian_npc'
+        ? 'timid'
+        : cfg.role === 'fighter_npc'
+        ? 'aggressive'
+        : 'balanced');
+    this.bravery =
+      cfg.bravery ??
+      (this.temperament === 'aggressive' ? 0.86 : this.temperament === 'timid' ? 0.18 : 0.52);
+    this.explicitCombatSkill = cfg.combatSkill;
+    this.combatSkillRange =
+      cfg.combatSkillRange ??
+      (cfg.role === 'player'
+        ? [0.8, 0.8]
+        : cfg.role === 'civilian_npc'
+        ? [0.14, 0.44]
+        : cfg.role === 'parkour_npc'
+        ? [0.34, 0.72]
+        : this.temperament === 'aggressive'
+        ? [0.38, 0.96]
+        : [0.26, 0.88]);
+    this.baseOutgoingDamageMult = cfg.outgoingDamageMult ?? 1.0;
+    this.baseOutgoingBalanceMult = cfg.outgoingBalanceMult ?? 1.0;
+
     this.hasDuffelBag = cfg.hasDuffelBag;
     this.showOverheadHud = cfg.showOverheadHud;
     this.physics = cfg.physics;
@@ -170,6 +239,8 @@ export class PedActor {
     this.onSpawnImpactFx = cfg.onSpawnImpactFx;
     this.onCameraImpactVel = cfg.onCameraImpactVel;
     this.onWastedCb = cfg.onWasted;
+    this.onStrikeReceivedCb = cfg.onStrikeReceived;
+    this.onImpulseReceivedCb = cfg.onImpulseReceived;
     this.onTriggerAirKickCb = cfg.onTriggerAirKick;
 
     this.spawnPos.copy(cfg.spawnPos);
@@ -187,8 +258,7 @@ export class PedActor {
     this.combat = new CombatEngine(this.physics);
     this.movement = new MovementEngine(this.physics, this.ragdollEngine, this.combat);
     this.movement.infiniteHealth = Boolean(cfg.infiniteHealth);
-    this.movement.outgoingDamageMult = cfg.outgoingDamageMult ?? 1.0;
-    this.movement.outgoingBalanceMult = cfg.outgoingBalanceMult ?? 1.0;
+    this.applyRandomCombatSkill();
     this.movement.pos.copy(this.spawnPos);
     this.movement.currentRotation = this.spawnYaw;
     this.movement.aimingRotation = this.spawnYaw;
@@ -330,6 +400,7 @@ export class PedActor {
     const dummyObj: FightingDummy = {
       id: this.id,
       kind: 'human',
+      groupId: this.groupId,
       root: this.rig.joints.root,
       bodyPivot: this.rig.joints.rollPivot,
       x: this.spawnPos.x,
@@ -399,6 +470,7 @@ export class PedActor {
         this.rig.joints.rightKnee.getWorldPosition(out.R_LEG);
       },
       applyStrikeHit: (hit: StrikeHitPayload): StrikeHitResult => {
+        const wasWasted = this.movement.wasted;
         const res = this.movement.applyIncomingStrikeHit(
           hit,
           this.ragdoll,
@@ -412,6 +484,22 @@ export class PedActor {
         );
         this.damageReceivedSeq++;
         this.lastHitTimestamp = performance.now() * 0.001;
+        this.lastAttackerDummyId = hit.attackerDummy?.id ?? null;
+        const newlyWasted = !wasWasted && this.movement.wasted;
+        if (newlyWasted) {
+          this.timesKnockedOut++;
+          this.postKoPeaceTimer = 18.0;
+        }
+        this.onStrikeReceivedCb?.(
+          this,
+          hit.attackerDummy ?? undefined,
+          res.knockdown,
+          newlyWasted
+        );
+        if (newlyWasted) {
+          this.lastAttackerDummyId = null;
+          this.aiTargetActorId = null;
+        }
         dummyObj.health = this.movement.health;
         dummyObj.maxHealth = this.movement.maxHealth;
         if (res.dealtDamage > 0) {
@@ -449,7 +537,7 @@ export class PedActor {
         hitBodyPart,
         isAirborneStrike = false
       ) => {
-        this.movement.applyExternalImpulseHit(
+        const knocked = this.movement.applyExternalImpulseHit(
           impWorldX,
           impWorldY,
           impWorldZ,
@@ -461,8 +549,9 @@ export class PedActor {
           hitBodyPart,
           isAirborneStrike
         );
-        this.damageReceivedSeq++;
+        this.impulseReceivedSeq++;
         this.lastHitTimestamp = performance.now() * 0.001;
+        this.onImpulseReceivedCb?.(this, strength, knocked);
         dummyObj.health = this.movement.health;
         dummyObj.updateHealthBar();
       },
@@ -509,6 +598,9 @@ export class PedActor {
   }
 
   public step(dt: number, nowSec: number): void {
+    if (this.postKoPeaceTimer > 0) {
+      this.postKoPeaceTimer = Math.max(0, this.postKoPeaceTimer - dt);
+    }
     const mInput = this.movementStepInput;
     mInput.intent = this.intent;
     mInput.settings = this.settings;
@@ -642,19 +734,55 @@ export class PedActor {
     this.movement.health = this.movement.maxHealth;
     this.movement.recentDamage = 0;
     this.movement.recentDamageTimer = 0;
+    this.lastAttackerDummyId = null;
+    this.lastHitTimestamp = -999;
+    this.aiTargetActorId = null;
+    this.aiMood = 'CALM';
+    this.postKoPeaceTimer = 18.0;
     this.dummy.health = this.movement.maxHealth;
     this.dummy.lastDamageDealt = 0;
     this.dummy.lastHitBodyPart = undefined;
     this.updateOverheadHud(true);
   }
 
+  private applyRandomCombatSkill(): void {
+    const [minS, maxS] = this.combatSkillRange;
+    const lo = THREE.MathUtils.clamp(Math.min(minS, maxS), 0.08, 1.0);
+    const hi = THREE.MathUtils.clamp(Math.max(minS, maxS), lo, 1.0);
+    const raw =
+      this.explicitCombatSkill !== undefined
+        ? THREE.MathUtils.clamp(this.explicitCombatSkill, 0.08, 1.0)
+        : lo + Math.random() * (hi - lo);
+    this.combatSkill = raw;
+    this.combatSkillTier = getCombatSkillTier(raw);
+    if (this.role === 'player') {
+      this.movement.outgoingDamageMult = this.baseOutgoingDamageMult;
+      this.movement.outgoingBalanceMult = this.baseOutgoingBalanceMult;
+    } else {
+      this.movement.outgoingDamageMult = this.baseOutgoingDamageMult * (0.78 + raw * 0.44);
+      this.movement.outgoingBalanceMult = this.baseOutgoingBalanceMult * (0.80 + raw * 0.40);
+    }
+  }
+
   public reset(): void {
     this.movement.reset(this.settings, this.ragdoll, this.spawnPos, this.spawnYaw);
+    if (this.role !== 'player' && this.explicitCombatSkill === undefined) {
+      this.applyRandomCombatSkill();
+    }
     this.intent.moveX = 0;
     this.intent.moveZ = 0;
     this.intent.walkHeld = false;
     this.intent.sprintHeld = false;
     this.intent.lookBehind = false;
+    this.damageReceivedSeq = 0;
+    this.impulseReceivedSeq = 0;
+    this.lastHitTimestamp = -999;
+    this.lastAttackerDummyId = null;
+    this.timesKnockedOut = 0;
+    this.postKoPeaceTimer = 0;
+    this.aiMood = 'CALM';
+    this.aiStatusLabel = '';
+    this.aiTargetActorId = null;
     resetPlayerJointsToRest(this.rig.joints);
     this.rig.applyBodyStats(this.settings.muscle, this.settings.fat);
     this.rig.joints.root.position.copy(this.movement.pos);
@@ -693,8 +821,11 @@ export class PedActor {
     if (this.movement.landHardTimer > 0) return 'ROLLING';
     if (this.movement.exhaustedTimer > 0) return 'EXHAUSTED';
     if (this.combat.punchTimer > 0) return 'STRIKING';
+    if (this.aiStatusLabel) return this.aiStatusLabel;
     if (this.combat.attackModeActive) return 'GUARD / FIGHT';
-    return this.role === 'parkour_npc' ? 'PATROL' : 'READY';
+    const baseTag =
+      this.role === 'parkour_npc' ? 'PATROL' : this.role === 'civilian_npc' ? 'PED' : 'CHILL';
+    return `${baseTag} · ${this.combatSkillTier}`;
   }
 
   private stepOverheadHud(dt: number): void {
@@ -784,8 +915,12 @@ export class PedActor {
       ? 'rgba(78, 168, 79, 0.85)'
       : isTripped || isExhausted
       ? 'rgba(251, 191, 36, 0.85)'
-      : isKO || flash > 0.1
-      ? 'rgba(248, 113, 113, 0.85)'
+      : isKO || flash > 0.1 || this.aiMood === 'COMBAT'
+      ? 'rgba(248, 113, 113, 0.88)'
+      : this.aiMood === 'SCARED' || this.aiMood === 'CORNERED'
+      ? 'rgba(56, 189, 248, 0.88)'
+      : this.aiMood === 'WARY' || this.aiMood === 'CONFRONTING'
+      ? 'rgba(251, 191, 36, 0.85)'
       : isRolling
       ? 'rgba(56, 189, 248, 0.85)'
       : isGuard

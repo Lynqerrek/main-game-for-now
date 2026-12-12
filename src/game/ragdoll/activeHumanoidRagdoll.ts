@@ -41,7 +41,7 @@ import {
   SEG_COUNT,
 } from './types';
 import {
-  solveAllProbeContacts,
+  applyDoorImpulses,
   applySweeperImpulses,
   cacheNearbyColliders,
   CylinderObstaclePush,
@@ -51,7 +51,9 @@ import {
   resolveStandingPlayerPush as resolveStandingPlayerPushFn,
   sampleBodySupportHeight as sampleBodySupportHeightFn,
   sampleLocalGround,
+  solveAllProbeContacts,
   solveAllWorldContacts,
+  solveStaticSnapshotContacts,
 } from './worldContacts';
 import {
   applyBodyDeltaQuat,
@@ -60,6 +62,8 @@ import {
   computeCenterOfMass,
   integratePredict,
   solveAllBallJoints,
+  solveAllConeTwistJoints,
+  solveHingeJoint,
   solveXPBDConstraints,
 } from './xpbdSolver';
 
@@ -540,6 +544,28 @@ export class ActiveHumanoidRagdoll {
     syncBonesToRigFn(ctx);
   }
 
+  public reconcilePostExternalPush(): void {
+    const ctx = this.ctx;
+    if (ctx.mode === 'CALM') return;
+    cacheNearbyColliders(ctx);
+    for (let pass = 0; pass < 2; pass++) {
+      solveAllBallJoints(ctx);
+      solveAllConeTwistJoints(ctx);
+      solveHingeJoint(ctx, SEG.L_UPPER_ARM, SEG.L_FORE_ARM, -2.35, -0.05);
+      solveHingeJoint(ctx, SEG.R_UPPER_ARM, SEG.R_FORE_ARM, -2.35, -0.05);
+      solveHingeJoint(ctx, SEG.L_THIGH, SEG.L_SHIN, 0.05, 2.42);
+      solveHingeJoint(ctx, SEG.R_THIGH, SEG.R_SHIN, 0.05, 2.42);
+      solveStaticSnapshotContacts(ctx);
+    }
+    solveAllBallJoints(ctx);
+    for (let i = 0; i < SEG_COUNT; i++) {
+      ctx.bodies[i].prevPos.copy(ctx.bodies[i].pos);
+      ctx.bodies[i].prevQuat.copy(ctx.bodies[i].quat);
+    }
+    computeCenterOfMass(ctx);
+    syncBonesToRigFn(ctx);
+  }
+
   public step(dt: number): void {
     const ctx = this.ctx;
     if (ctx.mode === 'CALM') return;
@@ -600,11 +626,12 @@ export class ActiveHumanoidRagdoll {
     for (let s = 0; s < subSteps; s++) {
       applyForcesAndDamping(ctx, subDt);
       integratePredict(ctx, subDt);
-      solveXPBDConstraints(ctx, solveAllWorldContacts);
+      solveXPBDConstraints(ctx, solveAllWorldContacts, solveStaticSnapshotContacts);
       commitVelocities(ctx, subDt);
     }
 
     applySweeperImpulses(ctx);
+    applyDoorImpulses(ctx);
     computeCenterOfMass(ctx);
     const postRefY = ctx.mode === 'ACTIVE_STAND' ? pel.pos.y - 0.82 : pel.pos.y + 0.25;
     ctx.lastGroundCheckY = sampleLocalGround(
@@ -1083,10 +1110,8 @@ export class ActiveHumanoidRagdoll {
     }
 
     if (hadContact) {
-      computeCenterOfMass(ctxA);
-      computeCenterOfMass(ctxB);
-      a.syncBonesToRig();
-      b.syncBonesToRig();
+      a.reconcilePostExternalPush();
+      b.reconcilePostExternalPush();
     }
   }
 }

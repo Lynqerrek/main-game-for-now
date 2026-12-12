@@ -250,6 +250,7 @@ export class MovementEngine implements MovementRuntimeState {
     hasMoveInput: false,
     decelerating: false,
     strikeCommitted: false,
+    hitStaggerActive: false,
     desiredDirX: 0,
     desiredDirZ: 0,
     targetSpeed: 0,
@@ -895,10 +896,21 @@ export class MovementEngine implements MovementRuntimeState {
       this.combat.punchQueued = false;
     }
 
-    const pushSpeed = THREE.MathUtils.clamp(hit.strength * 0.46, 1.2, 4.2);
+    const pushSpeed = THREE.MathUtils.clamp(hit.strength * 0.56, 1.4, 4.6);
     this.vel.x += impNx * pushSpeed;
     this.vel.z += impNz * pushSpeed;
     onCameraImpactVel(-THREE.MathUtils.clamp(hit.strength * 0.35, 1.2, 3.6));
+
+    const wasOnLadder = this.activeLadder;
+    const behindFloor = this.physics.getFloorHeightUnder(
+      this.pos.x + impNx * 0.58,
+      this.pos.z + impNz * 0.58,
+      this.pos.y,
+      0.18,
+      undefined,
+      this.selfDummy
+    );
+    const nearEdgeDrop = this.grounded && this.pos.y - behindFloor.y >= 0.60;
 
     const heavyKickKnock =
       (hit.strikeType === 'FRONT_PUSH_KICK' ||
@@ -909,9 +921,10 @@ export class MovementEngine implements MovementRuntimeState {
 
     const shouldKnockdown =
       this.wasted ||
-      this.activeLadder !== null ||
+      wasOnLadder !== null ||
       this.climbTimer > 0 ||
       hit.isAirborneStrike ||
+      (nearEdgeDrop && hit.strength >= 2.4) ||
       (isLowSweep && hit.strength >= 4.6) ||
       heavyKickKnock ||
       this.hitBalanceDeficit >= 0.92;
@@ -920,16 +933,39 @@ export class MovementEngine implements MovementRuntimeState {
       this.hitBalanceDeficit = 0;
       this.hitStaggerTimer = 0;
       const limpStyle = isLowSweep ? 'LOW_TRIP' : 'STANDARD';
+      let fallDirX = impNx;
+      let fallDirZ = impNz;
+      let fallVx = this.vel.x + impNx * (nearEdgeDrop ? 3.0 : 2.2);
+      let fallVy = isLowSweep ? 0.65 : nearEdgeDrop ? 1.1 : 0.45;
+      let fallVz = this.vel.z + impNz * (nearEdgeDrop ? 3.0 : 2.2);
+
+      if (wasOnLadder) {
+        // Push victim cleanly outward away from ladder rungs and prevent immediate re-grab
+        this.pos.x += wasOnLadder.outX * 0.18;
+        this.pos.z += wasOnLadder.outZ * 0.18;
+        const outDot = fallDirX * wasOnLadder.outX + fallDirZ * wasOnLadder.outZ;
+        if (outDot < 0.25) {
+          fallDirX = impNx * 0.45 + wasOnLadder.outX * 0.9;
+          fallDirZ = impNz * 0.45 + wasOnLadder.outZ * 0.9;
+          const fLen = Math.hypot(fallDirX, fallDirZ) || 1;
+          fallDirX /= fLen;
+          fallDirZ /= fLen;
+        }
+        fallVx = fallDirX * Math.max(2.6, Math.hypot(fallVx, fallVz)) + wasOnLadder.outX * 1.4;
+        fallVz = fallDirZ * Math.max(2.6, Math.hypot(fallVx, fallVz)) + wasOnLadder.outZ * 1.4;
+        fallVy = Math.max(fallVy, 0.85);
+      }
+
       this.ragdollBridge.startFallRagdoll(
         this,
         this.ragdollEngine,
         actorRagdoll,
         actorRig,
-        impNx,
-        impNz,
-        this.vel.x + impNx * 2.2,
-        isLowSweep ? 0.52 : 0.42,
-        this.vel.z + impNz * 2.2,
+        fallDirX,
+        fallDirZ,
+        fallVx,
+        fallVy,
+        fallVz,
         true,
         false,
         false,
@@ -938,6 +974,9 @@ export class MovementEngine implements MovementRuntimeState {
         undefined,
         this.combat
       );
+      if (wasOnLadder) {
+        this.ladderCooldownTimer = Math.max(this.ladderCooldownTimer, 1.45);
+      }
       actorRagdoll.applyStandingImpulse(
         hit.impWorldX,
         hit.impWorldY,
@@ -995,22 +1034,62 @@ export class MovementEngine implements MovementRuntimeState {
     this.hitReactionSeq++;
     this.hitStaggerTimer = Math.max(this.hitStaggerTimer, 0.28);
     this.hitBalanceDeficit += THREE.MathUtils.clamp(strength / 6.2, 0.35, 1.15);
-    this.vel.x += nx * Math.min(3.8, strength * 0.55);
-    this.vel.z += nz * Math.min(3.8, strength * 0.55);
+    this.vel.x += nx * Math.min(4.2, strength * 0.62);
+    this.vel.z += nz * Math.min(4.2, strength * 0.62);
 
-    if (this.hitBalanceDeficit >= 0.82 || strength >= 4.2 || isAirborneStrike) {
+    const wasOnLadder = this.activeLadder;
+    const behindFloor = this.physics.getFloorHeightUnder(
+      this.pos.x + nx * 0.58,
+      this.pos.z + nz * 0.58,
+      this.pos.y,
+      0.18,
+      undefined,
+      this.selfDummy
+    );
+    const nearEdgeDrop = this.grounded && this.pos.y - behindFloor.y >= 0.60;
+
+    if (
+      wasOnLadder !== null ||
+      this.climbTimer > 0 ||
+      (nearEdgeDrop && strength >= 2.2) ||
+      this.hitBalanceDeficit >= 0.82 ||
+      strength >= 4.2 ||
+      isAirborneStrike
+    ) {
       this.hitBalanceDeficit = 0;
       this.hitStaggerTimer = 0;
+      let fallDirX = nx;
+      let fallDirZ = nz;
+      let fallVx = this.vel.x + nx * (nearEdgeDrop ? 2.9 : 2.1);
+      let fallVy = nearEdgeDrop ? 1.05 : 0.55;
+      let fallVz = this.vel.z + nz * (nearEdgeDrop ? 2.9 : 2.1);
+
+      if (wasOnLadder) {
+        this.pos.x += wasOnLadder.outX * 0.18;
+        this.pos.z += wasOnLadder.outZ * 0.18;
+        const outDot = fallDirX * wasOnLadder.outX + fallDirZ * wasOnLadder.outZ;
+        if (outDot < 0.25) {
+          fallDirX = nx * 0.45 + wasOnLadder.outX * 0.9;
+          fallDirZ = nz * 0.45 + wasOnLadder.outZ * 0.9;
+          const fLen = Math.hypot(fallDirX, fallDirZ) || 1;
+          fallDirX /= fLen;
+          fallDirZ /= fLen;
+        }
+        fallVx = fallDirX * 2.6 + wasOnLadder.outX * 1.4;
+        fallVz = fallDirZ * 2.6 + wasOnLadder.outZ * 1.4;
+        fallVy = Math.max(fallVy, 0.85);
+      }
+
       this.ragdollBridge.startFallRagdoll(
         this,
         this.ragdollEngine,
         actorRagdoll,
         actorRig,
-        nx,
-        nz,
-        this.vel.x + nx * 2.1,
-        0.55,
-        this.vel.z + nz * 2.1,
+        fallDirX,
+        fallDirZ,
+        fallVx,
+        fallVy,
+        fallVz,
         true,
         false,
         false,
@@ -1019,6 +1098,9 @@ export class MovementEngine implements MovementRuntimeState {
         undefined,
         this.combat
       );
+      if (wasOnLadder) {
+        this.ladderCooldownTimer = Math.max(this.ladderCooldownTimer, 1.45);
+      }
       actorRagdoll.applyStandingImpulse(
         impWorldX,
         impWorldY,
@@ -1627,6 +1709,7 @@ export class MovementEngine implements MovementRuntimeState {
     hv.hasMoveInput = strikeCommitted ? false : dir.hasMoveInput || rollActive || landStepActive;
     hv.decelerating = landStepPassive;
     hv.strikeCommitted = strikeCommitted;
+    hv.hitStaggerActive = this.hitStaggerTimer > 0;
     hv.desiredDirX = integDirX;
     hv.desiredDirZ = integDirZ;
     hv.targetSpeed = targetSpeed;

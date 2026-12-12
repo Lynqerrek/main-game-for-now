@@ -236,13 +236,77 @@ export class DummyAndSweeperPhysics {
 
         if (activeA && !activeB && ragA) {
           if (b.health <= 0) continue;
-          ragA.resolveCylinderObstacle(b.x, b.z, b.radius, b.baseY, b.baseY + b.height);
+          const isHumanB = b.kind === 'human';
+          const push = ragA.resolveCylinderObstacle(
+            b.x,
+            b.z,
+            b.radius,
+            b.baseY,
+            b.baseY + b.height,
+            isHumanB ? 0.45 : 0
+          );
+          if (push) {
+            ragA.reconcilePostExternalPush();
+          }
+          if (push && isHumanB) {
+            const pLen = Math.hypot(push.pushX, push.pushZ) || 1;
+            const pnx = push.pushX / pLen;
+            const pnz = push.pushZ / pLen;
+            const spd = Math.max(0.8, push.speed);
+            b.applyExternalNudge?.(
+              push.pushX * 0.52,
+              push.pushZ * 0.52,
+              pnx * spd * 0.45,
+              pnz * spd * 0.45
+            );
+            if (push.speed >= 2.8 && b.applyHitImpulse) {
+              const nowSec = performance.now() * 0.001;
+              const nextAllowed = this.dummyBumpNextTime.get(b) ?? 0;
+              if (nowSec >= nextAllowed) {
+                this.dummyBumpNextTime.set(b, nowSec + 0.35);
+                const strength = THREE.MathUtils.clamp(push.speed * 1.15, 3.2, 6.8);
+                b.applyHitImpulse(pnx * strength, pnz * strength, strength, false, 0.22);
+              }
+            }
+          }
           continue;
         }
 
         if (!activeA && activeB && ragB) {
           if (a.health <= 0) continue;
-          ragB.resolveCylinderObstacle(a.x, a.z, a.radius, a.baseY, a.baseY + a.height);
+          const isHumanA = a.kind === 'human';
+          const push = ragB.resolveCylinderObstacle(
+            a.x,
+            a.z,
+            a.radius,
+            a.baseY,
+            a.baseY + a.height,
+            isHumanA ? 0.45 : 0
+          );
+          if (push) {
+            ragB.reconcilePostExternalPush();
+          }
+          if (push && isHumanA) {
+            const pLen = Math.hypot(push.pushX, push.pushZ) || 1;
+            const pnx = push.pushX / pLen;
+            const pnz = push.pushZ / pLen;
+            const spd = Math.max(0.8, push.speed);
+            a.applyExternalNudge?.(
+              push.pushX * 0.52,
+              push.pushZ * 0.52,
+              pnx * spd * 0.45,
+              pnz * spd * 0.45
+            );
+            if (push.speed >= 2.8 && a.applyHitImpulse) {
+              const nowSec = performance.now() * 0.001;
+              const nextAllowed = this.dummyBumpNextTime.get(a) ?? 0;
+              if (nowSec >= nextAllowed) {
+                this.dummyBumpNextTime.set(a, nowSec + 0.35);
+                const strength = THREE.MathUtils.clamp(push.speed * 1.15, 3.2, 6.8);
+                a.applyHitImpulse(pnx * strength, pnz * strength, strength, false, 0.22);
+              }
+            }
+          }
           continue;
         }
 

@@ -167,6 +167,7 @@ export interface HorizontalVelocityParams {
   hasMoveInput: boolean;
   decelerating?: boolean;
   strikeCommitted?: boolean;
+  hitStaggerActive?: boolean;
   desiredDirX: number;
   desiredDirZ: number;
   targetSpeed: number;

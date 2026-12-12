@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { FightingDummy } from '../types';
 import {
   AirBangHit,
   DoorBargeEvent,
@@ -12,12 +13,15 @@ import {
  * and character door collisions (high-speed shoulder barge, hand-first push, and capsule fallback).
  */
 export class DoorPhysicsSolver {
-  public stepDoors(world: PhysicsWorldData, dt: number): void {
+  private readonly doorDummyHitNextTime = new WeakMap<FightingDummy, number>();
+
+  public stepDoors(world: PhysicsWorldData, dt: number, worldTime = 0): void {
     for (const door of world.doors) {
+      door.prevAngle = door.angle;
       const kSpring = 4.6;
       const cDamp = 3.1;
       const angAcc = -kSpring * door.angle - cDamp * door.angularVel;
-      door.angularVel += angAcc * dt;
+      door.angularVel = THREE.MathUtils.clamp(door.angularVel + angAcc * dt, -14, 14);
       door.angle += door.angularVel * dt;
       if (door.angle < door.minAngle) {
         door.angle = door.minAngle;
@@ -37,7 +41,7 @@ export class DoorPhysicsSolver {
         door.angularVel = 0;
       }
 
-      // Prevent swinging door from passing through living dummies and shove human dummies on fast swing
+      // Prevent swinging door from passing through living dummies and shove/part human dummies cleanly
       for (const dummy of world.dummies) {
         const rag = dummy.getActiveRagdoll?.();
         if (rag && rag.mode !== 'CALM') continue;
@@ -84,23 +88,39 @@ export class DoorPhysicsSolver {
                 door.angularVel *= -0.25;
               }
             }
-          } else if (doorVelTowardDummy > 0.75 && dummy.applyHitImpulse) {
-            const shove = THREE.MathUtils.clamp(doorVelTowardDummy * 1.15, 1.4, 5.2);
-            dummy.applyHitImpulse(nx * shove, nz * shove, shove, false, 0.2, undefined, 'CHEST');
-            door.angularVel *= 0.55;
-          } else if (doorVelTowardDummy > 0.05 && r > 0.16 && Math.abs(doorDirSign) > 0.25) {
-            const leverage = Math.max(0.32, r);
-            const backSign = doorDirSign >= 0 ? -1 : 1;
-            door.angle = THREE.MathUtils.clamp(
-              door.angle + (backSign * pen * 0.35) / leverage,
-              door.minAngle,
-              door.maxAngle
-            );
-            door.angularVel *= 0.72;
+          } else if (doorVelTowardDummy > 3.85 && dummy.applyHitImpulse) {
+            const nextAllowed = this.doorDummyHitNextTime.get(dummy) ?? 0;
+            if (worldTime >= nextAllowed) {
+              this.doorDummyHitNextTime.set(dummy, worldTime + 0.45);
+              const shove = THREE.MathUtils.clamp(doorVelTowardDummy * 0.95, 2.2, 5.2);
+              dummy.applyHitImpulse(nx * shove, nz * shove, shove, false, 0.22, undefined, 'CHEST');
+              dummy.applyExternalNudge?.(nx * pen * 0.48, nz * pen * 0.48, nx * 0.5, nz * 0.5);
+              door.angularVel *= 0.48;
+            }
+          } else {
+            if (doorVelTowardDummy > 0.05 && r > 0.14 && Math.abs(doorDirSign) > 0.22) {
+              const leverage = Math.max(0.32, r);
+              const backSign = doorDirSign >= 0 ? -1 : 1;
+              door.angle = THREE.MathUtils.clamp(
+                door.angle + (backSign * pen * 0.45) / leverage,
+                door.minAngle,
+                door.maxAngle
+              );
+              door.angularVel *= 0.45;
+            }
+            if (pen > 0.008) {
+              dummy.applyExternalNudge?.(
+                nx * pen * 0.48,
+                nz * pen * 0.48,
+                nx * Math.max(0.2, Math.abs(doorVelTowardDummy) * 0.35),
+                nz * Math.max(0.2, Math.abs(doorVelTowardDummy) * 0.35)
+              );
+            }
           }
         }
       }
 
+      door.angularVel = THREE.MathUtils.clamp(door.angularVel, -14, 14);
       door.pivot.rotation.y = door.angle;
     }
   }
@@ -135,7 +155,6 @@ export class DoorPhysicsSolver {
       opts.doorBargeCooldown <= 0;
     const canHandPush =
       canInteract &&
-      !allowBarge &&
       opts.doorBargeCooldown <= 0;
 
     let bargeEvent: DoorBargeEvent | null = null;
@@ -232,16 +251,16 @@ export class DoorPhysicsSolver {
         }
       }
 
-      // 1. Hand-first door push at arm's reach ahead of the torso
-      if (canHandPush && proj >= 0.14 && proj <= door.width + 0.08) {
+      // 1. Hand-first door push at arm's reach ahead of the torso (runs whenever barge did not fire on this door)
+      if (canHandPush && !bargeEvent && proj >= 0.02 && proj <= door.width + 0.14) {
         const perp = relX * normX + relZ * normZ;
         const sideSign = perp >= 0 ? 1 : -1;
         const absPerp = Math.abs(perp);
-        const handMinDist = (opts.crouching ? 0.46 : 0.52) + door.thickness * 0.5;
+        const handMinDist = (opts.crouching ? 0.52 : 0.62) + door.thickness * 0.5;
         const faceDot = -(fwdX * normX * sideSign + fwdZ * normZ * sideSign);
 
-        if (faceDot > 0.25 && absPerp < handMinDist && absPerp > 0.08) {
-          const pen = Math.min(handMinDist - absPerp, 0.09);
+        if (faceDot > -0.05 && absPerp < handMinDist && absPerp > 0.06) {
+          const pen = Math.min(handMinDist - absPerp, 0.12);
           const pushAlongNorm = -sideSign;
           const rHand = THREE.MathUtils.clamp(
             proj * 0.55 + door.width * 0.72 * 0.45,
@@ -250,7 +269,7 @@ export class DoorPhysicsSolver {
           );
           const leverage = Math.max(0.32, rHand);
           const prevAngle = door.angle;
-          const swingStep = (pushAlongNorm * pen * 0.96) / leverage;
+          const swingStep = (pushAlongNorm * pen * 1.05) / leverage;
           const nextAngle = THREE.MathUtils.clamp(
             prevAngle + swingStep,
             door.minAngle,
@@ -261,16 +280,16 @@ export class DoorPhysicsSolver {
           door.pivot.rotation.y = door.angle;
 
           const inwardSpeed = -(vel.x * normX * sideSign + vel.z * normZ * sideSign);
-          if (inwardSpeed > 0) {
-            const targetAngVel = (pushAlongNorm * inwardSpeed * 1.18) / leverage;
+          if (inwardSpeed > 0.02) {
+            const targetAngVel = (pushAlongNorm * Math.max(inwardSpeed * 1.45, 2.0)) / leverage;
             if (pushAlongNorm > 0) {
               door.angularVel = Math.max(door.angularVel, targetAngVel);
             } else {
               door.angularVel = Math.min(door.angularVel, targetAngVel);
             }
             if (Math.abs(actualStep) > 1e-5) {
-              vel.x += normX * sideSign * inwardSpeed * 0.04;
-              vel.z += normZ * sideSign * inwardSpeed * 0.04;
+              vel.x += normX * sideSign * inwardSpeed * 0.03;
+              vel.z += normZ * sideSign * inwardSpeed * 0.03;
             }
           }
 

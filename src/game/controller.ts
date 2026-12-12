@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { NpcAiBrain, PedActor } from './actor';
+import {
+  createPlayerReputationState,
+  NpcAiBrain,
+  PedActor,
+  PlayerReputationState,
+} from './actor';
 import { buildSanAndreasCameraInput, RockstarCameraRig } from './camera';
 import {
   evaluateClipFrame,
@@ -82,6 +87,8 @@ export class SanAndreasController {
   private npcActors: PedActor[] = [];
   private npcBrains: NpcAiBrain[] = [];
   private allActors: PedActor[] = [];
+  private playerReputation: PlayerReputationState = createPlayerReputationState();
+  private worldTimeSec = 0;
 
   private settings: ControllerSettings;
 
@@ -117,6 +124,7 @@ export class SanAndreasController {
   private cameraBridgeState!: SanAndreasCameraBridgeState;
   private telemetrySnap: HudTelemetry | null = null;
   private lastEmittedTelemetry: HudTelemetry | null = null;
+  private readonly pelvisSyncTmp = new THREE.Vector3();
 
   private cleanupFns: Array<() => void> = [];
 
@@ -238,6 +246,7 @@ export class SanAndreasController {
       id: 'player_cj',
       title: 'CJ',
       role: 'player',
+      groupId: 'player_grove',
       spawnPos: new THREE.Vector3(10, 0.022, 0),
       spawnYaw: -Math.PI / 2,
       muscle: this.settings.muscle,
@@ -256,28 +265,121 @@ export class SanAndreasController {
       onSpawnImpactFx: this.spawnFloorImpact,
       onCameraImpactVel: this.addCameraImpactVel,
       onWasted: this.handleWasted,
+      onStrikeReceived: this.handlePlayerStrikeReceived,
+      onImpulseReceived: this.handlePlayerImpulseReceived,
     });
     this.allActors.push(this.playerActor);
 
-    // 2. Autonomous Sparring Fighter NPC (uses identical movement, climb, ladder, combat & ragdoll systems)
+    // 1b. CJ's Green-Shirted Homies (player_grove -> roam the yard & gang up to defend or back CJ up)
+    const groveHomie1 = new PedActor({
+      id: 'npc_homie_1',
+      title: 'GROVE HOMIE',
+      role: 'fighter_npc',
+      groupId: 'player_grove',
+      temperament: 'balanced',
+      bravery: 0.84,
+      combatSkillRange: [0.30, 0.96],
+      spawnPos: new THREE.Vector3(8.4, 0.022, 2.4),
+      spawnYaw: -Math.PI * 0.75,
+      style: {
+        skinColor: 0x8d5b3e,
+        headTint: 0xe6cbb9,
+        shirtColor: 0x16a34a,
+        jeansColor: 0x1f2937,
+        waistbandColor: 0x4ade80,
+        shoeColor: 0xf5f5f4,
+        shoeLaceColor: 0x15803d,
+        capColor: 0x14532d,
+        capBrimUnderColor: 0x052e16,
+        showCap: true,
+        showShades: false,
+      },
+      muscle: 60,
+      fat: 18,
+      hasDuffelBag: false,
+      showOverheadHud: true,
+      infiniteHealth: false,
+      infiniteStamina: false,
+      outgoingDamageMult: 0.34,
+      outgoingBalanceMult: 0.60,
+      textures: this.textures,
+      physics: this.physics,
+      ragdollEngine: this.ragdollEngine,
+      scene: this.scene,
+      onSpawnImpactFx: this.spawnFloorImpact,
+      onCameraImpactVel: NOOP_CAMERA_VEL,
+      onStrikeReceived: this.handleNpcStrikeReceived,
+      onImpulseReceived: this.handleNpcImpulseReceived,
+    });
+    this.npcActors.push(groveHomie1);
+    this.allActors.push(groveHomie1);
+    this.npcBrains.push(new NpcAiBrain(groveHomie1, this.physics));
+
+    const groveHomie2 = new PedActor({
+      id: 'npc_homie_2',
+      title: 'OG HOMIE',
+      role: 'fighter_npc',
+      groupId: 'player_grove',
+      temperament: 'aggressive',
+      bravery: 0.90,
+      combatSkillRange: [0.34, 0.96],
+      spawnPos: new THREE.Vector3(11.6, 0.022, 2.4),
+      spawnYaw: -Math.PI * 0.35,
+      style: {
+        skinColor: 0x7a4b31,
+        headTint: 0xdec0ac,
+        shirtColor: 0x15803d,
+        jeansColor: 0x1e293b,
+        waistbandColor: 0x86efac,
+        shoeColor: 0x14532d,
+        shoeLaceColor: 0xf5f5f4,
+        showCap: false,
+        showShades: true,
+      },
+      muscle: 68,
+      fat: 22,
+      hasDuffelBag: false,
+      showOverheadHud: true,
+      infiniteHealth: false,
+      infiniteStamina: false,
+      outgoingDamageMult: 0.36,
+      outgoingBalanceMult: 0.62,
+      textures: this.textures,
+      physics: this.physics,
+      ragdollEngine: this.ragdollEngine,
+      scene: this.scene,
+      onSpawnImpactFx: this.spawnFloorImpact,
+      onCameraImpactVel: NOOP_CAMERA_VEL,
+      onStrikeReceived: this.handleNpcStrikeReceived,
+      onImpulseReceived: this.handleNpcImpulseReceived,
+    });
+    this.npcActors.push(groveHomie2);
+    this.allActors.push(groveHomie2);
+    this.npcBrains.push(new NpcAiBrain(groveHomie2, this.physics));
+
+    // 2. Rival Purple Ballas Brawler & His Homie (ballas_crew -> purple shirts, back each other up when attacked)
     const fighterNpc = new PedActor({
       id: 'npc_fighter_1',
-      title: 'SPARRING BRAWLER',
+      title: 'BALLAS BRAWLER',
       role: 'fighter_npc',
-      spawnPos: new THREE.Vector3(5.2, 0.022, -2.0),
+      groupId: 'ballas_crew',
+      temperament: 'aggressive',
+      bravery: 0.90,
+      combatSkillRange: [0.24, 0.96],
+      spawnPos: new THREE.Vector3(3.6, 0.022, -1.8),
       spawnYaw: Math.PI / 2,
       style: {
         skinColor: 0x9c6b4d,
         headTint: 0xead4c5,
-        shirtColor: 0xa62626,
+        shirtColor: 0x7e22ce,
         jeansColor: 0x20242c,
-        waistbandColor: 0xd97706,
-        shoeColor: 0xb91c1c,
+        waistbandColor: 0xc084fc,
+        shoeColor: 0x581c87,
         shoeLaceColor: 0xf5f5f4,
         showCap: false,
         showShades: false,
       },
-      muscle: 68,
+      muscle: 74,
       fat: 22,
       hasDuffelBag: false,
       showOverheadHud: true,
@@ -291,16 +393,65 @@ export class SanAndreasController {
       scene: this.scene,
       onSpawnImpactFx: this.spawnFloorImpact,
       onCameraImpactVel: NOOP_CAMERA_VEL,
+      onStrikeReceived: this.handleNpcStrikeReceived,
+      onImpulseReceived: this.handleNpcImpulseReceived,
     });
     this.npcActors.push(fighterNpc);
     this.allActors.push(fighterNpc);
     this.npcBrains.push(new NpcAiBrain(fighterNpc, this.physics));
 
-    // 3. Autonomous Parkour & Watchtower NPC (climbs crates, vaults walls, opens swinging door, climbs watchtower ladder)
+    const ballasFriendNpc = new PedActor({
+      id: 'npc_fighter_2',
+      title: 'BALLAS HOMIE',
+      role: 'fighter_npc',
+      groupId: 'ballas_crew',
+      temperament: 'balanced',
+      bravery: 0.72,
+      combatSkillRange: [0.22, 0.92],
+      spawnPos: new THREE.Vector3(1.2, 0.14, -4.6),
+      spawnYaw: Math.PI / 3,
+      style: {
+        skinColor: 0x8d5b3e,
+        headTint: 0xe6cbb9,
+        shirtColor: 0x6b21a8,
+        jeansColor: 0x1f2937,
+        waistbandColor: 0xd8b4fe,
+        shoeColor: 0x4c1d95,
+        shoeLaceColor: 0xf5f5f4,
+        capColor: 0x581c87,
+        capBrimUnderColor: 0x3b0764,
+        showCap: true,
+        showShades: true,
+      },
+      muscle: 58,
+      fat: 20,
+      hasDuffelBag: false,
+      showOverheadHud: true,
+      infiniteHealth: false,
+      infiniteStamina: false,
+      outgoingDamageMult: 0.32,
+      outgoingBalanceMult: 0.58,
+      textures: this.textures,
+      physics: this.physics,
+      ragdollEngine: this.ragdollEngine,
+      scene: this.scene,
+      onSpawnImpactFx: this.spawnFloorImpact,
+      onCameraImpactVel: NOOP_CAMERA_VEL,
+      onStrikeReceived: this.handleNpcStrikeReceived,
+      onImpulseReceived: this.handleNpcImpulseReceived,
+    });
+    this.npcActors.push(ballasFriendNpc);
+    this.allActors.push(ballasFriendNpc);
+    this.npcBrains.push(new NpcAiBrain(ballasFriendNpc, this.physics));
+
+    // 3. Autonomous Parkour & Watchtower NPC (climbs crates, vaults walls, opens swinging door cleanly, climbs ladder)
     const parkourNpc = new PedActor({
       id: 'npc_parkour_1',
       title: 'PARKOUR RUNNER',
       role: 'parkour_npc',
+      groupId: 'runners',
+      temperament: 'balanced',
+      bravery: 0.52,
       spawnPos: new THREE.Vector3(-2.0, 0.14, -8.2),
       spawnYaw: Math.PI / 2,
       style: {
@@ -330,10 +481,97 @@ export class SanAndreasController {
       scene: this.scene,
       onSpawnImpactFx: this.spawnFloorImpact,
       onCameraImpactVel: NOOP_CAMERA_VEL,
+      onStrikeReceived: this.handleNpcStrikeReceived,
+      onImpulseReceived: this.handleNpcImpulseReceived,
     });
     this.npcActors.push(parkourNpc);
     this.allActors.push(parkourNpc);
     this.npcBrains.push(new NpcAiBrain(parkourNpc, this.physics));
+
+    // 4. Timid Sidewalk Pedestrian (gets intimidated by high-muscle/violent CJ or nearby brawls and flees)
+    const civilianNpc = new PedActor({
+      id: 'npc_civilian_1',
+      title: 'NERVOUS PED',
+      role: 'civilian_npc',
+      groupId: 'civilians',
+      temperament: 'timid',
+      bravery: 0.16,
+      spawnPos: new THREE.Vector3(11.5, 0.14, -7.8),
+      spawnYaw: -Math.PI / 2,
+      style: {
+        skinColor: 0xc99c7c,
+        headTint: 0xf8e5d8,
+        shirtColor: 0xd97706,
+        jeansColor: 0x4b5563,
+        waistbandColor: 0xfef3c7,
+        shoeColor: 0x374151,
+        shoeLaceColor: 0xf9fafb,
+        showCap: false,
+        showShades: false,
+      },
+      muscle: 24,
+      fat: 30,
+      hasDuffelBag: false,
+      showOverheadHud: true,
+      infiniteHealth: false,
+      infiniteStamina: false,
+      outgoingDamageMult: 0.22,
+      outgoingBalanceMult: 0.42,
+      textures: this.textures,
+      physics: this.physics,
+      ragdollEngine: this.ragdollEngine,
+      scene: this.scene,
+      onSpawnImpactFx: this.spawnFloorImpact,
+      onCameraImpactVel: NOOP_CAMERA_VEL,
+      onStrikeReceived: this.handleNpcStrikeReceived,
+      onImpulseReceived: this.handleNpcImpulseReceived,
+    });
+    this.npcActors.push(civilianNpc);
+    this.allActors.push(civilianNpc);
+    this.npcBrains.push(new NpcAiBrain(civilianNpc, this.physics));
+
+    // 5. Watchtower Bouncer near crates & watchtower ladder (territorial/aggressive, independent group)
+    const bouncerNpc = new PedActor({
+      id: 'npc_tough_1',
+      title: 'TOWER BOUNCER',
+      role: 'fighter_npc',
+      groupId: 'yard_toughs',
+      temperament: 'aggressive',
+      bravery: 0.92,
+      combatSkillRange: [0.54, 0.98],
+      spawnPos: new THREE.Vector3(24.2, 0.022, 2.5),
+      spawnYaw: -Math.PI / 2,
+      style: {
+        skinColor: 0x6f4631,
+        headTint: 0xd9bfa9,
+        shirtColor: 0x18181b,
+        jeansColor: 0x27272a,
+        waistbandColor: 0xef4444,
+        shoeColor: 0x09090b,
+        shoeLaceColor: 0xe4e4e7,
+        showCap: false,
+        showShades: true,
+      },
+      muscle: 84,
+      fat: 26,
+      hasDuffelBag: false,
+      showOverheadHud: true,
+      infiniteHealth: false,
+      infiniteStamina: false,
+      outgoingDamageMult: 0.38,
+      outgoingBalanceMult: 0.65,
+      textures: this.textures,
+      physics: this.physics,
+      ragdollEngine: this.ragdollEngine,
+      scene: this.scene,
+      onSpawnImpactFx: this.spawnFloorImpact,
+      onCameraImpactVel: NOOP_CAMERA_VEL,
+      onStrikeReceived: this.handleNpcStrikeReceived,
+      onImpulseReceived: this.handleNpcImpulseReceived,
+    });
+    this.npcActors.push(bouncerNpc);
+    this.allActors.push(bouncerNpc);
+    this.npcBrains.push(new NpcAiBrain(bouncerNpc, this.physics));
 
     this.initImpactFx();
 
@@ -341,6 +579,104 @@ export class SanAndreasController {
       this.renderer.compile(this.scene, this.camera);
     }
   }
+
+  private handlePlayerStrikeReceived = (
+    _victim: PedActor,
+    attackerDummy: { id: string; groupId?: string } | undefined
+  ): void => {
+    if (
+      attackerDummy &&
+      attackerDummy.id !== this.playerActor.id &&
+      attackerDummy.groupId !== this.playerActor.groupId
+    ) {
+      this.playerReputation.lastPlayerAttackerId = attackerDummy.id;
+      this.playerReputation.lastPlayerAttackedTime = this.worldTimeSec;
+    }
+  };
+
+  private handlePlayerImpulseReceived = (
+    _victim: PedActor,
+    strength: number,
+    knockdown: boolean
+  ): void => {
+    if (!knockdown && strength < 2.5) return;
+    let closestEnemy: PedActor | null = null;
+    let closestDist = 3.2;
+    for (let i = 0; i < this.npcActors.length; i++) {
+      const npc = this.npcActors[i];
+      if (npc.movement.wasted || npc.groupId === this.playerActor.groupId) continue;
+      const d = npc.movement.pos.distanceTo(this.playerActor.movement.pos);
+      if (d < closestDist) {
+        closestDist = d;
+        closestEnemy = npc;
+      }
+    }
+    if (closestEnemy) {
+      this.playerReputation.lastPlayerAttackerId = closestEnemy.id;
+      this.playerReputation.lastPlayerAttackedTime = this.worldTimeSec;
+    }
+  };
+
+  private handleNpcStrikeReceived = (
+    victim: PedActor,
+    attackerDummy: { id: string } | undefined,
+    _knockdown: boolean,
+    wastedNow: boolean
+  ): void => {
+    if (attackerDummy) {
+      this.playerReputation.lastViolenceTime = this.worldTimeSec;
+      this.playerReputation.lastViolencePos.copy(victim.movement.pos);
+      this.playerReputation.lastAttackerId = attackerDummy.id;
+      this.playerReputation.lastVictimId = victim.id;
+      this.playerReputation.lastVictimGroupId = victim.groupId;
+
+      if (attackerDummy.id === this.playerActor.id) {
+        if (victim.aiMood !== 'COMBAT') {
+          this.playerReputation.unprovokedHits++;
+        }
+        if (wastedNow) {
+          this.playerReputation.knockoutsCaused++;
+        }
+        if (victim.groupId !== this.playerActor.groupId && !wastedNow) {
+          this.playerReputation.lastPlayerTargetId = victim.id;
+          this.playerReputation.lastPlayerTargetTime = this.worldTimeSec;
+        }
+      }
+    }
+
+    if (wastedNow) {
+      if (this.playerReputation.lastPlayerTargetId === victim.id) {
+        this.playerReputation.lastPlayerTargetId = null;
+        this.playerReputation.lastPlayerTargetTime = -999;
+      }
+      if (this.playerReputation.lastPlayerAttackerId === victim.id) {
+        this.playerReputation.lastPlayerAttackerId = null;
+        this.playerReputation.lastPlayerAttackedTime = -999;
+      }
+    }
+  };
+
+  private handleNpcImpulseReceived = (
+    victim: PedActor,
+    strength: number,
+    knockdown: boolean
+  ): void => {
+    const pDist = victim.movement.pos.distanceTo(this.playerActor.movement.pos);
+    if (pDist < 3.0 && strength >= 1.5) {
+      this.playerReputation.shovesAndBarges++;
+      if (knockdown || (strength >= 2.2 && victim.groupId !== this.playerActor.groupId)) {
+        this.playerReputation.lastViolenceTime = this.worldTimeSec;
+        this.playerReputation.lastViolencePos.copy(victim.movement.pos);
+        this.playerReputation.lastAttackerId = this.playerActor.id;
+        this.playerReputation.lastVictimId = victim.id;
+        this.playerReputation.lastVictimGroupId = victim.groupId;
+        if (victim.groupId !== this.playerActor.groupId) {
+          this.playerReputation.lastPlayerTargetId = victim.id;
+          this.playerReputation.lastPlayerTargetTime = this.worldTimeSec;
+        }
+      }
+    }
+  };
 
   private initImpactFx(): void {
     this.impactGroup = new THREE.Group();
@@ -604,6 +940,7 @@ export class SanAndreasController {
   }
 
   public resetPlayer(): void {
+    this.playerReputation = createPlayerReputationState();
     this.playerActor.reset();
     for (let i = 0; i < this.npcBrains.length; i++) {
       this.npcBrains[i].reset();
@@ -627,6 +964,7 @@ export class SanAndreasController {
     if (this.world?.doors) {
       for (const door of this.world.doors) {
         door.angle = 0;
+        door.prevAngle = 0;
         door.angularVel = 0;
         door.pivot.rotation.y = 0;
       }
@@ -914,6 +1252,7 @@ export class SanAndreasController {
         this.emitTelemetryIfChanged(this.telemetrySnap);
       }
     } else {
+      this.worldTimeSec += dt;
       // 1. Step shared world entities once per frame (doors, sweepers, ambient ragdoll/post dummies)
       this.physics.stepWorld(dt);
 
@@ -923,12 +1262,27 @@ export class SanAndreasController {
 
       // 3. Step autonomous NPC brains & step every NPC through the exact same PedActor pipeline
       for (let i = 0; i < this.npcBrains.length; i++) {
-        this.npcBrains[i].update(dt, this.playerActor, this.allActors);
+        this.npcBrains[i].update(
+          dt,
+          this.playerActor,
+          this.allActors,
+          this.playerReputation,
+          this.worldTimeSec
+        );
         this.npcBrains[i].actor.step(dt, nowSec);
       }
 
       // 4. Resolve 17-segment rigid-body collisions across ALL active ragdolls once per frame
       this.ragdollEngine.resolveAllInterRagdollCollisions();
+      for (let i = 0; i < this.allActors.length; i++) {
+        const actor = this.allActors[i];
+        if (!actor.movement.ragdollState.active) continue;
+        actor.ragdoll.getPelvisPosition(this.pelvisSyncTmp);
+        actor.movement.pos.x = this.pelvisSyncTmp.x;
+        actor.movement.pos.z = this.pelvisSyncTmp.z;
+        actor.dummy.x = this.pelvisSyncTmp.x;
+        actor.dummy.z = this.pelvisSyncTmp.z;
+      }
 
       this.updateImpactFx(dt);
       this.updateCamera(dt, nowSec);

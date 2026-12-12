@@ -12,17 +12,21 @@ import {
   SEG_COUNT,
 } from './types';
 import {
+  applyDoorImpulses,
   applySweeperImpulses,
   resolveHorizontalStandClearance,
   sampleLocalCeilingHeight,
   sampleLocalGround,
   solveAllWorldContacts,
+  solveStaticSnapshotContacts,
 } from './worldContacts';
 import {
   commitVelocities,
   computeCenterOfMass,
   integratePredict,
   solveAllBallJoints,
+  solveAllConeTwistJoints,
+  solveHingeJoint,
   solveXPBDConstraints,
 } from './xpbdSolver';
 
@@ -891,7 +895,7 @@ export function stepGetUpMode(
   for (let s = 0; s < subSteps; s++) {
     applyForcesAndDamping(ctx, subDt);
     integratePredict(ctx, subDt);
-    solveXPBDConstraints(ctx, solveAllWorldContacts);
+    solveXPBDConstraints(ctx, solveAllWorldContacts, solveStaticSnapshotContacts);
     commitVelocities(ctx, subDt);
   }
 
@@ -914,24 +918,39 @@ export function stepGetUpMode(
       const b = ctx.bodies[i];
       if (posAssist > 0.001) {
         ctx._vWorkA.copy(b.pos);
-        b.pos.lerp(ctx.getUpTargetPos[i], Math.min(1, posAssist));
-        b.prevPos.copy(b.pos);
+        const xzAlpha = b.touchedCollider ? Math.min(0.22, posAssist * 0.25) : Math.min(1, posAssist);
+        const yAlpha = Math.min(1, posAssist);
+        const tgt = ctx.getUpTargetPos[i];
+        b.pos.x += (tgt.x - b.pos.x) * xzAlpha;
+        b.pos.y += (tgt.y - b.pos.y) * yAlpha;
+        b.pos.z += (tgt.z - b.pos.z) * xzAlpha;
         ctx._vWorkB.subVectors(b.pos, ctx._vWorkA).multiplyScalar(0.35 / safeDt);
-        b.vel.lerp(ctx._vWorkB, Math.min(1, posAssist * 0.65));
+        b.vel.lerp(ctx._vWorkB, Math.min(1, xzAlpha * 0.65));
       }
       if (quatAssist > 0.001) {
-        b.quat.slerp(ctx.getUpTargetQuat[i], Math.min(1, quatAssist)).normalize();
-        b.prevQuat.copy(b.quat);
-        b.angVel.multiplyScalar(1 - Math.min(0.85, quatAssist * 0.72));
+        const qAlpha = b.touchedCollider ? Math.min(0.45, quatAssist * 0.65) : Math.min(1, quatAssist);
+        b.quat.slerp(ctx.getUpTargetQuat[i], qAlpha).normalize();
+        b.angVel.multiplyScalar(1 - Math.min(0.85, qAlpha * 0.72));
       }
     }
   }
 
-  // Always resolve contacts against floors, walls, doors, low ceilings, & sweepers
-  solveAllWorldContacts(ctx);
+  // Always resolve contacts against floors, walls, doors, low ceilings, & sweepers without kicking doors open
+  solveStaticSnapshotContacts(ctx);
   solveAllBallJoints(ctx);
-  solveAllWorldContacts(ctx);
+  solveAllConeTwistJoints(ctx);
+  solveHingeJoint(ctx, SEG.L_UPPER_ARM, SEG.L_FORE_ARM, -2.35, -0.05);
+  solveHingeJoint(ctx, SEG.R_UPPER_ARM, SEG.R_FORE_ARM, -2.35, -0.05);
+  solveHingeJoint(ctx, SEG.L_THIGH, SEG.L_SHIN, 0.05, 2.42);
+  solveHingeJoint(ctx, SEG.R_THIGH, SEG.R_SHIN, 0.05, 2.42);
+  solveStaticSnapshotContacts(ctx);
+  solveAllBallJoints(ctx);
+  for (let i = 0; i < SEG_COUNT; i++) {
+    ctx.bodies[i].prevPos.copy(ctx.bodies[i].pos);
+    ctx.bodies[i].prevQuat.copy(ctx.bodies[i].quat);
+  }
   applySweeperImpulses(ctx);
+  applyDoorImpulses(ctx);
 
   if (ctx.mode !== 'GET_UP' || !ctx.allowAutoGetUp) {
     if (!ctx.allowAutoGetUp) {
@@ -970,7 +989,7 @@ export function stepGetUpMode(
   }
 
   if (ctx.getUpTimer >= ctx.getUpDuration) {
-    solveAllWorldContacts(ctx);
+    solveStaticSnapshotContacts(ctx);
     computeCenterOfMass(ctx);
 
     const finalPelX = THREE.MathUtils.clamp(pel.pos.x, -44, 44);

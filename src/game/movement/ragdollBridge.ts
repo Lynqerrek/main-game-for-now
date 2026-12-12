@@ -186,7 +186,11 @@ export class RagdollBridgeController {
       sweepVel
     );
 
+    const wasOnLadder = Boolean(state.activeLadder);
     this.clearTransientActions(state, combat);
+    if (wasOnLadder) {
+      state.ladderCooldownTimer = Math.max(state.ladderCooldownTimer, 1.35);
+    }
     state.grounded = false;
     state.visualStepOffsetY = 0;
     state.airborneTime = 0;

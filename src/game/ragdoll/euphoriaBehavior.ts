@@ -22,22 +22,22 @@ import {
 const JOINT_DAMPING_TABLE: ReadonlyArray<
   readonly [number, number, number, number, number, number]
 > = [
-  [SEG.PELVIS, SEG.SPINE, 1.0, 1.0, 3.4, 5.6],
-  [SEG.SPINE, SEG.CHEST, 1.0, 1.0, 3.4, 5.6],
-  [SEG.CHEST, SEG.NECK, 0.92, 0.88, 2.2, 3.6],
-  [SEG.NECK, SEG.HEAD, 0.9, 0.85, 2.0, 3.4],
-  [SEG.CHEST, SEG.L_UPPER_ARM, 0.72, 0.7, 1.8, 3.0],
-  [SEG.L_UPPER_ARM, SEG.L_FORE_ARM, 0.78, 0.75, 1.6, 2.8],
-  [SEG.L_FORE_ARM, SEG.L_HAND, 0.65, 0.6, 1.2, 2.2],
-  [SEG.CHEST, SEG.R_UPPER_ARM, 0.72, 0.7, 1.8, 3.0],
-  [SEG.R_UPPER_ARM, SEG.R_FORE_ARM, 0.78, 0.75, 1.6, 2.8],
-  [SEG.R_FORE_ARM, SEG.R_HAND, 0.65, 0.6, 1.2, 2.2],
-  [SEG.PELVIS, SEG.L_THIGH, 0.85, 0.8, 3.0, 4.4],
-  [SEG.L_THIGH, SEG.L_SHIN, 0.82, 0.75, 1.9, 3.0],
-  [SEG.L_SHIN, SEG.L_FOOT, 0.75, 0.65, 1.4, 2.4],
-  [SEG.PELVIS, SEG.R_THIGH, 0.85, 0.8, 3.0, 4.4],
-  [SEG.R_THIGH, SEG.R_SHIN, 0.82, 0.75, 1.9, 3.0],
-  [SEG.R_SHIN, SEG.R_FOOT, 0.75, 0.65, 1.4, 2.4],
+  [SEG.PELVIS, SEG.SPINE, 1.0, 1.0, 1.9, 3.1],
+  [SEG.SPINE, SEG.CHEST, 1.0, 1.0, 1.9, 3.1],
+  [SEG.CHEST, SEG.NECK, 0.92, 0.88, 1.3, 2.2],
+  [SEG.NECK, SEG.HEAD, 0.9, 0.85, 1.2, 2.0],
+  [SEG.CHEST, SEG.L_UPPER_ARM, 0.72, 0.7, 1.1, 1.8],
+  [SEG.L_UPPER_ARM, SEG.L_FORE_ARM, 0.78, 0.75, 1.0, 1.7],
+  [SEG.L_FORE_ARM, SEG.L_HAND, 0.65, 0.6, 0.8, 1.4],
+  [SEG.CHEST, SEG.R_UPPER_ARM, 0.72, 0.7, 1.1, 1.8],
+  [SEG.R_UPPER_ARM, SEG.R_FORE_ARM, 0.78, 0.75, 1.0, 1.7],
+  [SEG.R_FORE_ARM, SEG.R_HAND, 0.65, 0.6, 0.8, 1.4],
+  [SEG.PELVIS, SEG.L_THIGH, 0.85, 0.8, 1.7, 2.6],
+  [SEG.L_THIGH, SEG.L_SHIN, 0.82, 0.75, 1.1, 1.9],
+  [SEG.L_SHIN, SEG.L_FOOT, 0.75, 0.65, 0.9, 1.5],
+  [SEG.PELVIS, SEG.R_THIGH, 0.85, 0.8, 1.7, 2.6],
+  [SEG.R_THIGH, SEG.R_SHIN, 0.82, 0.75, 1.1, 1.9],
+  [SEG.R_SHIN, SEG.R_FOOT, 0.75, 0.65, 0.9, 1.5],
 ];
 
 const FOOT_SEGS = [SEG.L_FOOT, SEG.R_FOOT] as const;

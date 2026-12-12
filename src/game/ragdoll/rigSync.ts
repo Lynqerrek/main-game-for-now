@@ -10,7 +10,11 @@ import {
   sampleLocalGround,
   solveStaticSnapshotContacts,
 } from './worldContacts';
-import { solveAllBallJoints } from './xpbdSolver';
+import {
+  solveAllBallJoints,
+  solveAllConeTwistJoints,
+  solveHingeJoint,
+} from './xpbdSolver';
 
 export function refreshDynamicOffsetsFromRig(ctx: RagdollInternalContext): void {
   const j = ctx.joints;
@@ -243,8 +247,15 @@ export function snapshotLiveRigToBodies(ctx: RagdollInternalContext): void {
       const chestSigned = (chestPos.x - door.hingeX) * normX + (chestPos.z - door.hingeZ) * normZ;
       const pelSigned = (pelPos.x - door.hingeX) * normX + (pelPos.z - door.hingeZ) * normZ;
       const torsoSigned = Math.abs(chestSigned) >= Math.abs(pelSigned) ? chestSigned : pelSigned;
-      if (Math.abs(torsoSigned) <= halfThick + 0.015) continue;
-      const sideSign = torsoSigned >= 0 ? 1 : -1;
+      const fwdDot = Math.sin(ctx.currentYaw) * normX + Math.cos(ctx.currentYaw) * normZ;
+      const sideSign =
+        Math.abs(torsoSigned) > halfThick + 0.015
+          ? torsoSigned >= 0
+            ? 1
+            : -1
+          : fwdDot >= 0
+          ? -1
+          : 1;
 
       for (let i = 0; i < ctx.bodies.length; i++) {
         const b = ctx.bodies[i];
@@ -268,8 +279,14 @@ export function snapshotLiveRigToBodies(ctx: RagdollInternalContext): void {
   for (let pass = 0; pass < 4; pass++) {
     solveStaticSnapshotContacts(ctx);
     solveAllBallJoints(ctx);
+    solveAllConeTwistJoints(ctx);
+    solveHingeJoint(ctx, SEG.L_UPPER_ARM, SEG.L_FORE_ARM, -2.35, -0.05);
+    solveHingeJoint(ctx, SEG.R_UPPER_ARM, SEG.R_FORE_ARM, -2.35, -0.05);
+    solveHingeJoint(ctx, SEG.L_THIGH, SEG.L_SHIN, 0.05, 2.42);
+    solveHingeJoint(ctx, SEG.R_THIGH, SEG.R_SHIN, 0.05, 2.42);
   }
   solveStaticSnapshotContacts(ctx);
+  solveAllBallJoints(ctx);
 
   for (let i = 0; i < ctx.bodies.length; i++) {
     const b = ctx.bodies[i];
