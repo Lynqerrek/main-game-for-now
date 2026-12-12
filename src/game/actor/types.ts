@@ -27,7 +27,7 @@ export interface CharacterControlIntent {
   sprintHeld: boolean;
 }
 
-export type PedRole = 'player' | 'fighter_npc' | 'parkour_npc' | 'civilian_npc';
+export type PedRole = 'player' | 'fighter_npc' | 'civilian_npc';
 
 export type NpcTemperament = 'aggressive' | 'balanced' | 'timid';
 

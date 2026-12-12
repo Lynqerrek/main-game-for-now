@@ -4,39 +4,6 @@ import { isLegStrikeType, LadderVolume, PunchStrikeType, SurfaceType } from '../
 import { PedActor } from './pedActor';
 import { PlayerReputationState } from './types';
 
-interface PatrolWaypoint {
-  x: number;
-  y: number;
-  z: number;
-  sprint?: boolean;
-  diveRoll?: boolean;
-  waitSec?: number;
-  climbLadderIndex?: number;
-  climbDirection?: 'up' | 'down';
-}
-
-const PARKOUR_ROUTE: readonly PatrolWaypoint[] = [
-  // Pass through swinging saloon door on North Sidewalk (west -> east)
-  { x: 1.1, y: 0.14, z: -8.2, sprint: false },
-  { x: 4.9, y: 0.14, z: -8.2, sprint: true },
-  // Climb up crate step-ups near East cul-de-sac
-  { x: 14.3, y: 0.02, z: 5.2, sprint: true, diveRoll: true },
-  { x: 16.0, y: 0.80, z: 5.2, sprint: false },
-  { x: 19.3, y: 1.46, z: 5.2, sprint: false },
-  { x: 23.2, y: 2.04, z: 5.2, sprint: false, waitSec: 0.5 },
-  // Drop down toward Watchtower 1 ladder base & climb to lookout deck
-  { x: 27.0, y: 0.14, z: 2.5, sprint: true, climbLadderIndex: 0, climbDirection: 'up' },
-  { x: 29.8, y: 14.22, z: 2.5, sprint: false, waitSec: 1.6 },
-  // Walk back to Watchtower 1 ladder top opening & climb down
-  { x: 27.84, y: 14.22, z: 2.5, sprint: false, climbLadderIndex: 0, climbDirection: 'down' },
-  // Vault over low brick wall & sprint/roll back through swinging door
-  { x: 18.0, y: 0.14, z: -11.6, sprint: true },
-  { x: 18.0, y: 0.14, z: -15.4, sprint: true },
-  { x: 11.2, y: 0.14, z: -12.0, sprint: true, diveRoll: true },
-  { x: 4.9, y: 0.14, z: -8.2, sprint: false },
-  { x: -1.6, y: 0.14, z: -8.2, sprint: true, waitSec: 0.4 },
-];
-
 function shortestAngleDiff(a: number, b: number): number {
   return Math.atan2(Math.sin(b - a), Math.cos(b - a));
 }
@@ -98,9 +65,6 @@ export class NpcAiBrain {
   private comboFollowupsLeft = 0;
   private conservingStamina = false;
 
-  private waypointIndex = 0;
-  private waypointTimer = 0;
-  private waypointWaitTimer = 0;
   private jumpCooldown = 0;
   private diveCooldown = 0;
   private ladderMountCooldown = 0;
@@ -182,9 +146,6 @@ export class NpcAiBrain {
     this.counterWindowTimer = 0;
     this.comboFollowupsLeft = 0;
     this.conservingStamina = false;
-    this.waypointIndex = 0;
-    this.waypointTimer = 0;
-    this.waypointWaitTimer = 0;
     this.jumpCooldown = 0;
     this.diveCooldown = 0;
     this.ladderMountCooldown = 0;
@@ -324,7 +285,22 @@ export class NpcAiBrain {
           this.disengagedTargetUntil.delete(shover.id);
           this.reactToRagdoll(shover, allActors, reputation);
         } else if (actor.lastImpulseStrength >= 1.25) {
-          this.reactToShove(shover, allActors, reputation, actor.lastImpulseStrength);
+          const toMeX = mv.pos.x - shover.movement.pos.x;
+          const toMeZ = mv.pos.z - shover.movement.pos.z;
+          const sDist = Math.hypot(toMeX, toMeZ);
+          const sNx = sDist > 1e-3 ? toMeX / sDist : 0;
+          const sNz = sDist > 1e-3 ? toMeZ / sDist : 0;
+          const shoverIntoMe = shover.movement.vel.x * sNx + shover.movement.vel.z * sNz;
+          const meIntoShover = -(mv.vel.x * sNx + mv.vel.z * sNz);
+          const shoverAggressive =
+            shover.combat.punchTimer > 0 ||
+            shover.movement.doorBargeTimer > 0 ||
+            !shover.movement.grounded ||
+            shover.movement.landHardTimer > 0 ||
+            shover.movement.ragdollState.active;
+          if (shoverAggressive || (shoverIntoMe >= 1.85 && shoverIntoMe > meIntoShover + 0.45)) {
+            this.reactToShove(shover, allActors, reputation, actor.lastImpulseStrength);
+          }
         }
       }
     } else if (actor.lastKnockdownSeq !== this.lastKnownKnockdownSeq) {
@@ -488,8 +464,6 @@ export class NpcAiBrain {
       this.updateConfrontBehavior(dt, liveThreat);
     } else if (actor.aiMood === 'WARY' && liveThreat) {
       this.updateWaryBehavior(dt, liveThreat, playerDist);
-    } else if (actor.role === 'parkour_npc' && this.easeUpTimer <= 0 && actor.postKoPeaceTimer <= 8.0) {
-      this.updateParkourPatrol(dt);
     } else {
       this.updateCalmIdle(dt, player);
     }
@@ -604,20 +578,27 @@ export class NpcAiBrain {
       const dist = Math.hypot(dx, dz);
       if (dist >= 3.25) continue;
 
-      const activeBump =
+      const nx = dist > 1e-3 ? dx / dist : 0;
+      const nz = dist > 1e-3 ? dz / dist : 0;
+      const otherIntoMe = other.movement.vel.x * nx + other.movement.vel.z * nz;
+      const meIntoOther = -(this.actor.movement.vel.x * nx + this.actor.movement.vel.z * nz);
+      const aggressiveMotion =
         other.combat.punchTimer > 0 ||
         other.movement.doorBargeTimer > 0 ||
-        other.movement.lastResolvedSpeed > (isRagdoll ? 1.25 : 2.25) ||
         !other.movement.grounded ||
         other.movement.landHardTimer > 0 ||
         other.movement.ragdollState.active;
-      if (!activeBump && !(isRagdoll && dist < 1.95)) continue;
+      const activeCharge = otherIntoMe >= 1.85 && otherIntoMe > meIntoOther + 0.4;
+
+      if (!aggressiveMotion && !activeCharge && !(isRagdoll && dist < 1.95 && otherIntoMe >= 0.8)) {
+        continue;
+      }
 
       const align =
         impLen > 1e-3 && dist > 1e-3
-          ? (dx / dist) * (impX / impLen) + (dz / dist) * (impZ / impLen)
+          ? nx * (impX / impLen) + nz * (impZ / impLen)
           : 0;
-      const score = (3.3 - dist) + align * 1.4 + (activeBump ? 1.4 : 0);
+      const score = (3.3 - dist) + align * 1.4 + (aggressiveMotion || activeCharge ? 1.4 : 0);
       if (score > bestScore) {
         bestScore = score;
         best = other;
@@ -664,16 +645,15 @@ export class NpcAiBrain {
 
       const otherSpd = other.movement.lastResolvedSpeed;
       const otherBarging = other.movement.doorBargeTimer > 0;
-      if (otherSpd < 3.85 && !otherBarging) continue;
-
-      // Require other to actually be charging INTO us, not brushing past sideways
-      const velLen = Math.hypot(other.movement.vel.x, other.movement.vel.z);
-      const intoDot =
-        velLen > 0.25 && distXZ > 1e-3
-          ? (other.movement.vel.x / velLen) * (dx / distXZ) +
-            (other.movement.vel.z / velLen) * (dz / distXZ)
-          : 0;
-      if (intoDot < 0.45 && !otherBarging) continue;
+      const invDist = distXZ > 1e-3 ? 1 / distXZ : 0;
+      const nDx = dx * invDist;
+      const nDz = dz * invDist;
+      const otherIntoSpeed = other.movement.vel.x * nDx + other.movement.vel.z * nDz;
+      const myIntoSpeed = -(mv.vel.x * nDx + mv.vel.z * nDz);
+      if (!otherBarging) {
+        if (otherSpd < 3.85 || otherIntoSpeed < 2.85) continue;
+        if (myIntoSpeed > 0.65 || otherIntoSpeed <= myIntoSpeed + 0.85) continue;
+      }
 
       const nextAllowed = this.bumpCooldownByActor.get(other.id) ?? 0;
       if (worldTime < nextAllowed) continue;
@@ -714,11 +694,14 @@ export class NpcAiBrain {
 
     const shouldFlee =
       actor.temperament === 'timid'
-        ? fear > 0.35 || hpRatio < 0.85 || wasKnockedDown
+        ? fear > 0.36 ||
+          hpRatio < 0.72 ||
+          wasKnockedDown ||
+          (actor.bravery < 0.25 ? true : Math.random() > 0.28)
         : actor.temperament === 'balanced'
-        ? (hpRatio < 0.28 && fear > 0.58) ||
-          (actor.timesKnockedOut >= 2 && fear > 0.55) ||
-          (wasKnockedDown && (fear > 0.54 || hpRatio < 0.40))
+        ? (hpRatio < 0.26 && fear > 0.60) ||
+          (actor.timesKnockedOut >= 2 && fear > 0.56) ||
+          (wasKnockedDown && fear > 0.66 && hpRatio < 0.42)
         : hpRatio < 0.16 && fear > 0.78;
 
     if (shouldFlee) {
@@ -733,7 +716,7 @@ export class NpcAiBrain {
       this.guardHoldTimer = 0.68;
       actor.aiMood = 'COMBAT';
       actor.aiStatusLabel =
-        wasKnockedDown
+        actor.role === 'civilian_npc' || wasKnockedDown
           ? 'MAD'
           : actor.timesKnockedOut > 0 && actor.temperament === 'aggressive'
           ? 'ENRAGED'
@@ -771,9 +754,9 @@ export class NpcAiBrain {
 
     const shouldFlee =
       actor.temperament === 'timid'
-        ? true
+        ? !(actor.timesKnockedOut === 0 && hpRatio > 0.72 && fear < 0.44 && Math.random() < 0.25)
         : actor.temperament === 'balanced'
-        ? fear > 0.54 || hpRatio < 0.36 || actor.timesKnockedOut >= 1
+        ? fear > 0.66 || hpRatio < 0.30 || actor.timesKnockedOut >= 1
         : hpRatio < 0.20 && fear > 0.78;
 
     if (shouldFlee) {
@@ -791,7 +774,7 @@ export class NpcAiBrain {
       this.aggroTimer = Math.max(this.aggroTimer, actor.temperament === 'aggressive' ? 14.0 : 12.0);
       this.guardHoldTimer = 0.65;
       actor.aiMood = 'COMBAT';
-      actor.aiStatusLabel = actor.temperament === 'aggressive' ? 'ENRAGED' : 'MAD';
+      actor.aiStatusLabel = actor.temperament === 'aggressive' && actor.role !== 'civilian_npc' ? 'ENRAGED' : 'MAD';
       actor.aiTargetActorId = causer.id;
     }
   }
@@ -814,7 +797,7 @@ export class NpcAiBrain {
       return;
     }
 
-    const annoyanceGain = strength >= 2.6 ? 1.0 : 0.55;
+    const annoyanceGain = strength >= 2.6 ? 1.0 : 0.6;
     this.shoveAnnoyance += annoyanceGain;
     this.threatActorId = shover.id;
     const fear = this.computeFearScore(shover, allActors, reputation);
@@ -831,14 +814,14 @@ export class NpcAiBrain {
         actor.aiStatusLabel = 'STARTLED';
       }
     } else if (actor.temperament === 'aggressive') {
-      if (this.shoveAnnoyance >= 2.25) {
+      if (this.shoveAnnoyance >= 2.1) {
         this.easeUpTimer = 0;
         this.aggroTimer = 12.0;
         this.guardHoldTimer = 0.55;
         actor.aiMood = 'COMBAT';
-        actor.aiStatusLabel = 'HOSTILE';
+        actor.aiStatusLabel = actor.role === 'civilian_npc' ? 'MAD' : 'HOSTILE';
         actor.aiTargetActorId = shover.id;
-      } else if (this.shoveAnnoyance >= 1.1) {
+      } else if (this.shoveAnnoyance >= 1.05) {
         this.easeUpTimer = 0;
         this.confrontHostileTimer = Math.max(this.confrontHostileTimer, 2.6);
         actor.aiMood = 'CONFRONTING';
@@ -849,13 +832,19 @@ export class NpcAiBrain {
         actor.aiStatusLabel = 'ANNOYED';
       }
     } else {
-      if (this.shoveAnnoyance >= 2.85) {
+      const fightThreshold = THREE.MathUtils.lerp(2.75, 1.85, actor.bravery);
+      if (this.shoveAnnoyance >= fightThreshold) {
         this.easeUpTimer = 0;
-        this.aggroTimer = 10.5;
-        this.guardHoldTimer = 0.5;
+        this.aggroTimer = 11.0;
+        this.guardHoldTimer = 0.52;
         actor.aiMood = 'COMBAT';
-        actor.aiStatusLabel = 'HOSTILE';
+        actor.aiStatusLabel = 'MAD';
         actor.aiTargetActorId = shover.id;
+      } else if (actor.bravery >= 0.55 && this.shoveAnnoyance >= 1.15) {
+        this.easeUpTimer = 0;
+        this.confrontHostileTimer = Math.max(this.confrontHostileTimer, 2.4);
+        actor.aiMood = 'CONFRONTING';
+        actor.aiStatusLabel = 'MAD';
       } else {
         this.waryTimer = Math.max(this.waryTimer, 4.0);
         actor.aiMood = 'WARY';
@@ -986,18 +975,18 @@ export class NpcAiBrain {
     const nowPerf = performance.now() * 0.001;
     const hostiles: PedActor[] = [];
     const seen = new Set<string>();
-    const addHostile = (cand: PedActor | null): void => {
-      if (
-        !cand ||
-        seen.has(cand.id) ||
-        cand.movement.wasted ||
-        cand.postKoPeaceTimer > 0 ||
-        this.isFriendlyActor(cand) ||
-        this.isTargetDisengaged(cand.id, worldTime)
-      ) {
+    const isPlayerGrove = actor.groupId === 'player_grove';
+    const addHostile = (cand: PedActor | null, forceCjPriority = false): void => {
+      if (!cand || seen.has(cand.id) || cand.movement.wasted || this.isFriendlyActor(cand)) {
         return;
       }
-      if (cand.movement.pos.distanceTo(selfPos) > maxRange) return;
+      if (forceCjPriority && isPlayerGrove) {
+        this.disengagedTargetUntil.delete(cand.id);
+      } else {
+        if (cand.postKoPeaceTimer > 0) return;
+        if (this.isTargetDisengaged(cand.id, worldTime)) return;
+      }
+      if (!forceCjPriority && cand.movement.pos.distanceTo(selfPos) > maxRange) return;
       seen.add(cand.id);
       hostiles.push(cand);
     };
@@ -1005,7 +994,7 @@ export class NpcAiBrain {
     // 1. Enemies actively fighting/targeting any ally in our group
     for (let i = 0; i < allActors.length; i++) {
       const other = allActors[i];
-      if (this.isFriendlyActor(other) || other.movement.wasted || other.postKoPeaceTimer > 0) {
+      if (this.isFriendlyActor(other) || other.movement.wasted) {
         continue;
       }
       if (
@@ -1013,7 +1002,8 @@ export class NpcAiBrain {
         other.aiTargetActorId !== null &&
         this.findActorById(other.aiTargetActorId, allActors)?.groupId === actor.groupId
       ) {
-        addHostile(other);
+        const targetingCj = other.aiTargetActorId === player.id;
+        addHostile(other, targetingCj);
       }
     }
 
@@ -1023,7 +1013,7 @@ export class NpcAiBrain {
       if (friend.groupId !== actor.groupId || friend.movement.wasted || friend.postKoPeaceTimer > 0) {
         continue;
       }
-      if (friend.movement.pos.distanceTo(selfPos) > maxRange) continue;
+      if (!isPlayerGrove && friend.movement.pos.distanceTo(selfPos) > maxRange) continue;
 
       if (friend.aiMood === 'COMBAT' && friend.aiTargetActorId) {
         addHostile(this.findActorById(friend.aiTargetActorId, allActors));
@@ -1033,38 +1023,42 @@ export class NpcAiBrain {
         nowPerf - friend.lastKnockdownTimestamp < 4.5 ||
         friend.movement.ragdollState.active;
       if (friendHitOrRagdolled && friend.lastAttackerDummyId) {
-        addHostile(this.findActorById(friend.lastAttackerDummyId, allActors));
+        addHostile(
+          this.findActorById(friend.lastAttackerDummyId, allActors),
+          friend.id === player.id
+        );
       }
     }
 
-    // 3. For Grove homies, include CJ's attacker or active combat target
-    if (actor.groupId === 'player_grove') {
+    // 3. For Grove homies, ALWAYS help CJ against ANY attacker or active target (Ballas, Bouncer, Peds, anyone)
+    if (isPlayerGrove && !player.movement.wasted) {
       const playerAttackedRecently =
-        nowPerf - player.lastHitTimestamp < 4.5 ||
-        nowPerf - player.lastKnockdownTimestamp < 4.5 ||
-        worldTime - reputation.lastPlayerAttackedTime < 5.5;
+        nowPerf - player.lastHitTimestamp < 5.0 ||
+        nowPerf - player.lastKnockdownTimestamp < 5.0 ||
+        worldTime - reputation.lastPlayerAttackedTime < 6.0;
       if (playerAttackedRecently) {
         addHostile(
           this.findActorById(
             player.lastAttackerDummyId ?? reputation.lastPlayerAttackerId,
             allActors
-          )
+          ),
+          true
         );
       }
 
       const cjActivelyFighting =
         player.combat.attackModeActive ||
         player.combat.punchTimer > 0 ||
-        worldTime - reputation.lastPlayerTargetTime < 3.6;
+        worldTime - reputation.lastPlayerTargetTime < 4.5;
       if (cjActivelyFighting) {
-        addHostile(
-          this.findActorById(
-            reputation.lastPlayerTargetId ?? reputation.lastVictimId,
-            allActors
-          )
-        );
+        if (worldTime - reputation.lastPlayerTargetTime < 4.5 && reputation.lastPlayerTargetId) {
+          addHostile(this.findActorById(reputation.lastPlayerTargetId, allActors), true);
+        }
+        if (worldTime - reputation.lastViolenceTime < 4.5 && reputation.lastAttackerId === player.id && reputation.lastVictimId) {
+          addHostile(this.findActorById(reputation.lastVictimId, allActors), true);
+        }
         if (player.combat.lockedTargetDummy) {
-          addHostile(this.findActorById(player.combat.lockedTargetDummy.id, allActors));
+          addHostile(this.findActorById(player.combat.lockedTargetDummy.id, allActors), true);
         }
       }
     }
@@ -1154,10 +1148,14 @@ export class NpcAiBrain {
     worldTime: number
   ): void {
     const { actor } = this;
-    if (actor.aiMood === 'COMBAT' || this.easeUpTimer > 0 || actor.postKoPeaceTimer > 0) return;
+    if (actor.postKoPeaceTimer > 0) return;
+
+    const isPlayerGrove = actor.groupId === 'player_grove';
+    if (actor.aiMood === 'COMBAT') return;
+    if (this.easeUpTimer > 0 && !isPlayerGrove) return;
 
     const backupRange =
-      actor.groupId === 'player_grove' || actor.groupId === 'ballas_crew' ? 40.0 : 22.0;
+      isPlayerGrove ? 75.0 : actor.groupId === 'ballas_crew' ? 40.0 : 22.0;
     const hostiles = this.collectCrewHostiles(allActors, player, reputation, worldTime, backupRange);
     if (hostiles.length === 0) return;
 
@@ -1173,7 +1171,7 @@ export class NpcAiBrain {
     }
 
     const label =
-      actor.groupId === 'player_grove'
+      isPlayerGrove
         ? chosen.aiTargetActorId === player.id
           ? 'DEFENDING CJ'
           : 'BACKING CJ UP'
@@ -1198,7 +1196,7 @@ export class NpcAiBrain {
     const nowPerf = performance.now() * 0.001;
 
     // 1. Witnessing an actual fight or someone getting ragdolled nearby
-    const witnessRange = actor.temperament === 'timid' ? 10.5 : 12.5;
+    const witnessRange = actor.temperament === 'timid' ? 7.5 : 11.5;
     const fightNearby =
       worldTime - reputation.lastViolenceTime < 4.5 &&
       mv.pos.distanceTo(reputation.lastViolencePos) < witnessRange &&
@@ -1221,17 +1219,21 @@ export class NpcAiBrain {
         );
         this.threatActorId = attacker.id;
         if (actor.temperament === 'timid') {
-          this.scaredTimer = Math.max(this.scaredTimer, victimRagdolled ? 9.0 : 6.8);
+          this.scaredTimer = Math.max(this.scaredTimer, victimRagdolled ? 8.5 : 6.2);
           actor.aiMood = 'SCARED';
           actor.aiStatusLabel = victimRagdolled ? 'PANICKED' : 'FLEEING';
-        } else if (actor.temperament === 'balanced' && actor.role !== 'parkour_npc') {
+        } else if (actor.temperament === 'balanced') {
           const fear = this.computeFearScore(attacker, allActors, reputation);
-          if (victimRagdolled && fear > 0.56) {
-            this.scaredTimer = Math.max(this.scaredTimer, 6.5);
+          if (
+            victimRagdolled &&
+            fear > 0.64 &&
+            mv.pos.distanceTo(reputation.lastViolencePos) < 6.5
+          ) {
+            this.scaredTimer = Math.max(this.scaredTimer, 6.0);
             actor.aiMood = 'SCARED';
             actor.aiStatusLabel = 'STARTLED';
           } else {
-            this.waryTimer = Math.max(this.waryTimer, 5.0);
+            this.waryTimer = Math.max(this.waryTimer, 4.5);
             actor.aiStatusLabel =
               attacker.id === 'player_cj' && reputation.knockoutsCaused >= 2
                 ? 'INTIMIDATED'
@@ -1463,7 +1465,9 @@ export class NpcAiBrain {
     const selfPos = this.actor.movement.pos;
     const dist = candidate.movement.pos.distanceTo(selfPos);
     const maxRange =
-      this.actor.groupId === 'player_grove' || this.actor.groupId === 'ballas_crew'
+      this.actor.groupId === 'player_grove'
+        ? 75
+        : this.actor.groupId === 'ballas_crew'
         ? 42
         : this.actor.temperament === 'aggressive'
         ? 26
@@ -2503,9 +2507,6 @@ export class NpcAiBrain {
 
     actor.combat.setAttackModeHeld(false);
     this.clearMovementIntent();
-    if (playerDist > 12 && actor.role === 'parkour_npc') {
-      this.updateParkourPatrol(dt);
-    }
   }
 
   private isNearSweeperHazard(x: number, z: number, margin = 2.8): boolean {
@@ -2521,28 +2522,58 @@ export class NpcAiBrain {
     return false;
   }
 
+  private sampleSidewalkRoamCandidate(useSidewalk: boolean): { x: number; z: number } {
+    const mv = this.actor.movement;
+    if (!useSidewalk) {
+      return {
+        x: THREE.MathUtils.clamp(-22 + Math.random() * 41, -24, 21),
+        z: THREE.MathUtils.clamp(-4.8 + Math.random() * 9.6, -5.2, 5.2),
+      };
+    }
+
+    // North sidewalk: z in [-10.2, -6.8], x in [-30, 18] (skipping swinging door posts x in [1.2, 3.8])
+    // South sidewalk: z in [6.9, 10.2], x in [-30, 13.5]
+    let pickNorth = Math.random() < 0.5;
+    if (mv.pos.z <= -4.5) {
+      pickNorth = Math.random() < 0.78;
+    } else if (mv.pos.z >= 4.5) {
+      pickNorth = Math.random() < 0.22;
+    } else {
+      pickNorth = mv.pos.z < 0 ? Math.random() < 0.65 : Math.random() < 0.35;
+    }
+
+    if (pickNorth) {
+      let tx = -30 + Math.random() * 48;
+      if (tx >= 1.2 && tx <= 3.8) {
+        tx = tx < 2.5 ? 0.6 : 4.4;
+      }
+      const tz = -10.2 + Math.random() * 3.4;
+      return { x: tx, z: tz };
+    }
+
+    const tx = -30 + Math.random() * 43.5;
+    const tz = 6.9 + Math.random() * 3.3;
+    return { x: tx, z: tz };
+  }
+
   private pickRoamPointAwayFrom(awayX: number, awayZ: number, minAwayDist: number): void {
     const mv = this.actor.movement;
-    const isGang =
-      this.actor.groupId === 'player_grove' || this.actor.groupId === 'ballas_crew';
-    const minX = isGang ? -19 : -22;
-    const maxX = isGang ? 20 : 22;
-    const minZ = isGang ? -10 : -12;
-    const maxZ = isGang ? 9.5 : 11;
+    const sidewalkChance = this.actor.role === 'civilian_npc' ? 0.94 : 0.82;
 
     let bestX = this.actor.spawnPos.x;
     let bestZ = this.actor.spawnPos.z;
     let bestScore = -Infinity;
 
-    for (let attempt = 0; attempt < 12; attempt++) {
-      const tx = THREE.MathUtils.clamp(minX + Math.random() * (maxX - minX), -24, 24);
-      const tz = THREE.MathUtils.clamp(minZ + Math.random() * (maxZ - minZ), -13, 12);
+    for (let attempt = 0; attempt < 16; attempt++) {
+      const cand = this.sampleSidewalkRoamCandidate(Math.random() < sidewalkChance);
+      const tx = cand.x;
+      const tz = cand.z;
       if (this.isNearSweeperHazard(tx, tz, 2.2)) continue;
-      if (this.physics.isPointBlockedByCollider(tx, 0.6, tz, 0.55)) continue;
+      if (this.physics.isPointBlockedByCollider(tx, 0.65, tz, 0.58)) continue;
       const awayDist = Math.hypot(tx - awayX, tz - awayZ);
       const moveDist = Math.hypot(tx - mv.pos.x, tz - mv.pos.z);
-      if (moveDist < 3.0) continue;
-      const score = awayDist + (awayDist >= minAwayDist ? 4.0 : 0) - Math.abs(moveDist - 7.5) * 0.25;
+      if (moveDist < 3.5) continue;
+      const score = awayDist + (awayDist >= minAwayDist ? 4.0 : 0) - Math.abs(moveDist - 9.0) * 0.22;
       if (score > bestScore) {
         bestScore = score;
         bestX = tx;
@@ -2552,44 +2583,33 @@ export class NpcAiBrain {
 
     this.roamTargetX = bestX;
     this.roamTargetZ = bestZ;
-    this.wanderTimer = 6.5 + Math.random() * 3.5;
+    this.wanderTimer = 7.0 + Math.random() * 4.0;
     this.roamPauseTimer = 0;
     this.roamInitialized = true;
   }
 
   private pickSafeRoamPoint(): void {
     const mv = this.actor.movement;
-    const isGang =
-      this.actor.groupId === 'player_grove' || this.actor.groupId === 'ballas_crew';
-    const minX = isGang ? -19 : this.actor.spawnPos.x - 8;
-    const maxX = isGang ? 20 : this.actor.spawnPos.x + 8;
-    const minZ = isGang ? -10 : this.actor.spawnPos.z - 8;
-    const maxZ = isGang ? 9.5 : this.actor.spawnPos.z + 8;
+    const sidewalkChance = this.actor.role === 'civilian_npc' ? 0.96 : 0.84;
 
-    for (let attempt = 0; attempt < 10; attempt++) {
-      const tx = THREE.MathUtils.clamp(
-        minX + Math.random() * (maxX - minX),
-        -24,
-        24
-      );
-      const tz = THREE.MathUtils.clamp(
-        minZ + Math.random() * (maxZ - minZ),
-        -13,
-        12
-      );
-      if (Math.hypot(tx - mv.pos.x, tz - mv.pos.z) < 3.2) continue;
+    for (let attempt = 0; attempt < 18; attempt++) {
+      const cand = this.sampleSidewalkRoamCandidate(Math.random() < sidewalkChance);
+      const tx = cand.x;
+      const tz = cand.z;
+      const moveDist = Math.hypot(tx - mv.pos.x, tz - mv.pos.z);
+      if (moveDist < 4.0 || moveDist > 20.0) continue;
       if (this.isNearSweeperHazard(tx, tz, 2.2)) continue;
-      if (this.physics.isPointBlockedByCollider(tx, 0.6, tz, 0.55)) continue;
+      if (this.physics.isPointBlockedByCollider(tx, 0.65, tz, 0.58)) continue;
       this.roamTargetX = tx;
       this.roamTargetZ = tz;
-      this.wanderTimer = 5.5 + Math.random() * 4.5;
+      this.wanderTimer = 6.5 + Math.random() * 5.0;
       this.roamInitialized = true;
       return;
     }
 
     this.roamTargetX = this.actor.spawnPos.x;
     this.roamTargetZ = this.actor.spawnPos.z;
-    this.wanderTimer = 4.0;
+    this.wanderTimer = 4.5;
     this.roamInitialized = true;
   }
 
@@ -2612,86 +2632,13 @@ export class NpcAiBrain {
     const toTargetDist = Math.hypot(this.roamTargetX - mv.pos.x, this.roamTargetZ - mv.pos.z);
 
     if (toTargetDist < 1.1 || this.wanderTimer <= 0) {
-      this.roamPauseTimer = 0.8 + Math.random() * 1.9;
+      this.roamPauseTimer = 0.6 + Math.random() * 1.5;
       this.pickSafeRoamPoint();
       this.clearMovementIntent();
       return;
     }
 
     this.steerToward(this.roamTargetX, this.roamTargetZ, false, false, dt, true);
-  }
-
-  private updateParkourPatrol(dt: number): void {
-    const mv = this.actor.movement;
-    this.actor.combat.setAttackModeHeld(false);
-
-    if (this.waypointWaitTimer > 0) {
-      this.waypointWaitTimer = Math.max(0, this.waypointWaitTimer - dt);
-      this.clearMovementIntent();
-      mv.releaseSprint();
-      return;
-    }
-
-    const wp = PARKOUR_ROUTE[this.waypointIndex];
-    this.waypointTimer += dt;
-
-    if (wp.climbLadderIndex !== undefined && wp.climbDirection) {
-      const ladder = this.physics.world.ladders?.[wp.climbLadderIndex];
-      if (ladder) {
-        const goalY = wp.climbDirection === 'up' ? ladder.topY : ladder.baseY;
-        if (Math.abs(mv.pos.y - goalY) < 1.25) {
-          this.advanceWaypoint();
-          return;
-        }
-        if (wp.climbDirection === 'down' && mv.pos.y < ladder.topY - 2.0) {
-          this.advanceWaypoint();
-          return;
-        }
-        if (this.waypointTimer > 22.0) {
-          this.advanceWaypoint();
-          return;
-        }
-        this.tryMountLadderNear(ladder, wp.climbDirection, dt);
-        return;
-      }
-    }
-
-    const dx = wp.x - mv.pos.x;
-    const dy = wp.y - mv.pos.y;
-    const dz = wp.z - mv.pos.z;
-    const distXZ = Math.hypot(dx, dz);
-
-    if (distXZ < 0.85 && Math.abs(dy) < 1.35) {
-      this.waypointWaitTimer = wp.waitSec ?? 0;
-      this.advanceWaypoint();
-      return;
-    }
-
-    if (this.waypointTimer > 12.0) {
-      this.advanceWaypoint();
-      return;
-    }
-
-    if (
-      wp.diveRoll &&
-      distXZ > 3.0 &&
-      distXZ < 6.4 &&
-      Math.abs(dy) < 0.6 &&
-      mv.lastResolvedSpeed > 3.0
-    ) {
-      const len = distXZ || 1;
-      if (this.tryTriggerParkourDiveRoll(dx / len, dz / len)) {
-        return;
-      }
-    }
-
-    this.steerToward(wp.x, wp.z, Boolean(wp.sprint && distXZ > 2.2), true, dt);
-  }
-
-  private advanceWaypoint(): void {
-    this.waypointIndex = (this.waypointIndex + 1) % PARKOUR_ROUTE.length;
-    this.waypointTimer = 0;
-    this.activeLadderGoalDir = null;
   }
 
   private updateCombatAndPursuit(
@@ -2734,21 +2681,31 @@ export class NpcAiBrain {
       this.unreachableTimer = Math.max(0, this.unreachableTimer - dt * 1.5);
     }
 
+    const cjStillFightingTarget =
+      actor.groupId === 'player_grove' &&
+      !player.movement.wasted &&
+      !target.movement.wasted &&
+      ((target.aiMood === 'COMBAT' && target.aiTargetActorId === player.id) ||
+        (player.combat.lockedTargetDummy?.id === target.id &&
+          (player.combat.attackModeActive || player.combat.punchTimer > 0)) ||
+        (nowPerf - target.lastHitTimestamp < 4.0 && target.lastAttackerDummyId === player.id));
+
     // Disengage cleanly if pointless: target fled, stalemate with no hits, unreachable, or brawl ran too long
     const selfHpRatio = mv.health / Math.max(1, mv.maxHealth);
     const targetHpRatio = tMv.health / Math.max(1, tMv.maxHealth);
     const opponentFleeing =
       (target.aiMood === 'SCARED' || target.aiMood === 'CORNERED') && distXZ > 5.0;
-    const stalemate = this.noExchangeTimer >= 4.4;
+    const stalemate = !cjStillFightingTarget && this.noExchangeTimer >= 4.4;
     const unreachable = this.unreachableTimer >= 4.2;
     const decidedOrTired =
+      !cjStillFightingTarget &&
       this.combatElapsedTimer >= 9.2 &&
       (actor.temperament !== 'aggressive' ||
         selfHpRatio < 0.40 ||
         targetHpRatio < 0.25 ||
         mv.exhaustedTimer > 0 ||
         tMv.exhaustedTimer > 0);
-    const prolongedBrawl = this.combatElapsedTimer >= 13.0;
+    const prolongedBrawl = !cjStillFightingTarget && this.combatElapsedTimer >= 13.0;
 
     if (opponentFleeing || stalemate || unreachable || decidedOrTired || prolongedBrawl) {
       this.enterEaseUp(

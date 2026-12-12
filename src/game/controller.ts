@@ -237,7 +237,7 @@ export class SanAndreasController {
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
     this.textures = createProceduralTextures(maxAniso);
 
-    this.world = createSanAndreasWorld(this.textures, this.ragdollEngine);
+    this.world = createSanAndreasWorld(this.textures);
     this.scene.add(this.world.group);
     this.physics = new PhysicsEngine(this.world);
 
@@ -444,91 +444,201 @@ export class SanAndreasController {
     this.allActors.push(ballasFriendNpc);
     this.npcBrains.push(new NpcAiBrain(ballasFriendNpc, this.physics));
 
-    // 3. Autonomous Parkour & Watchtower NPC (climbs crates, vaults walls, opens swinging door cleanly, climbs ladder)
-    const parkourNpc = new PedActor({
-      id: 'npc_parkour_1',
-      title: 'PARKOUR RUNNER',
-      role: 'parkour_npc',
-      groupId: 'runners',
-      temperament: 'balanced',
-      bravery: 0.52,
-      spawnPos: new THREE.Vector3(-2.0, 0.14, -8.2),
-      spawnYaw: Math.PI / 2,
+    // 3. Sidewalk Pedestrians (varied temperaments & bravery: some flee, some get mad and throw hands)
+    const sidewalkPeds: Array<{
+      id: string;
+      title: string;
+      temperament: 'timid' | 'balanced' | 'aggressive';
+      bravery: number;
+      combatSkillRange: [number, number];
+      spawnPos: THREE.Vector3;
+      spawnYaw: number;
+      muscle: number;
+      fat: number;
       style: {
-        skinColor: 0xb98b6c,
-        headTint: 0xf5dfd0,
-        shirtColor: 0x2563eb,
-        jeansColor: 0x3b4252,
-        waistbandColor: 0x38bdf8,
-        shoeColor: 0xd97706,
-        shoeLaceColor: 0xfef3c7,
-        capColor: 0x1e3a5f,
-        capBrimUnderColor: 0x0f172a,
-        showCap: true,
-        showShades: false,
+        skinColor: number;
+        headTint: number;
+        shirtColor: number;
+        jeansColor: number;
+        waistbandColor: number;
+        shoeColor: number;
+        shoeLaceColor: number;
+        capColor?: number;
+        capBrimUnderColor?: number;
+        showCap: boolean;
+        showShades: boolean;
+      };
+    }> = [
+      {
+        id: 'npc_civilian_1',
+        title: 'NERVOUS PED',
+        temperament: 'timid',
+        bravery: 0.22,
+        combatSkillRange: [0.16, 0.38],
+        spawnPos: new THREE.Vector3(11.5, 0.14, -7.8),
+        spawnYaw: -Math.PI / 2,
+        muscle: 24,
+        fat: 30,
+        style: {
+          skinColor: 0xc99c7c,
+          headTint: 0xf8e5d8,
+          shirtColor: 0xd97706,
+          jeansColor: 0x4b5563,
+          waistbandColor: 0xfef3c7,
+          shoeColor: 0x374151,
+          shoeLaceColor: 0xf9fafb,
+          showCap: false,
+          showShades: false,
+        },
       },
-      muscle: 44,
-      fat: 14,
-      hasDuffelBag: false,
-      showOverheadHud: true,
-      infiniteHealth: false,
-      infiniteStamina: false,
-      outgoingDamageMult: 0.34,
-      outgoingBalanceMult: 0.60,
-      textures: this.textures,
-      physics: this.physics,
-      ragdollEngine: this.ragdollEngine,
-      scene: this.scene,
-      onSpawnImpactFx: this.spawnFloorImpact,
-      onCameraImpactVel: NOOP_CAMERA_VEL,
-      onStrikeReceived: this.handleNpcStrikeReceived,
-      onImpulseReceived: this.handleNpcImpulseReceived,
-    });
-    this.npcActors.push(parkourNpc);
-    this.allActors.push(parkourNpc);
-    this.npcBrains.push(new NpcAiBrain(parkourNpc, this.physics));
+      {
+        id: 'npc_civilian_2',
+        title: 'SIDEWALK PED',
+        temperament: 'balanced',
+        bravery: 0.68,
+        combatSkillRange: [0.24, 0.56],
+        spawnPos: new THREE.Vector3(-10.5, 0.14, -8.4),
+        spawnYaw: Math.PI / 2,
+        muscle: 46,
+        fat: 20,
+        style: {
+          skinColor: 0x8f5d40,
+          headTint: 0xe6cbb9,
+          shirtColor: 0x2563eb,
+          jeansColor: 0x334155,
+          waistbandColor: 0x93c5fd,
+          shoeColor: 0x1e293b,
+          shoeLaceColor: 0xf8fafc,
+          capColor: 0x1d4ed8,
+          capBrimUnderColor: 0x1e3a8a,
+          showCap: true,
+          showShades: false,
+        },
+      },
+      {
+        id: 'npc_civilian_3',
+        title: 'CHILL PED',
+        temperament: 'balanced',
+        bravery: 0.52,
+        combatSkillRange: [0.20, 0.48],
+        spawnPos: new THREE.Vector3(-26.0, 0.14, -8.6),
+        spawnYaw: Math.PI / 2,
+        muscle: 34,
+        fat: 38,
+        style: {
+          skinColor: 0xb68666,
+          headTint: 0xf2dbd0,
+          shirtColor: 0x0d9488,
+          jeansColor: 0x3f3f46,
+          waistbandColor: 0x99f6e4,
+          shoeColor: 0x27272a,
+          shoeLaceColor: 0xfafaf9,
+          showCap: false,
+          showShades: true,
+        },
+      },
+      {
+        id: 'npc_civilian_4',
+        title: 'LOCAL PED',
+        temperament: 'balanced',
+        bravery: 0.74,
+        combatSkillRange: [0.28, 0.62],
+        spawnPos: new THREE.Vector3(8.5, 0.14, 8.2),
+        spawnYaw: -Math.PI / 2,
+        muscle: 54,
+        fat: 18,
+        style: {
+          skinColor: 0x7c4d34,
+          headTint: 0xdec0ac,
+          shirtColor: 0xe11d48,
+          jeansColor: 0x1f2937,
+          waistbandColor: 0xfda4af,
+          shoeColor: 0xf5f5f4,
+          shoeLaceColor: 0x9f1239,
+          capColor: 0xbe123c,
+          capBrimUnderColor: 0x881337,
+          showCap: true,
+          showShades: false,
+        },
+      },
+      {
+        id: 'npc_civilian_5',
+        title: 'FIERY PED',
+        temperament: 'aggressive',
+        bravery: 0.84,
+        combatSkillRange: [0.32, 0.68],
+        spawnPos: new THREE.Vector3(-3.5, 0.14, 8.6),
+        spawnYaw: Math.PI / 2,
+        muscle: 62,
+        fat: 16,
+        style: {
+          skinColor: 0x9c6b4d,
+          headTint: 0xead4c5,
+          shirtColor: 0xeab308,
+          jeansColor: 0x27272a,
+          waistbandColor: 0xfef08a,
+          shoeColor: 0x18181b,
+          shoeLaceColor: 0xfafaf9,
+          showCap: false,
+          showShades: true,
+        },
+      },
+      {
+        id: 'npc_civilian_6',
+        title: 'STREET PED',
+        temperament: 'balanced',
+        bravery: 0.62,
+        combatSkillRange: [0.22, 0.52],
+        spawnPos: new THREE.Vector3(-18.5, 0.14, 8.4),
+        spawnYaw: Math.PI / 2,
+        muscle: 40,
+        fat: 26,
+        style: {
+          skinColor: 0xc29172,
+          headTint: 0xf5dfd0,
+          shirtColor: 0x0284c7,
+          jeansColor: 0x44403c,
+          waistbandColor: 0xbae6fd,
+          shoeColor: 0x292524,
+          shoeLaceColor: 0xe7e5e4,
+          showCap: false,
+          showShades: false,
+        },
+      },
+    ];
 
-    // 4. Timid Sidewalk Pedestrian (gets intimidated by high-muscle/violent CJ or nearby brawls and flees)
-    const civilianNpc = new PedActor({
-      id: 'npc_civilian_1',
-      title: 'NERVOUS PED',
-      role: 'civilian_npc',
-      groupId: 'civilians',
-      temperament: 'timid',
-      bravery: 0.16,
-      spawnPos: new THREE.Vector3(11.5, 0.14, -7.8),
-      spawnYaw: -Math.PI / 2,
-      style: {
-        skinColor: 0xc99c7c,
-        headTint: 0xf8e5d8,
-        shirtColor: 0xd97706,
-        jeansColor: 0x4b5563,
-        waistbandColor: 0xfef3c7,
-        shoeColor: 0x374151,
-        shoeLaceColor: 0xf9fafb,
-        showCap: false,
-        showShades: false,
-      },
-      muscle: 24,
-      fat: 30,
-      hasDuffelBag: false,
-      showOverheadHud: true,
-      infiniteHealth: false,
-      infiniteStamina: false,
-      outgoingDamageMult: 0.22,
-      outgoingBalanceMult: 0.42,
-      textures: this.textures,
-      physics: this.physics,
-      ragdollEngine: this.ragdollEngine,
-      scene: this.scene,
-      onSpawnImpactFx: this.spawnFloorImpact,
-      onCameraImpactVel: NOOP_CAMERA_VEL,
-      onStrikeReceived: this.handleNpcStrikeReceived,
-      onImpulseReceived: this.handleNpcImpulseReceived,
-    });
-    this.npcActors.push(civilianNpc);
-    this.allActors.push(civilianNpc);
-    this.npcBrains.push(new NpcAiBrain(civilianNpc, this.physics));
+    for (const pedCfg of sidewalkPeds) {
+      const pedNpc = new PedActor({
+        id: pedCfg.id,
+        title: pedCfg.title,
+        role: 'civilian_npc',
+        temperament: pedCfg.temperament,
+        bravery: pedCfg.bravery,
+        combatSkillRange: pedCfg.combatSkillRange,
+        spawnPos: pedCfg.spawnPos,
+        spawnYaw: pedCfg.spawnYaw,
+        style: pedCfg.style,
+        muscle: pedCfg.muscle,
+        fat: pedCfg.fat,
+        hasDuffelBag: false,
+        showOverheadHud: true,
+        infiniteHealth: false,
+        infiniteStamina: false,
+        outgoingDamageMult: 0.28,
+        outgoingBalanceMult: 0.52,
+        textures: this.textures,
+        physics: this.physics,
+        ragdollEngine: this.ragdollEngine,
+        scene: this.scene,
+        onSpawnImpactFx: this.spawnFloorImpact,
+        onCameraImpactVel: NOOP_CAMERA_VEL,
+        onStrikeReceived: this.handleNpcStrikeReceived,
+        onImpulseReceived: this.handleNpcImpulseReceived,
+      });
+      this.npcActors.push(pedNpc);
+      this.allActors.push(pedNpc);
+      this.npcBrains.push(new NpcAiBrain(pedNpc, this.physics));
+    }
 
     // 5. Watchtower Bouncer near crates & watchtower ladder (territorial/aggressive, independent group)
     const bouncerNpc = new PedActor({
@@ -702,18 +812,32 @@ export class SanAndreasController {
       const d = Math.hypot(dx, dz);
       if (d > 3.35) continue;
 
-      const activeMotion =
+      const nx = d > 1e-3 ? dx / d : 0;
+      const nz = d > 1e-3 ? dz / d : 0;
+      const otherIntoVictim = other.movement.vel.x * nx + other.movement.vel.z * nz;
+      const victimIntoOther = -(victim.movement.vel.x * nx + victim.movement.vel.z * nz);
+
+      const otherAggroAction =
         other.combat.punchTimer > 0 ||
         other.movement.doorBargeTimer > 0 ||
-        other.movement.lastResolvedSpeed >= 1.55 ||
         !other.movement.grounded ||
         other.movement.landHardTimer > 0 ||
         other.movement.ragdollState.active;
 
-      if (!activeMotion && !(knockdown && d < 2.05)) continue;
+      const activeCharge =
+        otherIntoVictim >= 1.75 && otherIntoVictim > victimIntoOther + 0.45;
+      const stationarySelfBump =
+        !otherAggroAction &&
+        otherIntoVictim < 1.35 &&
+        victimIntoOther > Math.max(0.4, otherIntoVictim);
 
-      const align = impLen > 1e-3 && d > 1e-3 ? (dx / d) * (impX / impLen) + (dz / d) * (impZ / impLen) : 0;
-      const score = (3.4 - d) + align * 1.5 + (activeMotion ? 1.5 : 0);
+      if (stationarySelfBump) continue;
+      if (!otherAggroAction && !activeCharge && !(knockdown && d < 2.05 && otherIntoVictim >= 0.9)) {
+        continue;
+      }
+
+      const align = impLen > 1e-3 && d > 1e-3 ? nx * (impX / impLen) + nz * (impZ / impLen) : 0;
+      const score = (3.4 - d) + align * 1.5 + (otherAggroAction || activeCharge ? 1.5 : 0);
       if (score > bestScore) {
         bestScore = score;
         causer = other;
@@ -726,7 +850,7 @@ export class SanAndreasController {
       this.playerReputation.shovesAndBarges++;
     }
 
-    if (knockdown || strength >= 2.2) {
+    if (knockdown || strength >= 1.75) {
       const sameGroup = Boolean(victim.groupId && causer.groupId === victim.groupId);
       if (!sameGroup) {
         victim.lastAttackerDummyId = causer.id;

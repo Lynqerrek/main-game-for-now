@@ -515,27 +515,29 @@ export class DummyAndSweeperPhysics {
         pos.z += nz * pen;
 
         if (dot < -0.05) {
-          const nextAllowed = this.dummyBumpNextTime.get(dummy) ?? 0;
-          if (worldTime >= nextAllowed) {
-            const isSprintBump = -dot > 3.9;
-            const bump = isSprintBump
-              ? THREE.MathUtils.clamp(-dot * 0.88, 3.0, 4.9)
-              : THREE.MathUtils.clamp(-dot * 0.62 + pen * 9.0, 0.75, 2.15);
-            const tangDot = vel.x * -nz + vel.z * nx;
-            const rawImpX = -nx * bump + -nz * tangDot * 0.45;
-            const rawImpZ = -nz * bump + nx * tangDot * 0.45;
-            const rawLen = Math.hypot(rawImpX, rawImpZ) || 1;
-            const impX = (rawImpX / rawLen) * bump;
-            const impZ = (rawImpZ / rawLen) * bump;
+          if (-dot > 2.65) {
+            const nextAllowed = this.dummyBumpNextTime.get(dummy) ?? 0;
+            if (worldTime >= nextAllowed) {
+              const isSprintBump = -dot > 3.9;
+              const bump = isSprintBump
+                ? THREE.MathUtils.clamp(-dot * 0.88, 3.0, 4.9)
+                : THREE.MathUtils.clamp(-dot * 0.65, 1.4, 2.6);
+              const tangDot = vel.x * -nz + vel.z * nx;
+              const rawImpX = -nx * bump + -nz * tangDot * 0.45;
+              const rawImpZ = -nz * bump + nx * tangDot * 0.45;
+              const rawLen = Math.hypot(rawImpX, rawImpZ) || 1;
+              const impX = (rawImpX / rawLen) * bump;
+              const impZ = (rawImpZ / rawLen) * bump;
 
-            if (dummy.applyHitImpulse) {
-              const strengthScale = dummy.kind === 'human' ? 1.0 : 0.65;
-              dummy.applyHitImpulse(impX, impZ, bump * strengthScale, false, 0, undefined);
-            } else {
-              dummy.tiltVelX += impX;
-              dummy.tiltVelZ += impZ;
+              if (dummy.applyHitImpulse) {
+                const strengthScale = dummy.kind === 'human' ? 1.0 : 0.65;
+                dummy.applyHitImpulse(impX, impZ, bump * strengthScale, false, 0, undefined);
+              } else {
+                dummy.tiltVelX += impX;
+                dummy.tiltVelZ += impZ;
+              }
+              this.dummyBumpNextTime.set(dummy, worldTime + (isSprintBump ? 0.34 : 0.32));
             }
-            this.dummyBumpNextTime.set(dummy, worldTime + (isSprintBump ? 0.32 : 0.30));
           }
           vel.x -= dot * nx;
           vel.z -= dot * nz;

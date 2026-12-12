@@ -228,9 +228,7 @@ export class PedActor {
       (cfg.role === 'player'
         ? [0.8, 0.8]
         : cfg.role === 'civilian_npc'
-        ? [0.14, 0.44]
-        : cfg.role === 'parkour_npc'
-        ? [0.34, 0.72]
+        ? [0.18, 0.62]
         : this.temperament === 'aggressive'
         ? [0.38, 0.96]
         : [0.26, 0.88]);
@@ -850,8 +848,7 @@ export class PedActor {
     if (this.combat.punchTimer > 0) return 'STRIKING';
     if (this.aiStatusLabel) return this.aiStatusLabel;
     if (this.combat.attackModeActive) return 'GUARD / FIGHT';
-    const baseTag =
-      this.role === 'parkour_npc' ? 'PATROL' : this.role === 'civilian_npc' ? 'PED' : 'CHILL';
+    const baseTag = this.role === 'civilian_npc' ? 'PED' : 'CHILL';
     return `${baseTag} · ${this.combatSkillTier}`;
   }
 
