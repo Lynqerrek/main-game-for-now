@@ -1,6 +1,7 @@
 {
-  "name": "San Andreas Locomotion Lab",
-  "description": "Interactive 3D third-person character movement controller recreating GTA San Andreas on-foot physics, animations, and camera dynamics with a custom low-poly character rig.",
+  "name": "URA: Unauthorized Rooftop Access",
+  "description": "Interactive 3D third-person character movement controller recreating GTA San Andreas on-foot physics, animations, and camera dynamics with a custom low-poly character rig for rooftop parkour and urban traversal.",
   "requestFramePermissions": [],
   "majorCapabilities": []
 }
+

@@ -290,7 +290,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = React.memo(({
         <div className="pointer-events-auto max-w-md rounded-md border border-white/12 bg-[#14171c]/92 px-4 py-3 text-stone-100 shadow-lg">
           <div className="flex items-baseline justify-between gap-6">
             <h1 className="font-display text-lg font-semibold tracking-wide text-stone-50 whitespace-nowrap">
-              San Andreas Locomotion Lab
+              URA: Unauthorized Rooftop Access
             </h1>
             <span className="font-mono-tabular text-xs font-medium text-[#7ce07d] whitespace-nowrap">
               {stateDisplayLabel}
