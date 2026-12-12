@@ -1,0 +1,921 @@
+import * as THREE from 'three';
+import {
+  AnimPoseInput,
+  AnimRuntimeState,
+  createAnimRuntime,
+  updatePlayerAnimation,
+} from '../animation';
+import { CombatContext, CombatEngine } from '../combat';
+import { resetPlayerJointsToRest } from '../locomotion/animBaker';
+import { MovementEngine, MovementStepContext } from '../movement';
+import { PHYSICS_CONSTANTS, PhysicsEngine } from '../physics';
+import { createPlayerRig, PlayerRig, PlayerRigStyleOptions } from '../playerModel';
+import { ActiveHumanoidRagdoll, RagdollEngine, RecoveryIkState } from '../ragdoll';
+import { ProceduralTextureSet } from '../textures';
+import {
+  ControllerSettings,
+  FightingDummy,
+  HitBodyPart,
+  HitBodyPartPoints,
+  MovementState,
+  StrikeHitPayload,
+  StrikeHitResult,
+} from '../types';
+import { CharacterControlIntent, createDefaultControlIntent, PedRole } from './types';
+
+const { STEP_UP_MAX_GROUNDED, STEP_UP_MAX_AIR } = PHYSICS_CONSTANTS;
+
+const HIT_PART_TAGS: Record<HitBodyPart, string> = {
+  HEAD: 'HEAD',
+  CHEST: 'CHEST',
+  STOMACH: 'GUT',
+  L_ARM: 'L.ARM',
+  R_ARM: 'R.ARM',
+  L_LEG: 'L.LEG',
+  R_LEG: 'R.LEG',
+};
+
+function formatHitPartTag(part?: HitBodyPart): string {
+  return part ? HIT_PART_TAGS[part] ?? '' : '';
+}
+
+export interface PedActorConfig {
+  id: string;
+  title: string;
+  role: PedRole;
+  spawnPos: THREE.Vector3;
+  spawnYaw: number;
+  style?: PlayerRigStyleOptions;
+  muscle: number;
+  fat: number;
+  hasDuffelBag: boolean;
+  showOverheadHud: boolean;
+  infiniteHealth?: boolean;
+  infiniteStamina?: boolean;
+  outgoingDamageMult?: number;
+  outgoingBalanceMult?: number;
+  controlScheme?: ControllerSettings['controlScheme'];
+  autoCenterCamera?: boolean;
+  cameraDistance?: number;
+  textures: ProceduralTextureSet;
+  physics: PhysicsEngine;
+  ragdollEngine: RagdollEngine;
+  scene: THREE.Scene;
+  onSpawnImpactFx: (x: number, y: number, z: number, strength: number) => void;
+  onCameraImpactVel: (delta: number) => void;
+  onWasted?: () => void;
+  onTriggerAirKick?: () => void;
+}
+
+/**
+ * Shared humanoid actor encapsulating Player and NPCs on the exact same
+ * MovementEngine, CombatEngine, ActiveHumanoidRagdoll, IK, and Animation pipeline.
+ */
+export class PedActor {
+  public readonly id: string;
+  public readonly title: string;
+  public readonly role: PedRole;
+  public readonly hasDuffelBag: boolean;
+  public readonly showOverheadHud: boolean;
+
+  public readonly rig: PlayerRig;
+  public readonly combat: CombatEngine;
+  public readonly movement: MovementEngine;
+  public readonly ragdoll: ActiveHumanoidRagdoll;
+  public readonly dummy: FightingDummy;
+  public readonly intent: CharacterControlIntent = createDefaultControlIntent();
+  public settings: ControllerSettings;
+  public animRuntime: AnimRuntimeState = createAnimRuntime();
+
+  public readonly spawnPos = new THREE.Vector3();
+  public readonly spawnYaw: number;
+
+  public damageReceivedSeq = 0;
+  public lastHitTimestamp = -999;
+
+  private readonly physics: PhysicsEngine;
+  private readonly ragdollEngine: RagdollEngine;
+  private readonly scene: THREE.Scene;
+  private readonly onSpawnImpactFx: (x: number, y: number, z: number, strength: number) => void;
+  private readonly onCameraImpactVel: (delta: number) => void;
+  private readonly onWastedCb?: () => void;
+  private readonly onTriggerAirKickCb?: () => void;
+
+  private readonly hudRoot: THREE.Group | null = null;
+  private readonly hpCanvas: HTMLCanvasElement | null = null;
+  private readonly hpCtx: CanvasRenderingContext2D | null = null;
+  private readonly hpTex: THREE.CanvasTexture | null = null;
+  private readonly hpMat: THREE.SpriteMaterial | null = null;
+  private readonly hpSprite: THREE.Sprite | null = null;
+  private hudMeterTimer = 0;
+  private lastHudMode: ActiveHumanoidRagdoll['mode'] = 'CALM';
+  private lastHudHealth = -1;
+  private lastHudStaminaPct = -1;
+  private lastHudActionTag = '';
+  private lastHudWasted = false;
+
+  private readonly movementStepInput: MovementStepContext;
+  private readonly animInput: AnimPoseInput;
+  private readonly headTmp = new THREE.Vector3();
+  private readonly chestTmp = new THREE.Vector3();
+  private readonly tmpPos = new THREE.Vector3();
+
+  private readonly sampleSurfaceAtFoot = (
+    x: number,
+    z: number,
+    refY: number,
+    supportRadius?: number
+  ): number => {
+    return this.physics.sampleSurfaceAtFoot(x, z, refY, supportRadius);
+  };
+
+  private readonly resetAnimRuntime = (
+    nextState: MovementState,
+    preservedPelvisY?: number,
+    recoveryIk?: RecoveryIkState
+  ): void => {
+    const startPelvisY = preservedPelvisY ?? this.rig.joints.pelvis.position.y;
+    this.animRuntime = createAnimRuntime();
+    if (recoveryIk) {
+      this.animRuntime.basePelvisY = recoveryIk.basePelvisY;
+      this.animRuntime.pelvisIkDrop = recoveryIk.pelvisIkDrop;
+      this.animRuntime.lFootSurfaceY = recoveryIk.lFootSurfaceY;
+      this.animRuntime.rFootSurfaceY = recoveryIk.rFootSurfaceY;
+      this.animRuntime.lFootTargetY = recoveryIk.lFootTargetY;
+      this.animRuntime.rFootTargetY = recoveryIk.rFootTargetY;
+      this.animRuntime.lFootIkBlend = recoveryIk.lFootIkBlend;
+      this.animRuntime.rFootIkBlend = recoveryIk.rFootIkBlend;
+      this.animRuntime.lSwingStartSurfY = recoveryIk.lFootSurfaceY;
+      this.animRuntime.rSwingStartSurfY = recoveryIk.rFootSurfaceY;
+      this.animRuntime.lStanceLockSurfY = recoveryIk.lFootSurfaceY;
+      this.animRuntime.rStanceLockSurfY = recoveryIk.rFootSurfaceY;
+      this.animRuntime.ikInitialized = true;
+    } else {
+      this.animRuntime.basePelvisY = THREE.MathUtils.clamp(startPelvisY, -0.64, 0.14);
+    }
+    this.animRuntime.transitionDuration = 0.34;
+    this.animRuntime.transitionTimer = 0.34;
+    this.animRuntime.lastState = nextState;
+  };
+
+  constructor(cfg: PedActorConfig) {
+    this.id = cfg.id;
+    this.title = cfg.title;
+    this.role = cfg.role;
+    this.hasDuffelBag = cfg.hasDuffelBag;
+    this.showOverheadHud = cfg.showOverheadHud;
+    this.physics = cfg.physics;
+    this.ragdollEngine = cfg.ragdollEngine;
+    this.scene = cfg.scene;
+    this.onSpawnImpactFx = cfg.onSpawnImpactFx;
+    this.onCameraImpactVel = cfg.onCameraImpactVel;
+    this.onWastedCb = cfg.onWasted;
+    this.onTriggerAirKickCb = cfg.onTriggerAirKick;
+
+    this.spawnPos.copy(cfg.spawnPos);
+    this.spawnYaw = cfg.spawnYaw;
+
+    this.settings = {
+      muscle: cfg.muscle,
+      fat: cfg.fat,
+      controlScheme: cfg.controlScheme ?? 'modern',
+      infiniteStamina: Boolean(cfg.infiniteStamina),
+      autoCenterCamera: cfg.autoCenterCamera ?? false,
+      cameraDistance: cfg.cameraDistance ?? 3.8,
+    };
+
+    this.combat = new CombatEngine(this.physics);
+    this.movement = new MovementEngine(this.physics, this.ragdollEngine, this.combat);
+    this.movement.infiniteHealth = Boolean(cfg.infiniteHealth);
+    this.movement.outgoingDamageMult = cfg.outgoingDamageMult ?? 1.0;
+    this.movement.outgoingBalanceMult = cfg.outgoingBalanceMult ?? 1.0;
+    this.movement.pos.copy(this.spawnPos);
+    this.movement.currentRotation = this.spawnYaw;
+    this.movement.aimingRotation = this.spawnYaw;
+    this.movement.initHealth(this.settings.muscle, this.settings.fat);
+
+    this.rig = createPlayerRig(cfg.textures, {
+      ...cfg.style,
+      showDuffel: cfg.hasDuffelBag,
+    });
+    this.rig.applyBodyStats(this.settings.muscle, this.settings.fat);
+    this.rig.joints.root.position.copy(this.movement.pos);
+    this.rig.joints.root.rotation.y = this.movement.currentRotation;
+    this.scene.add(this.rig.joints.root);
+
+    this.ragdoll = this.ragdollEngine.createHumanoidRagdoll(
+      this.rig.joints,
+      this.movement.pos.x,
+      this.movement.pos.z,
+      this.movement.currentRotation,
+      this.sampleSurfaceAtFoot,
+      this.physics.world.colliders,
+      {
+        startCalm: true,
+        autoCalmWhenSettled: false,
+        autoGetUp: true,
+        syncRootToWorldZero: false,
+        baseGroundSampler: (x, z) => this.physics.getBaseFloorY(x, z),
+        doors: this.physics.world.doors,
+        sweepers: this.physics.world.sweepers,
+      }
+    );
+
+    if (this.showOverheadHud) {
+      this.hudRoot = new THREE.Group();
+      this.scene.add(this.hudRoot);
+      const canvas = document.createElement('canvas');
+      canvas.width = 288;
+      canvas.height = 104;
+      const ctx = canvas.getContext('2d');
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const mat = new THREE.SpriteMaterial({
+        map: tex,
+        transparent: true,
+        depthTest: true,
+        depthWrite: false,
+      });
+      const sprite = new THREE.Sprite(mat);
+      sprite.position.set(this.spawnPos.x, this.spawnPos.y + 2.15, this.spawnPos.z);
+      sprite.scale.set(1.32, 0.476, 1);
+      this.hudRoot.add(sprite);
+      this.hpCanvas = canvas;
+      this.hpCtx = ctx;
+      this.hpTex = tex;
+      this.hpMat = mat;
+      this.hpSprite = sprite;
+    }
+
+    this.dummy = this.createDummyProxy();
+    this.movement.selfDummy = this.dummy;
+    this.physics.world.dummies.push(this.dummy);
+
+    this.movementStepInput = {
+      intent: this.intent,
+      settings: this.settings,
+      playerRig: this.rig,
+      playerRagdoll: this.ragdoll,
+      animRuntime: this.animRuntime,
+      selfDummy: this.dummy,
+      resetAnimRuntime: this.resetAnimRuntime,
+      onSpawnImpactFx: this.onSpawnImpactFx,
+      onCameraImpactVel: this.onCameraImpactVel,
+      onWasted: () => {
+        this.onWastedCb?.();
+      },
+      onTriggerAirKick: this.onTriggerAirKickCb ?? this.handleDefaultAirKick,
+    };
+
+    this.animInput = {
+      state: this.movement.state,
+      moveBlendRatio: 0,
+      sprintMeter: 0,
+      velX: 0,
+      velZ: 0,
+      verticalSpeed: 0,
+      yawRate: 0,
+      muscle: this.settings.muscle,
+      fat: this.settings.fat,
+      dt: 0.016,
+      playerWorldY: this.spawnPos.y,
+      physicsWorldY: this.spawnPos.y,
+      landingImpact: 0,
+      landingImpactSide: 1,
+      landHardDuration: 0.52,
+      landRollKind: null,
+      rollJumpPrimed: false,
+      ragdollDirX: 0,
+      ragdollDirZ: 1,
+      ragdollOnGround: false,
+      ragdollAirTime: 0,
+      ragdollRecoverTime: 0,
+      ragdollRecoverDuration: 0.5,
+      ragdollImpactSpeed: 0,
+      wallSlamSide: 1,
+      ladder: null,
+      doorReach: null,
+      doorBargeProgress: 0,
+      doorBargeSide: 1,
+      doorBargeStrength: 0,
+      combatGuard: false,
+      punchProgress: 0,
+      punchType: 'JAB',
+      combatTargetWorld: null,
+      combatStrikeId: 0,
+      combatStanceSign: 1,
+      combatImpactSeq: 0,
+      combatImpactSide: 1,
+      combatImpactDirWorld: null,
+      combatImpactStrength: 0,
+      combatTargetLower: false,
+      hitReactionSeq: 0,
+      hitDirLocalX: 0,
+      hitDirLocalZ: -1,
+      hitReactionStrength: 0,
+      hitReactionHigh: true,
+      sampleSurfaceHeight: this.sampleSurfaceAtFoot,
+      resolveFootClearance: this.physics.resolveFootClearance,
+      sampleKickObstacle: this.physics.sweepKickObstacle,
+    };
+
+    this.updateOverheadHud(true);
+  }
+
+  private readonly handleDefaultAirKick = (): void => {
+    this.combat.handleKickAttackPressed(this.createCombatContext());
+  };
+
+  private createDummyProxy(): FightingDummy {
+    const dummyObj: FightingDummy = {
+      id: this.id,
+      kind: 'human',
+      root: this.rig.joints.root,
+      bodyPivot: this.rig.joints.rollPivot,
+      x: this.spawnPos.x,
+      z: this.spawnPos.z,
+      baseY: this.spawnPos.y,
+      radius: PHYSICS_CONSTANTS.PLAYER_RADIUS,
+      height: PHYSICS_CONSTANTS.STAND_HEIGHT,
+      health: this.movement.health,
+      maxHealth: this.movement.maxHealth,
+      infiniteHealth: this.movement.infiniteHealth,
+      lastDamageDealt: 0,
+      totalDamageDealt: 0,
+      damageFlashTimer: 0,
+      tiltX: 0,
+      dispose: () => {},
+      tiltZ: 0,
+      tiltVelX: 0,
+      tiltVelZ: 0,
+      getActiveRagdoll: () =>
+        this.movement.ragdollState.active || this.ragdoll.mode !== 'CALM'
+          ? this.ragdoll
+          : null,
+      applyExternalNudge: (dx, dz, velX = 0, velZ = 0) => {
+        if (
+          this.movement.ragdollState.active ||
+          this.movement.activeLadder ||
+          this.movement.climbTimer > 0 ||
+          this.movement.wasted
+        ) {
+          return;
+        }
+        const pushLen = Math.hypot(dx, dz);
+        const clampScale = pushLen > 0.14 ? 0.14 / pushLen : 1;
+        this.movement.pos.x += dx * clampScale;
+        this.movement.pos.z += dz * clampScale;
+        this.movement.vel.x += THREE.MathUtils.clamp(velX, -2.5, 2.5) * 0.25;
+        this.movement.vel.z += THREE.MathUtils.clamp(velZ, -2.5, 2.5) * 0.25;
+        dummyObj.x = this.movement.pos.x;
+        dummyObj.z = this.movement.pos.z;
+      },
+      getCombatTargetPoints: (outHead: THREE.Vector3, outChest: THREE.Vector3) => {
+        if (this.movement.ragdollState.active) {
+          this.ragdoll.getCombatTargetPoints(outHead, outChest);
+          return;
+        }
+        this.rig.joints.root.updateMatrixWorld(true);
+        this.rig.joints.head.getWorldPosition(outHead);
+        outHead.y += 0.11;
+        this.rig.joints.chest.getWorldPosition(outChest);
+        outChest.y += 0.12;
+      },
+      getCombatBodyPartPoints: (out: HitBodyPartPoints) => {
+        if (this.movement.ragdollState.active) {
+          this.ragdoll.getCombatBodyPartPoints(out);
+          return;
+        }
+        this.rig.joints.root.updateMatrixWorld(true);
+        this.rig.joints.head.getWorldPosition(out.HEAD);
+        out.HEAD.y += 0.11;
+        this.rig.joints.chest.getWorldPosition(out.CHEST);
+        out.CHEST.y += 0.12;
+        this.rig.joints.spine.getWorldPosition(out.STOMACH);
+        out.STOMACH.y += 0.05;
+        this.rig.joints.leftElbow.getWorldPosition(out.L_ARM);
+        this.rig.joints.rightElbow.getWorldPosition(out.R_ARM);
+        this.rig.joints.leftKnee.getWorldPosition(out.L_LEG);
+        this.rig.joints.rightKnee.getWorldPosition(out.R_LEG);
+      },
+      applyStrikeHit: (hit: StrikeHitPayload): StrikeHitResult => {
+        const res = this.movement.applyIncomingStrikeHit(
+          hit,
+          this.ragdoll,
+          this.rig,
+          this.settings,
+          this.onSpawnImpactFx,
+          this.onCameraImpactVel,
+          () => {
+            this.onWastedCb?.();
+          }
+        );
+        this.damageReceivedSeq++;
+        this.lastHitTimestamp = performance.now() * 0.001;
+        dummyObj.health = this.movement.health;
+        dummyObj.maxHealth = this.movement.maxHealth;
+        if (res.dealtDamage > 0) {
+          dummyObj.lastDamageDealt = res.dealtDamage;
+          dummyObj.totalDamageDealt = (dummyObj.totalDamageDealt ?? 0) + res.dealtDamage;
+          dummyObj.lastHitBodyPart = hit.hitBodyPart;
+          dummyObj.damageFlashTimer = 1.4;
+        } else if (res.blocked) {
+          dummyObj.lastDamageDealt = 0;
+          dummyObj.lastHitBodyPart = hit.hitBodyPart;
+          dummyObj.damageFlashTimer = 0.45;
+        }
+        dummyObj.updateHealthBar();
+        return res;
+      },
+      applyStrikeBlockedRecoil: (_blockedBy, strength) => {
+        this.movement.hitStaggerTimer = Math.max(this.movement.hitStaggerTimer, 0.28);
+        this.combat.punchTimer = Math.min(this.combat.punchTimer, 0.04);
+        this.combat.punchQueued = false;
+        const backSpeed = THREE.MathUtils.clamp(strength * 0.22, 0.75, 1.75);
+        const fwdX = Math.sin(this.movement.currentRotation);
+        const fwdZ = Math.cos(this.movement.currentRotation);
+        this.combat.punchLungeVelX = -fwdX * backSpeed;
+        this.combat.punchLungeVelZ = -fwdZ * backSpeed;
+        this.movement.vel.x -= fwdX * backSpeed * 0.45;
+        this.movement.vel.z -= fwdZ * backSpeed * 0.45;
+      },
+      applyHitImpulse: (
+        impWorldX,
+        impWorldZ,
+        strength,
+        isHigh,
+        impWorldY = 0,
+        strikeType,
+        hitBodyPart,
+        isAirborneStrike = false
+      ) => {
+        this.movement.applyExternalImpulseHit(
+          impWorldX,
+          impWorldY,
+          impWorldZ,
+          strength,
+          isHigh,
+          this.ragdoll,
+          this.rig,
+          strikeType,
+          hitBodyPart,
+          isAirborneStrike
+        );
+        this.damageReceivedSeq++;
+        this.lastHitTimestamp = performance.now() * 0.001;
+        dummyObj.health = this.movement.health;
+        dummyObj.updateHealthBar();
+      },
+      updateHealthBar: () => {
+        this.updateOverheadHud(true);
+      },
+      stepArticulation: (dt: number) => {
+        if ((dummyObj.damageFlashTimer ?? 0) > 0) {
+          dummyObj.damageFlashTimer = Math.max(0, (dummyObj.damageFlashTimer ?? 0) - dt);
+          if (dummyObj.damageFlashTimer === 0) {
+            this.updateOverheadHud(true);
+          }
+        }
+      },
+      resetArticulation: () => {
+        this.reset();
+      },
+    };
+    return dummyObj;
+  }
+
+  public createCombatContext(): CombatContext {
+    return this.movement.createCombatContext({
+      intent: this.intent,
+      muscle: this.settings.muscle,
+      damageMult: this.movement.outgoingDamageMult,
+      balanceMult: this.movement.outgoingBalanceMult,
+      infiniteStamina: this.settings.infiniteStamina,
+      playerRig: this.rig,
+      selfDummy: this.dummy,
+      onSpawnImpactFx: this.onSpawnImpactFx,
+      onCameraImpactVel: this.onCameraImpactVel,
+    });
+  }
+
+  public updatePhysique(muscle: number, fat: number): void {
+    this.settings.muscle = muscle;
+    this.settings.fat = fat;
+    this.rig.applyBodyStats(muscle, fat);
+    this.movement.updatePhysique(muscle, fat);
+    this.dummy.maxHealth = this.movement.maxHealth;
+    this.dummy.health = this.movement.health;
+    this.updateOverheadHud(true);
+  }
+
+  public step(dt: number, nowSec: number): void {
+    const mInput = this.movementStepInput;
+    mInput.intent = this.intent;
+    mInput.settings = this.settings;
+    mInput.animRuntime = this.animRuntime;
+
+    this.movement.step(dt, nowSec, mInput);
+
+    // Sync dummy bounds cleanly for other actors, sweepers, and combat targeting
+    this.dummy.x = this.movement.pos.x;
+    this.dummy.z = this.movement.pos.z;
+    this.dummy.baseY = this.movement.ragdollState.active
+      ? Math.max(0, this.ragdoll.getGroundBaseY())
+      : this.movement.pos.y;
+    this.dummy.height = this.movement.ragdollState.active
+      ? this.ragdoll.mode === 'GET_UP'
+        ? 1.45
+        : 0.48
+      : this.movement.crouching || this.movement.landHardTimer > 0
+      ? PHYSICS_CONSTANTS.CROUCH_HEIGHT
+      : PHYSICS_CONSTANTS.STAND_HEIGHT;
+    this.dummy.health = this.movement.health;
+    this.dummy.maxHealth = this.movement.maxHealth;
+    this.dummy.infiniteHealth = this.movement.infiniteHealth;
+
+    this.syncVisualsAndAnim(dt);
+    this.stepOverheadHud(dt);
+  }
+
+  public syncVisualsAndAnim(dt: number): void {
+    const renderY = this.movement.getRenderY();
+
+    if (this.movement.ragdollState.active) {
+      if (this.hasDuffelBag) {
+        this.physics.stepDuffelBag(this.rig, dt, undefined, 0, true);
+      }
+      return;
+    }
+
+    this.rig.joints.root.position.set(this.movement.pos.x, renderY, this.movement.pos.z);
+    this.rig.joints.root.rotation.y = this.movement.currentRotation;
+
+    const floor = this.physics.getFloorHeightUnder(
+      this.movement.pos.x,
+      this.movement.pos.z,
+      this.movement.pos.y,
+      this.movement.grounded ? STEP_UP_MAX_GROUNDED : STEP_UP_MAX_AIR,
+      undefined,
+      this.dummy
+    );
+    const heightAboveFloor = Math.max(0, renderY - floor.y);
+    const shadowScale = THREE.MathUtils.clamp(1 - heightAboveFloor * 0.22, 0.35, 1);
+    this.rig.joints.contactShadow.position.y = floor.y - renderY + 0.015;
+    this.rig.joints.contactShadow.scale.setScalar(shadowScale);
+    (this.rig.joints.contactShadow.material as THREE.MeshBasicMaterial).opacity = 0.55 * shadowScale;
+
+    const aInput = this.animInput;
+    aInput.state = this.movement.state;
+    aInput.moveBlendRatio = this.movement.moveBlendRatio;
+    aInput.sprintMeter = this.movement.sprintMeter;
+    aInput.velX = this.movement.vel.x;
+    aInput.velZ = this.movement.vel.z;
+    aInput.verticalSpeed = this.movement.vel.y;
+    aInput.yawRate = this.movement.lastYawRate;
+    aInput.muscle = this.settings.muscle;
+    aInput.fat = this.settings.fat;
+    aInput.dt = dt;
+    aInput.playerWorldY = renderY;
+    aInput.physicsWorldY = this.movement.pos.y;
+    aInput.landingImpact = this.movement.landingImpact;
+    aInput.landingImpactSide = this.movement.landingImpactSide;
+    aInput.landHardDuration = this.movement.landHardDuration;
+    aInput.landRollKind = this.movement.landRollKind;
+    aInput.rollJumpPrimed = this.movement.rollJumpQueued;
+    aInput.ragdollDirX = this.movement.ragdollState.dirX;
+    aInput.ragdollDirZ = this.movement.ragdollState.dirZ;
+    aInput.ragdollOnGround = this.movement.ragdollState.onGround;
+    aInput.ragdollAirTime = this.movement.ragdollState.airTime;
+    aInput.ragdollRecoverTime = this.movement.ragdollState.recoverTimer;
+    aInput.ragdollRecoverDuration = this.movement.ragdollState.recoverDuration;
+    aInput.ragdollImpactSpeed = this.movement.ragdollState.impactSpeed;
+    aInput.wallSlamSide = this.movement.wallSlamSide;
+    aInput.ladder = this.movement.buildLadderPoseInfo();
+    aInput.doorReach = this.movement.computeDoorReachPose();
+    aInput.doorBargeProgress =
+      this.movement.doorBargeTimer > 0
+        ? THREE.MathUtils.clamp(
+            1 - this.movement.doorBargeTimer / this.movement.doorBargeDuration,
+            0,
+            1
+          )
+        : 0;
+    aInput.doorBargeSide = this.movement.doorBargeSide;
+    aInput.doorBargeStrength = this.movement.doorBargeStrength;
+    aInput.combatGuard = this.combat.attackModeActive;
+    aInput.punchProgress = this.combat.getPunchProgress();
+    aInput.punchType = this.combat.punchType;
+    aInput.combatTargetWorld = this.combat.getCombatTargetWorld();
+    aInput.combatStrikeId = this.combat.combatStrikeId;
+    aInput.combatStanceSign = this.combat.combatStanceSign;
+    aInput.combatImpactSeq = this.combat.combatImpactSeq;
+    aInput.combatImpactSide = this.combat.combatImpactSide;
+    aInput.combatImpactDirWorld = this.combat.combatImpactDirWorld;
+    aInput.combatImpactStrength = this.combat.combatImpactStrength;
+    aInput.combatTargetLower = this.combat.combatTargetLower;
+    aInput.hitReactionSeq = this.movement.hitReactionSeq;
+    aInput.hitDirLocalX = this.movement.hitDirLocalX;
+    aInput.hitDirLocalZ = this.movement.hitDirLocalZ;
+    aInput.hitReactionStrength = this.movement.hitReactionStrength;
+    aInput.hitReactionHigh = this.movement.hitReactionHigh;
+
+    updatePlayerAnimation(this.rig.joints, this.animRuntime, aInput);
+
+    if (this.hasDuffelBag) {
+      this.physics.stepDuffelBag(
+        this.rig,
+        dt,
+        this.movement.vel,
+        this.movement.lastYawRate,
+        false
+      );
+    }
+  }
+
+  public reviveInPlace(): void {
+    if (this.movement.pos.y < -3 || Number.isNaN(this.movement.pos.y)) {
+      this.reset();
+      return;
+    }
+    this.movement.wasted = false;
+    this.movement.wastedTimer = 0;
+    this.movement.health = this.movement.maxHealth;
+    this.movement.recentDamage = 0;
+    this.movement.recentDamageTimer = 0;
+    this.dummy.health = this.movement.maxHealth;
+    this.dummy.lastDamageDealt = 0;
+    this.dummy.lastHitBodyPart = undefined;
+    this.updateOverheadHud(true);
+  }
+
+  public reset(): void {
+    this.movement.reset(this.settings, this.ragdoll, this.spawnPos, this.spawnYaw);
+    this.intent.moveX = 0;
+    this.intent.moveZ = 0;
+    this.intent.walkHeld = false;
+    this.intent.sprintHeld = false;
+    this.intent.lookBehind = false;
+    resetPlayerJointsToRest(this.rig.joints);
+    this.rig.applyBodyStats(this.settings.muscle, this.settings.fat);
+    this.rig.joints.root.position.copy(this.movement.pos);
+    this.rig.joints.root.rotation.set(0, this.movement.currentRotation, 0);
+    this.animRuntime = createAnimRuntime();
+    if (this.hasDuffelBag) {
+      this.physics.resetDuffelBag();
+    }
+
+    this.dummy.x = this.spawnPos.x;
+    this.dummy.z = this.spawnPos.z;
+    this.dummy.baseY = this.spawnPos.y;
+    this.dummy.height = PHYSICS_CONSTANTS.STAND_HEIGHT;
+    this.dummy.health = this.movement.maxHealth;
+    this.dummy.maxHealth = this.movement.maxHealth;
+    this.dummy.lastDamageDealt = 0;
+    this.dummy.totalDamageDealt = 0;
+    this.dummy.lastHitBodyPart = undefined;
+    this.dummy.damageFlashTimer = 0;
+    this.dummy.tiltX = 0;
+    this.dummy.tiltZ = 0;
+    this.dummy.tiltVelX = 0;
+    this.dummy.tiltVelZ = 0;
+    if (this.hpSprite) {
+      this.hpSprite.position.set(this.spawnPos.x, this.spawnPos.y + 2.15, this.spawnPos.z);
+    }
+    this.updateOverheadHud(true);
+  }
+
+  private getHudActionTag(): string {
+    if (this.movement.wasted || this.dummy.health <= 0) return 'KO';
+    if (this.movement.ragdollState.active) {
+      return this.ragdoll.mode === 'GET_UP' ? 'GETTING UP' : 'LOST BALANCE';
+    }
+    if (this.movement.activeLadder !== null || this.movement.climbTimer > 0) return 'CLIMBING';
+    if (this.movement.landHardTimer > 0) return 'ROLLING';
+    if (this.movement.exhaustedTimer > 0) return 'EXHAUSTED';
+    if (this.combat.punchTimer > 0) return 'STRIKING';
+    if (this.combat.attackModeActive) return 'GUARD / FIGHT';
+    return this.role === 'parkour_npc' ? 'PATROL' : 'READY';
+  }
+
+  private stepOverheadHud(dt: number): void {
+    if (!this.hpSprite) return;
+
+    const ragActive = this.movement.ragdollState.active;
+    const mode = ragActive ? this.ragdoll.mode : 'CALM';
+    const staminaPct = Math.round((this.movement.stamina / 240) * 20) * 5;
+    const actionTag = this.getHudActionTag();
+    if (
+      mode !== this.lastHudMode ||
+      Math.ceil(this.dummy.health) !== this.lastHudHealth ||
+      staminaPct !== this.lastHudStaminaPct ||
+      actionTag !== this.lastHudActionTag ||
+      this.movement.wasted !== this.lastHudWasted
+    ) {
+      this.hudMeterTimer = 0;
+      this.updateOverheadHud(true);
+    } else if (ragActive && mode === 'GET_UP') {
+      this.hudMeterTimer += dt;
+      if (this.hudMeterTimer >= 0.04) {
+        this.hudMeterTimer = 0;
+        this.updateOverheadHud(true);
+      }
+    }
+
+    if (ragActive) {
+      this.ragdoll.getCombatTargetPoints(this.headTmp, this.chestTmp);
+      const targetY = Math.max(this.headTmp.y, this.chestTmp.y, this.movement.pos.y) + 0.56;
+      this.hpSprite.position.x = THREE.MathUtils.damp(this.hpSprite.position.x, this.chestTmp.x, 12, dt);
+      this.hpSprite.position.z = THREE.MathUtils.damp(this.hpSprite.position.z, this.chestTmp.z, 12, dt);
+      this.hpSprite.position.y = THREE.MathUtils.damp(this.hpSprite.position.y, targetY, 12, dt);
+    } else {
+      this.tmpPos.copy(this.movement.pos);
+      const headY = this.tmpPos.y + (this.movement.crouching ? 1.52 : 2.12);
+      this.hpSprite.position.x = THREE.MathUtils.damp(this.hpSprite.position.x, this.tmpPos.x, 14, dt);
+      this.hpSprite.position.z = THREE.MathUtils.damp(this.hpSprite.position.z, this.tmpPos.z, 14, dt);
+      this.hpSprite.position.y = THREE.MathUtils.damp(this.hpSprite.position.y, headY, 14, dt);
+    }
+  }
+
+  public updateOverheadHud(force = false): void {
+    if (!this.hpCtx || !this.hpCanvas || !this.hpTex) return;
+
+    const ragActive = this.movement.ragdollState.active;
+    const mode = ragActive ? this.ragdoll.mode : 'CALM';
+    const hpCur = Math.max(0, Math.ceil(this.dummy.health));
+    const staminaPct = Math.round((this.movement.stamina / 240) * 20) * 5;
+    const actionTag = this.getHudActionTag();
+    if (
+      !force &&
+      mode === this.lastHudMode &&
+      hpCur === this.lastHudHealth &&
+      staminaPct === this.lastHudStaminaPct &&
+      actionTag === this.lastHudActionTag &&
+      this.movement.wasted === this.lastHudWasted
+    ) {
+      return;
+    }
+    this.lastHudMode = mode;
+    this.lastHudHealth = hpCur;
+    this.lastHudStaminaPct = staminaPct;
+    this.lastHudActionTag = actionTag;
+    this.lastHudWasted = this.movement.wasted;
+
+    const ctx = this.hpCtx;
+    const hpRatio = THREE.MathUtils.clamp(this.dummy.health / Math.max(1, this.dummy.maxHealth), 0, 1);
+    const staminaRatio = THREE.MathUtils.clamp(this.movement.stamina / 240, 0, 1);
+    const lastDmg = Math.max(0, Math.round(this.dummy.lastDamageDealt ?? 0));
+    const totalDmg = Math.max(0, Math.round(this.dummy.totalDamageDealt ?? 0));
+    const flash = THREE.MathUtils.clamp((this.dummy.damageFlashTimer ?? 0) / 1.4, 0, 1);
+    const isKO = this.movement.wasted || this.dummy.health <= 0;
+    const isGettingUp = ragActive && mode === 'GET_UP';
+    const isTripped = ragActive && !isKO && !isGettingUp;
+    const isExhausted = !ragActive && this.movement.exhaustedTimer > 0;
+    const isRolling = !ragActive && this.movement.landHardTimer > 0;
+    const isGuard = !ragActive && this.combat.attackModeActive;
+    const partTag = formatHitPartTag(this.dummy.lastHitBodyPart);
+    const vuln = isGettingUp ? this.ragdoll.getGetUpVulnerability() : 0;
+    const vulnPct = Math.round(vuln * 100);
+
+    ctx.clearRect(0, 0, this.hpCanvas.width, this.hpCanvas.height);
+
+    ctx.fillStyle = 'rgba(18, 21, 26, 0.94)';
+    ctx.fillRect(8, 6, 272, 92);
+    ctx.strokeStyle = isGettingUp
+      ? 'rgba(78, 168, 79, 0.85)'
+      : isTripped || isExhausted
+      ? 'rgba(251, 191, 36, 0.85)'
+      : isKO || flash > 0.1
+      ? 'rgba(248, 113, 113, 0.85)'
+      : isRolling
+      ? 'rgba(56, 189, 248, 0.85)'
+      : isGuard
+      ? 'rgba(96, 165, 250, 0.8)'
+      : 'rgba(255, 255, 255, 0.24)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(8, 6, 272, 92);
+
+    ctx.font = '600 14px "Plus Jakarta Sans", sans-serif';
+    ctx.fillStyle = '#f5f5f4';
+    ctx.textAlign = 'left';
+    ctx.fillText(this.title, 18, 25);
+
+    ctx.font = '600 14px "JetBrains Mono", monospace';
+    ctx.textAlign = 'right';
+    ctx.fillStyle = isGettingUp
+      ? '#86efac'
+      : isTripped
+      ? '#fbbf24'
+      : isKO
+      ? '#f87171'
+      : hpRatio <= 0.25
+      ? '#fca5a5'
+      : '#e7e5e4';
+    ctx.fillText(
+      isGettingUp
+        ? 'GETTING UP'
+        : isTripped
+        ? 'LOST BALANCE'
+        : isKO
+        ? 'KO'
+        : `${hpCur} / ${this.dummy.maxHealth}`,
+      270,
+      25
+    );
+
+    // HP bar
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.84)';
+    ctx.fillRect(18, 32, 252, 9);
+    if (hpRatio > 0) {
+      ctx.fillStyle = flash > 0.45 ? '#ef4444' : hpRatio <= 0.28 ? '#dc2626' : '#c93434';
+      ctx.fillRect(18, 32, Math.max(2, Math.round(252 * hpRatio)), 9);
+    }
+
+    // Secondary meter: Ragdoll recovery when active, Stamina bar when upright
+    ctx.font = '600 11px "JetBrains Mono", monospace';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = isGettingUp
+      ? '#e7e5e4'
+      : ragActive || isExhausted
+      ? '#fbbf24'
+      : isRolling
+      ? '#7dd3fc'
+      : '#a8a29e';
+    ctx.fillText(ragActive ? 'RAGDOLL METER' : actionTag, 18, 55);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = ragActive
+      ? isGettingUp
+        ? vuln > 0.6
+          ? '#fca5a5'
+          : vuln > 0.25
+          ? '#fde68a'
+          : '#86efac'
+        : '#fbbf24'
+      : isExhausted
+      ? '#fbbf24'
+      : '#7dd3fc';
+    ctx.fillText(
+      ragActive
+        ? isGettingUp
+          ? `${vulnPct}%`
+          : '100%'
+        : `STM ${Math.round(staminaRatio * 100)}%`,
+      270,
+      55
+    );
+
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.84)';
+    ctx.fillRect(18, 59, 252, 7);
+    if (ragActive) {
+      const meterFill = isGettingUp ? vuln : 1;
+      if (meterFill > 0.005) {
+        ctx.fillStyle = isGettingUp
+          ? vuln > 0.6
+            ? '#ef4444'
+            : vuln > 0.25
+            ? '#f59e0b'
+            : '#4ea84f'
+          : '#f59e0b';
+        ctx.fillRect(18, 59, Math.max(2, Math.round(252 * meterFill)), 7);
+      }
+    } else if (staminaRatio > 0.005) {
+      ctx.fillStyle = isExhausted
+        ? '#f59e0b'
+        : staminaRatio < 0.28
+        ? '#eab308'
+        : '#38bdf8';
+      ctx.fillRect(18, 59, Math.max(2, Math.round(252 * staminaRatio)), 7);
+    }
+
+    ctx.font = '700 14px "JetBrains Mono", monospace';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = flash > 0.05 ? '#fca5a5' : '#e7e5e4';
+    const lastLabel =
+      lastDmg > 0 ? (partTag ? `-${lastDmg} ${partTag}` : `-${lastDmg} DMG`) : '0 DMG';
+    ctx.fillText(lastLabel, 18, 87);
+
+    ctx.font = '600 14px "JetBrains Mono", monospace';
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#d6d3d1';
+    ctx.fillText(`TOTAL ${totalDmg}`, 270, 87);
+
+    this.hpTex.needsUpdate = true;
+  }
+
+  public dispose(): void {
+    const dummies = this.physics.world.dummies;
+    const idx = dummies.indexOf(this.dummy);
+    if (idx !== -1) dummies.splice(idx, 1);
+
+    this.ragdollEngine.unregisterHumanoidRagdoll(this.ragdoll);
+    if (this.rig.joints.root.parent) {
+      this.rig.joints.root.parent.remove(this.rig.joints.root);
+    }
+    this.rig.dispose();
+
+    if (this.hudRoot && this.hudRoot.parent) {
+      this.hudRoot.parent.remove(this.hudRoot);
+    }
+    this.hpTex?.dispose();
+    this.hpMat?.dispose();
+  }
+}

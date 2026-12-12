@@ -1,0 +1,838 @@
+import * as THREE from 'three';
+import { KickObstacleHit, PhysicsEngine } from '../physics';
+import { HitBodyPart, HitBodyPartPoints } from '../types';
+import { TargetLockController } from './targetLock';
+import {
+  CombatContext,
+  CombatRuntimeState,
+  createHitBodyPartPoints,
+  HIT_BODY_PARTS,
+  PUNCH_BODY_DAMAGE_TABLE,
+} from './types';
+
+function getBasePartHitRadius(part: HitBodyPart): number {
+  return part === 'CHEST'
+    ? 0.36
+    : part === 'STOMACH'
+    ? 0.34
+    : part === 'HEAD'
+    ? 0.30
+    : 0.28;
+}
+
+/**
+ * Evaluates strike collision: samples active striking joint world position,
+ * scores multi-part dummy hits, detects wall/box/door impacts on kicks,
+ * applies physique-scaled damage, combo telemetry, directional impulses,
+ * hit-stop, camera recoil, and stamina cost.
+ */
+export class ImpactEvaluator {
+  private readonly combatPartsTmp: HitBodyPartPoints = createHitBodyPartPoints();
+  private readonly combatFistWorldTmp = new THREE.Vector3();
+  private readonly combatKneeWorldTmp = new THREE.Vector3();
+  private readonly combatShinWorldTmp = new THREE.Vector3();
+  private readonly combatTipWorldTmp = new THREE.Vector3();
+  private readonly combatImpactPtTmp = new THREE.Vector3();
+  private readonly combatHipOriginTmp = new THREE.Vector3();
+  private readonly combatProbeEndTmp = new THREE.Vector3();
+  private readonly kickObstacleHitTmp: KickObstacleHit = {
+    hit: false,
+    t: 1,
+    pointX: 0,
+    pointY: 0,
+    pointZ: 0,
+    normalX: 0,
+    normalY: 1,
+    normalZ: 0,
+    surface: 'concrete',
+  };
+
+  public evaluateLegStrikeStep(
+    state: CombatRuntimeState,
+    targetLock: TargetLockController,
+    physics: PhysicsEngine,
+    ctx: CombatContext,
+    p: number,
+    hitPeak: number
+  ): void {
+    if (state.punchHitApplied) return;
+
+    const isStomp = state.punchType === 'STOMP' || state.punchType === 'LEFT_STOMP';
+    const isAirLeg = !ctx.grounded && !isStomp;
+    const earlyTouchP = isAirLeg ? 0.02 : isStomp ? 0.38 : 0.20;
+    const effectiveHitPeak = isAirLeg ? Math.min(hitPeak, 0.22) : hitPeak;
+    const whiffEndP = isAirLeg ? 0.68 : Math.max(0.45, hitPeak + 0.09);
+
+    const hit = this.runStrikeEvaluation(
+      state,
+      targetLock,
+      physics,
+      ctx,
+      p >= effectiveHitPeak,
+      p >= earlyTouchP,
+      p >= whiffEndP
+    );
+    if (hit || p >= whiffEndP) {
+      state.punchHitApplied = true;
+    }
+  }
+
+  public evaluatePunchImpact(
+    state: CombatRuntimeState,
+    targetLock: TargetLockController,
+    physics: PhysicsEngine,
+    ctx: CombatContext
+  ): void {
+    if (!ctx.grounded || state.punchHitApplied) return;
+    state.punchHitApplied = true;
+    this.runStrikeEvaluation(state, targetLock, physics, ctx, true, true, true);
+  }
+
+  private runStrikeEvaluation(
+    state: CombatRuntimeState,
+    targetLock: TargetLockController,
+    physics: PhysicsEngine,
+    ctx: CombatContext,
+    allowFullRangeDummy: boolean,
+    allowEarlyDummyTouch: boolean,
+    allowWhiffStamina: boolean
+  ): boolean {
+    const fwdX = Math.sin(ctx.currentRotation);
+    const fwdZ = Math.cos(ctx.currentRotation);
+    const leftX = Math.cos(ctx.currentRotation);
+    const leftZ = -Math.sin(ctx.currentRotation);
+    const muscleFactor = THREE.MathUtils.clamp(ctx.muscle / 100, 0, 1);
+
+    const isElbow = state.punchType === 'RIGHT_ELBOW' || state.punchType === 'LEFT_ELBOW';
+    const isJab = state.punchType === 'JAB';
+    const isBodyCross = state.punchType === 'RIGHT_BODY_CROSS';
+    const isShovelHook = state.punchType === 'LEFT_SHOVEL_HOOK';
+    const isOverhand =
+      state.punchType === 'RIGHT_OVERHAND' || state.punchType === 'LEFT_OVERHAND';
+    const isUppercut =
+      state.punchType === 'RIGHT_UPPERCUT' || state.punchType === 'LEFT_UPPERCUT';
+    const isBodyHook =
+      state.punchType === 'RIGHT_BODY_HOOK' ||
+      state.punchType === 'LEFT_BODY_HOOK' ||
+      isShovelHook;
+    const isHook =
+      state.punchType === 'RIGHT_HOOK' || state.punchType === 'LEFT_HOOK' || isBodyHook;
+    const isFrontPushKick =
+      state.punchType === 'FRONT_PUSH_KICK' || state.punchType === 'LEFT_FRONT_PUSH_KICK';
+    const isRoundhouseKick =
+      state.punchType === 'ROUNDHOUSE_KICK' || state.punchType === 'LEFT_ROUNDHOUSE_KICK';
+    const isLowLegKick =
+      state.punchType === 'LOW_LEG_KICK' || state.punchType === 'LEFT_LOW_LEG_KICK';
+    const isClinchKnee =
+      state.punchType === 'CLINCH_KNEE' || state.punchType === 'LEFT_CLINCH_KNEE';
+    const isStomp = state.punchType === 'STOMP' || state.punchType === 'LEFT_STOMP';
+    const isDownBackfist =
+      state.punchType === 'RIGHT_DOWN_BACKFIST' ||
+      state.punchType === 'LEFT_DOWN_BACKFIST';
+    const isKick = isFrontPushKick || isRoundhouseKick || isLowLegKick || isStomp;
+    const isLegStrike = isKick || isClinchKnee;
+    const punchHeightBottom = !ctx.grounded
+      ? ctx.pos.y - 1.15
+      : isStomp || isDownBackfist
+      ? ctx.pos.y - 0.65
+      : ctx.pos.y - 0.15;
+    const punchHeightTop = ctx.pos.y + (ctx.crouching ? 1.25 : 2.02);
+    const isLeftSide =
+      isJab ||
+      state.punchType === 'LEFT_HOOK' ||
+      state.punchType === 'LEFT_BODY_HOOK' ||
+      isShovelHook ||
+      state.punchType === 'LEFT_OVERHAND' ||
+      state.punchType === 'LEFT_DOWN_BACKFIST' ||
+      state.punchType === 'LEFT_UPPERCUT' ||
+      state.punchType === 'LEFT_ELBOW' ||
+      state.punchType === 'LEFT_FRONT_PUSH_KICK' ||
+      state.punchType === 'LEFT_ROUNDHOUSE_KICK' ||
+      state.punchType === 'LEFT_LOW_LEG_KICK' ||
+      state.punchType === 'LEFT_CLINCH_KNEE' ||
+      state.punchType === 'LEFT_STOMP';
+    const strikeSide: 1 | -1 = isLeftSide ? 1 : -1;
+
+    const airPad = !ctx.grounded && isLegStrike ? 0.20 : 0;
+    const strikeReachPad =
+      (isStomp
+        ? 1.56
+        : isDownBackfist
+        ? 1.58
+        : isKick
+        ? 1.82
+        : isElbow
+        ? 1.04
+        : isClinchKnee
+        ? 1.36
+        : isUppercut || isBodyHook
+        ? 1.28
+        : isHook
+        ? 1.36
+        : 1.54) + airPad;
+
+    let hitSomething = false;
+    let doorOrWallHit = false;
+    let staminaSpent = 0;
+
+    // Sample world coordinates of the actual striking joint (foot, knee, elbow, or fist)
+    const strikeJoint = isKick
+      ? isLeftSide
+        ? ctx.leftFootJoint
+        : ctx.rightFootJoint
+      : isClinchKnee
+      ? isLeftSide
+        ? ctx.leftKneeJoint
+        : ctx.rightKneeJoint
+      : isElbow
+      ? isLeftSide
+        ? ctx.leftElbowJoint
+        : ctx.rightElbowJoint
+      : isLeftSide
+      ? ctx.leftHandJoint
+      : ctx.rightHandJoint;
+    strikeJoint.updateWorldMatrix(true, false);
+    strikeJoint.getWorldPosition(this.combatFistWorldTmp);
+    if (isKick) {
+      const kickKneeJoint = isLeftSide ? ctx.leftKneeJoint : ctx.rightKneeJoint;
+      kickKneeJoint.updateWorldMatrix(true, false);
+      kickKneeJoint.getWorldPosition(this.combatKneeWorldTmp);
+      this.combatShinWorldTmp.lerpVectors(this.combatKneeWorldTmp, this.combatFistWorldTmp, 0.56);
+    }
+
+    const isNpcAttacker = Boolean(ctx.selfDummy && ctx.selfDummy.id !== 'player_cj');
+    if (allowFullRangeDummy || allowEarlyDummyTouch) {
+      // Evaluate the locked target first so adjacent bystanders never intercept an intentional strike
+      const dummyCount = physics.world.dummies.length;
+      const locked = state.lockedTargetDummy;
+      for (let pass = 0; pass < 2 && !hitSomething; pass++) {
+        for (let di = 0; di < dummyCount; di++) {
+          const dummy = physics.world.dummies[di];
+          if (pass === 0 && dummy !== locked) continue;
+          if (pass === 1 && dummy === locked) continue;
+          if (dummy === ctx.selfDummy) continue;
+          const dummyRag = dummy.getActiveRagdoll?.();
+          const isGettingUp = dummyRag?.mode === 'GET_UP';
+          const isActiveLimp = dummyRag?.mode === 'LIMP';
+          if (isNpcAttacker && dummy.id === 'player_cj' && (isActiveLimp || isGettingUp)) {
+            continue;
+          }
+          if (dummy.health <= 0 && !isGettingUp && !isActiveLimp) continue;
+          if (punchHeightTop < dummy.baseY || punchHeightBottom > dummy.baseY + dummy.height) {
+            continue;
+          }
+          const dx = dummy.x - ctx.pos.x;
+          const dz = dummy.z - ctx.pos.z;
+          const dist = Math.hypot(dx, dz);
+          const maxReach = (ctx.crouching ? strikeReachPad - 0.1 : strikeReachPad) + dummy.radius;
+          if (dist > maxReach) continue;
+
+          const dot = dist > 1e-4 ? (dx * fwdX + dz * fwdZ) / dist : 1;
+          const minDot = dummy === locked ? 0.42 : 0.78;
+          if (dot < minDot) continue;
+
+        if (isKick) {
+          const dirX = dist > 1e-4 ? dx / dist : fwdX;
+          const dirZ = dist > 1e-4 ? dz / dist : fwdZ;
+          const tipX = isRoundhouseKick ? fwdX * 0.55 + dirX * 0.45 : dirX;
+          const tipZ = isRoundhouseKick ? fwdZ * 0.55 + dirZ * 0.45 : dirZ;
+          const tipLen = Math.hypot(tipX, tipZ) || 1;
+          this.combatTipWorldTmp.set(
+            this.combatFistWorldTmp.x + (isStomp ? 0 : (tipX / tipLen) * 0.16),
+            this.combatFistWorldTmp.y + (isStomp ? -0.18 : isFrontPushKick ? 0.02 : 0),
+            this.combatFistWorldTmp.z + (isStomp ? 0 : (tipZ / tipLen) * 0.16)
+          );
+        }
+
+        // Resolve exact struck body part on this dummy from limb proximity + aim/posture bias
+        targetLock.sampleDummyBodyParts(dummy, this.combatPartsTmp);
+        const isStandingDummy = dummy.height >= 1.0;
+        const strikeReachPad3D =
+          (isKick
+            ? 0.36
+            : isDownBackfist
+            ? 0.34
+            : isClinchKnee
+            ? 0.24
+            : isElbow
+            ? 0.14
+            : isHook || isUppercut
+            ? 0.18
+            : 0.24) + (!ctx.grounded && isLegStrike ? 0.16 : 0);
+        let hitBodyPart: HitBodyPart | null = null;
+        let bestPartScore = Infinity;
+        this.combatImpactPtTmp.copy(this.combatFistWorldTmp);
+        for (let pi = 0; pi < HIT_BODY_PARTS.length; pi++) {
+          const part = HIT_BODY_PARTS[pi];
+          const pt = this.combatPartsTmp[part];
+          const ankleDist = this.combatFistWorldTmp.distanceTo(pt);
+          let fistDist = ankleDist;
+          let samplePt = this.combatFistWorldTmp;
+          if (isKick) {
+            const tipDist = this.combatTipWorldTmp.distanceTo(pt);
+            const shinDist = this.combatShinWorldTmp.distanceTo(pt);
+            if (tipDist < fistDist) {
+              fistDist = tipDist;
+              samplePt = this.combatTipWorldTmp;
+            }
+            if (shinDist < fistDist) {
+              fistDist = shinDist;
+              samplePt = this.combatShinWorldTmp;
+            }
+          }
+
+          const partHitRadius = getBasePartHitRadius(part) + strikeReachPad3D;
+          if (!allowFullRangeDummy) {
+            // Early-frame contact triggers when striking foot/shin/knee approaches target (wider in mid-air before torso capsule overlap)
+            const earlyRadius = !ctx.grounded && isLegStrike ? 0.56 : isKick ? 0.34 : 0.28;
+            if (fistDist > earlyRadius) continue;
+          } else {
+            const horizDist = Math.hypot(samplePt.x - pt.x, samplePt.z - pt.z);
+            const vertDist = Math.abs(samplePt.y - pt.y);
+            const lowRecoveringHit =
+              (isGettingUp || isActiveLimp || pt.y < ctx.pos.y + 1.10 || !ctx.grounded) &&
+              horizDist <= partHitRadius + (!ctx.grounded ? 0.24 : 0.18) &&
+              vertDist <= (!ctx.grounded ? 0.96 : 0.78);
+            if (isStandingDummy) {
+              if (fistDist > partHitRadius && !lowRecoveringHit) {
+                continue;
+              }
+            } else {
+              if (fistDist > partHitRadius + 0.20 && !lowRecoveringHit) {
+                continue;
+              }
+            }
+          }
+
+          let score = fistDist;
+          if (dummy === state.lockedTargetDummy && part === state.lockedTargetPart) {
+            score -= 0.08;
+          }
+          if (ctx.crouching) {
+            if (part === 'STOMACH' || part === 'L_LEG' || part === 'R_LEG') score -= 0.12;
+            else if (part === 'HEAD') score += 0.26;
+          }
+          if (isLowLegKick) {
+            if (part === 'L_LEG' || part === 'R_LEG') score -= 0.34;
+            else score += 0.22;
+          } else if (isClinchKnee || isFrontPushKick) {
+            if (part === 'STOMACH') score -= 0.18;
+            else if (part === 'CHEST') score -= 0.10;
+          } else if (isRoundhouseKick) {
+            if (part === 'HEAD') score -= 0.10;
+            else if (part === 'CHEST' || part === 'STOMACH') score -= 0.06;
+          } else if (isBodyHook || isBodyCross) {
+            if (part === 'STOMACH') score -= 0.14;
+            else if (part === 'CHEST') score -= 0.05;
+          } else if (isUppercut) {
+            if (part === 'HEAD') score -= 0.06;
+            else if (part === 'STOMACH') score -= 0.04;
+          } else if (isOverhand && part === 'HEAD') {
+            score -= 0.08;
+          }
+          if (score < bestPartScore) {
+            bestPartScore = score;
+            hitBodyPart = part;
+            this.combatImpactPtTmp.copy(samplePt);
+          }
+        }
+
+        if (!hitBodyPart) continue;
+
+        const isAirborneStrike = !ctx.grounded;
+        if (isAirborneStrike && isLegStrike) {
+          physics.markDummyAirKicked(dummy);
+        }
+        const baseDmg = PUNCH_BODY_DAMAGE_TABLE[state.punchType][hitBodyPart];
+        const damageScale = ctx.damageMult ?? 1.0;
+        const rawDmg = Math.max(
+          damageScale < 0.8 ? 1 : 2,
+          Math.round(
+            baseDmg *
+              (0.90 + muscleFactor * 0.20) *
+              (isAirborneStrike ? 1.20 : 1.0) *
+              damageScale
+          )
+        );
+
+        const knockDirX = dist > 1e-4 ? dx / dist : fwdX;
+        const knockDirZ = dist > 1e-4 ? dz / dist : fwdZ;
+        const partImpactMult =
+          hitBodyPart === 'HEAD'
+            ? 1.18
+            : hitBodyPart === 'STOMACH'
+            ? 1.10
+            : hitBodyPart === 'L_LEG' || hitBodyPart === 'R_LEG'
+            ? 1.08
+            : 1.0;
+        const knockStrength =
+          (isJab
+            ? 3.8
+            : isStomp
+            ? 8.6
+            : isDownBackfist
+            ? 7.6
+            : isFrontPushKick
+            ? 10.2
+            : isRoundhouseKick
+            ? 9.8
+            : isLowLegKick
+            ? 7.8
+            : isClinchKnee
+            ? 8.6
+            : isOverhand
+            ? 7.8
+            : isUppercut || isShovelHook
+            ? 6.8
+            : isBodyHook || isBodyCross
+            ? 6.4
+            : isHook || isElbow
+            ? 6.8
+            : 6.0) *
+          (0.92 + muscleFactor * 0.30) *
+          partImpactMult *
+          (isAirborneStrike ? 1.32 : 1.0);
+
+        const lateralWhip =
+          state.punchType === 'RIGHT_HOOK' ||
+          state.punchType === 'RIGHT_BODY_HOOK' ||
+          state.punchType === 'RIGHT_ELBOW' ||
+          state.punchType === 'RIGHT_OVERHAND' ||
+          state.punchType === 'ROUNDHOUSE_KICK'
+            ? state.punchType === 'ROUNDHOUSE_KICK'
+              ? 4.6
+              : 3.2
+            : state.punchType === 'LEFT_HOOK' ||
+              state.punchType === 'LEFT_BODY_HOOK' ||
+              isShovelHook ||
+              state.punchType === 'LEFT_ELBOW' ||
+              state.punchType === 'LEFT_OVERHAND' ||
+              state.punchType === 'LEFT_ROUNDHOUSE_KICK'
+            ? state.punchType === 'LEFT_ROUNDHOUSE_KICK'
+              ? -4.6
+              : -3.2
+            : isDownBackfist
+            ? isLeftSide
+              ? -1.6
+              : 1.6
+            : isLowLegKick
+            ? isLeftSide
+              ? -2.8
+              : 2.8
+            : isStomp
+            ? 0
+            : hitBodyPart === 'L_ARM' || hitBodyPart === 'L_LEG'
+            ? -1.6
+            : hitBodyPart === 'R_ARM' || hitBodyPart === 'R_LEG'
+            ? 1.6
+            : 0;
+
+        const impWorldY = isUppercut
+          ? 5.6
+          : isStomp
+          ? -7.2
+          : isDownBackfist
+          ? -6.8
+          : isClinchKnee
+          ? isAirborneStrike
+            ? 4.8
+            : 4.2
+          : isShovelHook
+          ? 2.2
+          : isOverhand
+          ? -4.4
+          : isLowLegKick
+          ? -2.8
+          : isFrontPushKick
+          ? 0.45
+          : isRoundhouseKick
+          ? isAirborneStrike
+            ? 2.4
+            : 1.65
+          : isBodyHook || isBodyCross || hitBodyPart === 'STOMACH'
+          ? -2.1
+          : hitBodyPart === 'HEAD'
+          ? 1.15
+          : hitBodyPart === 'L_LEG' || hitBodyPart === 'R_LEG'
+          ? -1.4
+          : -0.75;
+
+        const horizScale = isStomp ? 0.28 : isDownBackfist ? 0.36 : 1.0;
+        const impWorldX = knockDirX * knockStrength * horizScale + leftX * lateralWhip;
+        const impWorldZ = knockDirZ * knockStrength * horizScale + leftZ * lateralWhip;
+
+        const targetPartPt = this.combatPartsTmp[hitBodyPart];
+        const contactX = THREE.MathUtils.lerp(this.combatImpactPtTmp.x, targetPartPt.x, 0.55);
+        const contactY = THREE.MathUtils.lerp(this.combatImpactPtTmp.y, targetPartPt.y, 0.55);
+        const contactZ = THREE.MathUtils.lerp(this.combatImpactPtTmp.z, targetPartPt.z, 0.55);
+
+        let dealtDamage = rawDmg;
+        let hitBlocked = false;
+        if (dummy.applyStrikeHit) {
+          const hitRes = dummy.applyStrikeHit({
+            attackerDummy: ctx.selfDummy ?? null,
+            damage: rawDmg,
+            balanceMult: ctx.balanceMult ?? 1.0,
+            impWorldX,
+            impWorldY,
+            impWorldZ,
+            strength: knockStrength,
+            isHigh: hitBodyPart === 'HEAD' || hitBodyPart === 'CHEST',
+            strikeType: state.punchType,
+            hitBodyPart,
+            isAirborneStrike,
+            contactX,
+            contactY,
+            contactZ,
+          });
+          dealtDamage = hitRes.dealtDamage;
+          hitBlocked = hitRes.blocked;
+        } else {
+          if (!dummy.infiniteHealth) {
+            dummy.health = Math.max(0, dummy.health - rawDmg);
+          } else {
+            dummy.health = dummy.maxHealth;
+          }
+          if (dummy.applyHitImpulse) {
+            dummy.applyHitImpulse(
+              impWorldX,
+              impWorldZ,
+              knockStrength,
+              hitBodyPart === 'HEAD' || hitBodyPart === 'CHEST',
+              impWorldY,
+              state.punchType,
+              hitBodyPart,
+              isAirborneStrike
+            );
+          } else {
+            dummy.tiltVelX += impWorldX;
+            dummy.tiltVelZ += impWorldZ;
+          }
+        }
+        dummy.lastDamageDealt = dealtDamage;
+        dummy.lastHitBodyPart = hitBodyPart;
+        dummy.totalDamageDealt = (dummy.totalDamageDealt ?? 0) + dealtDamage;
+        dummy.damageFlashTimer = hitBlocked && dealtDamage === 0 ? 0.45 : 1.45;
+        dummy.updateHealthBar();
+
+        if (!hitBlocked || dealtDamage > 0) {
+          state.combatComboCount += 1;
+          state.combatComboDamage += dealtDamage;
+          state.combatComboResetTimer = 2.4;
+          state.lastStrikeLandedType = state.punchType;
+          state.lastStrikeLandedPart = hitBodyPart;
+          state.lastStrikeLandedDamage = dealtDamage;
+        }
+
+        const hitStaminaRatio = isJab
+          ? 0.90
+          : isRoundhouseKick
+          ? 0.90
+          : isStomp
+          ? 0.95
+          : isKick || isClinchKnee
+          ? 0.85
+          : isOverhand
+          ? 1.15
+          : isDownBackfist
+          ? 1.10
+          : 1.00;
+        staminaSpent += rawDmg * hitStaminaRatio;
+
+        ctx.onSpawnImpactFx(
+          contactX,
+          contactY,
+          contactZ,
+          isJab
+            ? 0.45
+            : isRoundhouseKick || isFrontPushKick || isOverhand || isDownBackfist
+            ? 0.94
+            : isElbow || isUppercut || isClinchKnee
+            ? 0.88
+            : isBodyHook || isBodyCross || isLowLegKick
+            ? 0.80
+            : 0.74
+        );
+
+        // Spring-driven limb collision recoil + hit-stop + heavy camera recoil
+        state.combatImpactSeq++;
+        state.combatImpactSide = strikeSide;
+        state.combatImpactDirWorld.set(impWorldX, impWorldY * 0.35, impWorldZ).normalize();
+        state.combatImpactStrength = isJab
+          ? 0.65
+          : isRoundhouseKick || isFrontPushKick || isOverhand
+          ? 1.55
+          : isDownBackfist
+          ? 1.45
+          : isUppercut || isShovelHook || isClinchKnee
+          ? 1.35
+          : 1.15;
+
+        state.punchHitStopTimer = isJab
+          ? 0.018
+          : isOverhand || isElbow || isRoundhouseKick || isFrontPushKick
+          ? 0.048
+          : isDownBackfist
+          ? 0.044
+          : isUppercut || isBodyHook || isBodyCross || isClinchKnee || isLowLegKick
+          ? 0.040
+          : 0.032;
+
+        ctx.onCameraImpactVel(
+          -(isJab
+            ? 1.1
+            : isOverhand || isRoundhouseKick || isFrontPushKick
+            ? 2.6
+            : isDownBackfist
+            ? 2.35
+            : isUppercut || isBodyHook || isBodyCross || isClinchKnee
+            ? 2.2
+            : 1.95)
+        );
+        state.camFovKick += isJab
+          ? 0.9
+          : isOverhand || isRoundhouseKick || isFrontPushKick
+          ? 2.4
+          : isDownBackfist
+          ? 2.1
+          : isUppercut || isBodyHook || isBodyCross || isClinchKnee
+          ? 1.9
+          : 1.6;
+        state.camPunchRollVel +=
+          strikeSide *
+          (isJab ? 0.14 : isOverhand || isRoundhouseKick ? 0.38 : isDownBackfist ? 0.30 : 0.26);
+        hitSomething = true;
+        if (dummy === locked) {
+          break;
+        }
+      }
+      }
+    }
+
+    if (!hitSomething) {
+      const originY = isLegStrike
+        ? ctx.pos.y + 0.90
+        : ctx.pos.y + (ctx.crouching ? 0.88 : 1.38);
+      this.combatHipOriginTmp.set(ctx.pos.x, originY, ctx.pos.z);
+      const strikeProbeRadius = isLegStrike
+        ? isFrontPushKick
+          ? 0.145
+          : isClinchKnee
+          ? 0.115
+          : 0.135
+        : isElbow
+        ? 0.085
+        : 0.095;
+
+      // 1) Sweep from hip/shoulder through live striking joint (+ small forward pad) to catch walls, crates, & doors cleanly
+      this.combatProbeEndTmp.copy(this.combatFistWorldTmp);
+      const toJointLen = this.combatProbeEndTmp.distanceTo(this.combatHipOriginTmp);
+      if (toJointLen > 0.05) {
+        this.combatProbeEndTmp.addScaledVector(
+          this.combatTipWorldTmp.subVectors(this.combatFistWorldTmp, this.combatHipOriginTmp).normalize(),
+          isLegStrike ? 0.075 : 0.055
+        );
+      } else {
+        this.combatProbeEndTmp.set(
+          ctx.pos.x + fwdX * (isLegStrike ? 0.72 : 0.62),
+          ctx.pos.y + (isLowLegKick ? 0.45 : isLegStrike ? 1.0 : 1.36),
+          ctx.pos.z + fwdZ * (isLegStrike ? 0.72 : 0.62)
+        );
+      }
+
+      let obsHit = physics.sweepKickObstacle(
+        this.combatHipOriginTmp,
+        this.combatProbeEndTmp,
+        strikeProbeRadius,
+        ctx.pos.y,
+        this.kickObstacleHitTmp
+      );
+
+      // 2) At full extension peak, also check expected forward strike reach so 1-frame lag never misses a wall
+      if (!obsHit.hit && allowFullRangeDummy) {
+        const reachDist = isLegStrike
+          ? isClinchKnee
+            ? 0.56
+            : isStomp
+            ? 0.54
+            : 0.86
+          : isElbow
+          ? 0.50
+          : isJab || isBodyCross || state.punchType === 'RIGHT_CROSS'
+          ? 0.76
+          : isUppercut || isBodyHook
+          ? 0.60
+          : 0.70;
+        const reachY = isLegStrike
+          ? isStomp
+            ? ctx.pos.y + 0.16
+            : isLowLegKick
+            ? ctx.pos.y + 0.44
+            : isRoundhouseKick
+            ? ctx.pos.y + 1.24
+            : isFrontPushKick
+            ? ctx.pos.y + 1.02
+            : ctx.pos.y + 0.90
+          : isDownBackfist
+          ? ctx.pos.y + 0.46
+          : isBodyHook || isBodyCross
+          ? ctx.pos.y + (ctx.crouching ? 0.66 : 1.04)
+          : ctx.pos.y + (ctx.crouching ? 0.90 : 1.44);
+        this.combatProbeEndTmp.set(ctx.pos.x + fwdX * reachDist, reachY, ctx.pos.z + fwdZ * reachDist);
+        obsHit = physics.sweepKickObstacle(
+          this.combatHipOriginTmp,
+          this.combatProbeEndTmp,
+          isLegStrike ? 0.125 : 0.09,
+          ctx.pos.y,
+          this.kickObstacleHitTmp
+        );
+      }
+
+      if (obsHit.hit) {
+        if (obsHit.surface === 'door' && obsHit.door) {
+          const pushAlongNorm = -(obsHit.doorNormSign ?? 1);
+          const leverage = Math.max(0.32, obsHit.doorProj ?? 0.5);
+          const powerBase = isLegStrike ? 6.2 : isJab ? 3.2 : 5.4;
+          const impulse = (powerBase * (0.9 + muscleFactor * 0.3)) / leverage;
+          obsHit.door.angularVel += pushAlongNorm * impulse;
+        }
+
+        const fxX = obsHit.pointX - obsHit.normalX * 0.07;
+        const fxY = obsHit.pointY - obsHit.normalY * 0.07;
+        const fxZ = obsHit.pointZ - obsHit.normalZ * 0.07;
+        ctx.onSpawnImpactFx(
+          fxX,
+          fxY,
+          fxZ,
+          isLegStrike ? (isLowLegKick ? 0.62 : 0.82) : isJab ? 0.42 : 0.68
+        );
+
+        state.combatImpactSeq++;
+        state.combatImpactSide = strikeSide;
+        state.combatImpactDirWorld.set(-obsHit.normalX, -obsHit.normalY, -obsHit.normalZ);
+        if (state.combatImpactDirWorld.lengthSq() < 1e-5) {
+          state.combatImpactDirWorld.set(fwdX, 0, fwdZ);
+        } else {
+          state.combatImpactDirWorld.normalize();
+        }
+        state.combatImpactStrength = isLegStrike
+          ? isLowLegKick
+            ? 1.0
+            : 1.32
+          : isJab
+          ? 0.58
+          : 0.98;
+        state.punchHitStopTimer =
+          obsHit.surface === 'door' ? 0.024 : isJab ? 0.018 : isLegStrike ? 0.038 : 0.028;
+
+        ctx.onCameraImpactVel(
+          isLegStrike ? (isLowLegKick ? -1.25 : -1.70) : isJab ? -0.75 : -1.15
+        );
+        state.camFovKick += isLegStrike ? (isLowLegKick ? 1.0 : 1.45) : isJab ? 0.6 : 0.95;
+        state.camPunchRollVel += strikeSide * (isLegStrike ? 0.22 : 0.16);
+
+        // Cancel inward lunge into the wall and add slight push-off bounce
+        const inward = state.punchLungeVelX * obsHit.normalX + state.punchLungeVelZ * obsHit.normalZ;
+        if (inward < 0) {
+          state.punchLungeVelX -= obsHit.normalX * inward;
+          state.punchLungeVelZ -= obsHit.normalZ * inward;
+        }
+        if (obsHit.surface !== 'door') {
+          const pushOff = isLegStrike ? 0.95 : 0.72;
+          state.punchLungeVelX += obsHit.normalX * pushOff;
+          state.punchLungeVelZ += obsHit.normalZ * pushOff;
+        }
+
+        staminaSpent = isLegStrike
+          ? isLowLegKick
+            ? 15
+            : isRoundhouseKick || isStomp
+            ? 22
+            : 18
+          : isJab
+          ? 9
+          : isOverhand || isDownBackfist
+          ? 22
+          : 15;
+        doorOrWallHit = true;
+      }
+    }
+
+    if (!hitSomething && !doorOrWallHit && allowFullRangeDummy) {
+      const probeDist = isElbow || isClinchKnee ? 0.65 : isKick ? 1.05 : 0.92;
+      const fistX = ctx.pos.x + fwdX * probeDist;
+      const fistZ = ctx.pos.z + fwdZ * probeDist;
+      for (const door of physics.world.doors) {
+        if (punchHeightTop < door.baseY || punchHeightBottom > door.baseY + door.height) {
+          continue;
+        }
+        const c = Math.cos(door.angle);
+        const s = Math.sin(door.angle);
+        const leafX = door.closedDirX * c + door.closedDirZ * s;
+        const leafZ = -door.closedDirX * s + door.closedDirZ * c;
+        const normX = leafZ;
+        const normZ = -leafX;
+
+        const relX = fistX - door.hingeX;
+        const relZ = fistZ - door.hingeZ;
+        const proj = relX * leafX + relZ * leafZ;
+        const perp = relX * normX + relZ * normZ;
+
+        if (proj >= 0.12 && proj <= door.width + 0.12 && Math.abs(perp) <= 0.40) {
+          const sideSign =
+            (ctx.pos.x - door.hingeX) * normX + (ctx.pos.z - door.hingeZ) * normZ >= 0 ? 1 : -1;
+          const pushAlongNorm = -sideSign;
+          const leverage = Math.max(0.32, proj);
+          const impulse = ((isJab ? 3.2 : 5.6) * (0.9 + muscleFactor * 0.3)) / leverage;
+          door.angularVel += pushAlongNorm * impulse;
+          ctx.onSpawnImpactFx(fistX, ctx.pos.y + (ctx.crouching ? 0.85 : 1.28), fistZ, 0.45);
+          state.combatImpactSeq++;
+          state.combatImpactSide = strikeSide;
+          state.combatImpactDirWorld.set(fwdX, 0, fwdZ);
+          state.combatImpactStrength = isJab ? 0.55 : 0.95;
+          state.punchHitStopTimer = 0.022;
+          ctx.onCameraImpactVel(-0.95);
+          state.camFovKick += 1.0;
+          state.camPunchRollVel += strikeSide * 0.18;
+          doorOrWallHit = true;
+          break;
+        }
+      }
+      if (doorOrWallHit) {
+        staminaSpent = isJab
+          ? 9
+          : isOverhand || isRoundhouseKick || isStomp
+          ? 24
+          : isDownBackfist
+          ? 22
+          : isKick || isClinchKnee
+          ? 19
+          : 16;
+      } else if (allowWhiffStamina) {
+        const isStraightCross = state.punchType === 'RIGHT_CROSS' || isBodyCross;
+        staminaSpent = isJab
+          ? 11
+          : isOverhand
+          ? 36
+          : isRoundhouseKick
+          ? 35
+          : isStomp
+          ? 33
+          : isDownBackfist
+          ? 30
+          : isKick || isClinchKnee
+          ? 28
+          : isStraightCross
+          ? 21
+          : 25;
+      }
+    }
+
+    if (!ctx.infiniteStamina && staminaSpent > 0) {
+      state.punchStaminaDelay = 0.60;
+      ctx.onSpendStamina(staminaSpent);
+    }
+
+    return hitSomething || doorOrWallHit;
+  }
+}
