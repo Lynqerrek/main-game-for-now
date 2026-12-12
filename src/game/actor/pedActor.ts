@@ -126,7 +126,13 @@ export class PedActor {
 
   public damageReceivedSeq = 0;
   public impulseReceivedSeq = 0;
+  public lastKnockdownSeq = 0;
   public lastHitTimestamp = -999;
+  public lastKnockdownTimestamp = -999;
+  public lastImpulseKnocked = false;
+  public lastImpulseStrength = 0;
+  public lastImpulseDirX = 0;
+  public lastImpulseDirZ = 0;
   public lastAttackerDummyId: string | null = null;
   public timesKnockedOut = 0;
   public postKoPeaceTimer = 0;
@@ -486,6 +492,10 @@ export class PedActor {
         this.lastHitTimestamp = performance.now() * 0.001;
         this.lastAttackerDummyId = hit.attackerDummy?.id ?? null;
         const newlyWasted = !wasWasted && this.movement.wasted;
+        if (res.knockdown && !newlyWasted) {
+          this.lastKnockdownSeq++;
+          this.lastKnockdownTimestamp = this.lastHitTimestamp;
+        }
         if (newlyWasted) {
           this.timesKnockedOut++;
           this.postKoPeaceTimer = 18.0;
@@ -551,6 +561,14 @@ export class PedActor {
         );
         this.impulseReceivedSeq++;
         this.lastHitTimestamp = performance.now() * 0.001;
+        this.lastImpulseKnocked = knocked;
+        this.lastImpulseStrength = strength;
+        this.lastImpulseDirX = impWorldX;
+        this.lastImpulseDirZ = impWorldZ;
+        if (knocked && !this.movement.wasted) {
+          this.lastKnockdownSeq++;
+          this.lastKnockdownTimestamp = this.lastHitTimestamp;
+        }
         this.onImpulseReceivedCb?.(this, strength, knocked);
         dummyObj.health = this.movement.health;
         dummyObj.updateHealthBar();
@@ -736,6 +754,9 @@ export class PedActor {
     this.movement.recentDamageTimer = 0;
     this.lastAttackerDummyId = null;
     this.lastHitTimestamp = -999;
+    this.lastKnockdownTimestamp = -999;
+    this.lastImpulseKnocked = false;
+    this.lastImpulseStrength = 0;
     this.aiTargetActorId = null;
     this.aiMood = 'CALM';
     this.postKoPeaceTimer = 18.0;
@@ -776,7 +797,13 @@ export class PedActor {
     this.intent.lookBehind = false;
     this.damageReceivedSeq = 0;
     this.impulseReceivedSeq = 0;
+    this.lastKnockdownSeq = 0;
     this.lastHitTimestamp = -999;
+    this.lastKnockdownTimestamp = -999;
+    this.lastImpulseKnocked = false;
+    this.lastImpulseStrength = 0;
+    this.lastImpulseDirX = 0;
+    this.lastImpulseDirZ = 0;
     this.lastAttackerDummyId = null;
     this.timesKnockedOut = 0;
     this.postKoPeaceTimer = 0;

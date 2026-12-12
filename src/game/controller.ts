@@ -595,25 +595,51 @@ export class SanAndreasController {
   };
 
   private handlePlayerImpulseReceived = (
-    _victim: PedActor,
+    victim: PedActor,
     strength: number,
     knockdown: boolean
   ): void => {
     if (!knockdown && strength < 2.5) return;
     let closestEnemy: PedActor | null = null;
-    let closestDist = 3.2;
+    let closestScore = -Infinity;
+    const impX = victim.lastImpulseDirX;
+    const impZ = victim.lastImpulseDirZ;
+    const impLen = Math.hypot(impX, impZ);
     for (let i = 0; i < this.npcActors.length; i++) {
       const npc = this.npcActors[i];
       if (npc.movement.wasted || npc.groupId === this.playerActor.groupId) continue;
-      const d = npc.movement.pos.distanceTo(this.playerActor.movement.pos);
-      if (d < closestDist) {
-        closestDist = d;
+      if (Math.abs(npc.movement.pos.y - this.playerActor.movement.pos.y) > 2.0) continue;
+      const dx = this.playerActor.movement.pos.x - npc.movement.pos.x;
+      const dz = this.playerActor.movement.pos.z - npc.movement.pos.z;
+      const d = Math.hypot(dx, dz);
+      if (d >= 3.35) continue;
+      const activeMotion =
+        npc.combat.punchTimer > 0 ||
+        npc.movement.doorBargeTimer > 0 ||
+        npc.movement.lastResolvedSpeed > 1.5 ||
+        !npc.movement.grounded ||
+        npc.movement.landHardTimer > 0 ||
+        npc.movement.ragdollState.active;
+      if (!knockdown && !activeMotion) continue;
+      const align = impLen > 1e-3 && d > 1e-3 ? (dx / d) * (impX / impLen) + (dz / d) * (impZ / impLen) : 0;
+      const score = (3.4 - d) + align * 1.4 + (activeMotion ? 1.5 : 0);
+      if (score > closestScore) {
+        closestScore = score;
         closestEnemy = npc;
       }
     }
     if (closestEnemy) {
       this.playerReputation.lastPlayerAttackerId = closestEnemy.id;
       this.playerReputation.lastPlayerAttackedTime = this.worldTimeSec;
+      if (knockdown) {
+        this.playerActor.lastAttackerDummyId = closestEnemy.id;
+        this.playerActor.lastHitTimestamp = performance.now() * 0.001;
+        this.playerReputation.lastViolenceTime = this.worldTimeSec;
+        this.playerReputation.lastViolencePos.copy(this.playerActor.movement.pos);
+        this.playerReputation.lastAttackerId = closestEnemy.id;
+        this.playerReputation.lastVictimId = this.playerActor.id;
+        this.playerReputation.lastVictimGroupId = this.playerActor.groupId;
+      }
     }
   };
 
@@ -661,16 +687,56 @@ export class SanAndreasController {
     strength: number,
     knockdown: boolean
   ): void => {
-    const pDist = victim.movement.pos.distanceTo(this.playerActor.movement.pos);
-    if (pDist < 3.0 && strength >= 1.5) {
+    const impX = victim.lastImpulseDirX;
+    const impZ = victim.lastImpulseDirZ;
+    const impLen = Math.hypot(impX, impZ);
+    let causer: PedActor | null = null;
+    let bestScore = -Infinity;
+
+    for (let i = 0; i < this.allActors.length; i++) {
+      const other = this.allActors[i];
+      if (other === victim || other.movement.wasted) continue;
+      if (Math.abs(other.movement.pos.y - victim.movement.pos.y) > 2.0) continue;
+      const dx = victim.movement.pos.x - other.movement.pos.x;
+      const dz = victim.movement.pos.z - other.movement.pos.z;
+      const d = Math.hypot(dx, dz);
+      if (d > 3.35) continue;
+
+      const activeMotion =
+        other.combat.punchTimer > 0 ||
+        other.movement.doorBargeTimer > 0 ||
+        other.movement.lastResolvedSpeed >= 1.55 ||
+        !other.movement.grounded ||
+        other.movement.landHardTimer > 0 ||
+        other.movement.ragdollState.active;
+
+      if (!activeMotion && !(knockdown && d < 2.05)) continue;
+
+      const align = impLen > 1e-3 && d > 1e-3 ? (dx / d) * (impX / impLen) + (dz / d) * (impZ / impLen) : 0;
+      const score = (3.4 - d) + align * 1.5 + (activeMotion ? 1.5 : 0);
+      if (score > bestScore) {
+        bestScore = score;
+        causer = other;
+      }
+    }
+
+    if (!causer) return;
+
+    if (causer === this.playerActor && strength >= 1.5) {
       this.playerReputation.shovesAndBarges++;
-      if (knockdown || (strength >= 2.2 && victim.groupId !== this.playerActor.groupId)) {
+    }
+
+    if (knockdown || strength >= 2.2) {
+      const sameGroup = Boolean(victim.groupId && causer.groupId === victim.groupId);
+      if (!sameGroup) {
+        victim.lastAttackerDummyId = causer.id;
+        victim.lastHitTimestamp = performance.now() * 0.001;
         this.playerReputation.lastViolenceTime = this.worldTimeSec;
         this.playerReputation.lastViolencePos.copy(victim.movement.pos);
-        this.playerReputation.lastAttackerId = this.playerActor.id;
+        this.playerReputation.lastAttackerId = causer.id;
         this.playerReputation.lastVictimId = victim.id;
         this.playerReputation.lastVictimGroupId = victim.groupId;
-        if (victim.groupId !== this.playerActor.groupId) {
+        if (causer === this.playerActor && victim.groupId !== this.playerActor.groupId) {
           this.playerReputation.lastPlayerTargetId = victim.id;
           this.playerReputation.lastPlayerTargetTime = this.worldTimeSec;
         }
