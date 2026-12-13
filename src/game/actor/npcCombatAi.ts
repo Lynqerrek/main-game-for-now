@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { PHYSICS_CONSTANTS } from '../physics';
+import { COMBAT_TRASH_TALK, LOSING_DEFUSE_LINES, pickDialogueLine } from './dialogueSystem';
 import {
   isActorFacingPoint,
   isHeavyStrike,
@@ -187,6 +188,50 @@ export class NpcCombatAiSystem {
       return;
     }
 
+    const targetIsDown = tMv.ragdollState.active || tMv.wasted;
+    const hpRatio = mv.health / Math.max(1, mv.maxHealth);
+    const targetHpRatio = tMv.health / Math.max(1, tMv.maxHealth);
+
+    // Losing NPCs try to defuse & back down instead of always fighting blindly to KO
+    const isLosingBadly =
+      !actor.losingDefuseAttempted &&
+      !targetIsDown &&
+      actor.groupId !== 'player_grove' &&
+      ((actor.role === 'civilian_npc' && hpRatio < 0.38 && targetHpRatio > hpRatio + 0.16) ||
+        (actor.groupId !== 'ballas_crew' && hpRatio < 0.32) ||
+        (hpRatio < 0.20 && targetHpRatio > 0.42));
+
+    if (isLosingBadly) {
+      actor.losingDefuseAttempted = true;
+      actor.combat.setAttackModeHeld(false);
+      mv.releaseSprint();
+      actor.say(pickDialogueLine(LOSING_DEFUSE_LINES[actor.personality]), 'calm', 2.9);
+      actor.triggerGesture(
+        actor.personality === 'nervous' ? 'HANDS_UP' : 'CALM_PALMS',
+        1.1,
+        1.0
+      );
+      state.aggroTimer = 0;
+      state.confrontTimer = 0;
+      state.confrontHostileTimer = 0;
+      state.easeUpTimer = Math.max(state.easeUpTimer, 7.5);
+      state.disengagedTargetUntil.set(target.id, worldTime + 15.0);
+      state.waryTimer = Math.max(state.waryTimer, 4.5);
+      state.threatActorId = target.id;
+      actor.aiMood = 'WARY';
+      actor.aiTargetActorId = target.id;
+      actor.aiStatusLabel = 'TRYING TO DEFUSE';
+      return;
+    }
+
+    // Combat trash talk during active exchanges
+    if (actor.combatTrashTalkCooldown > 0) {
+      actor.combatTrashTalkCooldown = Math.max(0, actor.combatTrashTalkCooldown - dt);
+    } else if (actor.bubbleTimer <= 0 && distXZ < 5.5 && !targetIsDown) {
+      actor.combatTrashTalkCooldown = 4.2 + Math.random() * 4.5;
+      actor.say(pickDialogueLine(COMBAT_TRASH_TALK[actor.personality]), 'hostile', 2.2);
+    }
+
     updateAimToward(state, tMv.pos.x, tMv.pos.y + 1.25, tMv.pos.z);
 
     // 1. Vertical navigation: climb ladder up/down if target is on a watchtower or below
@@ -205,8 +250,6 @@ export class NpcCombatAiSystem {
         return;
       }
     }
-
-    const targetIsDown = tMv.ragdollState.active || tMv.wasted;
 
     // 2. Respect downed/ragdolled opponent: recover stamina with guard down until they begin getting up
     if (targetIsDown) {

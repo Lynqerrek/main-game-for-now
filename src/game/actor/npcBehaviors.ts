@@ -225,6 +225,18 @@ export class NpcBehaviorSystem {
     }
 
     actor.combat.setAttackModeHeld(true);
+    if (
+      !actor.gestureType &&
+      actor.combat.punchTimer <= 0 &&
+      threatDist < 4.5 &&
+      Math.random() < dt * 0.45
+    ) {
+      actor.triggerGesture(
+        actor.personality === 'proud' ? 'CHEST_THUMP' : 'POINT',
+        0.85,
+        0.85
+      );
+    }
     if (threatDist < 1.35) {
       actor.intent.walkHeld = true;
       actor.intent.moveZ = -0.35;

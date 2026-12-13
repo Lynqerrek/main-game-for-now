@@ -388,10 +388,18 @@ export class NpcPerceptionSystem {
         state.scaredTimer = Math.max(state.scaredTimer, 5.5);
         actor.aiMood = 'SCARED';
         actor.aiStatusLabel = 'STARTLED';
+        if (actor.bubbleTimer <= 0) {
+          actor.say('Whoa! Watch out!', 'scared', 2.2);
+          actor.triggerGesture('HANDS_UP', 0.9, 0.9);
+        }
       } else {
         state.waryTimer = Math.max(state.waryTimer, 2.8);
         actor.aiMood = 'WARY';
         actor.aiStatusLabel = 'STARTLED';
+        if (actor.bubbleTimer <= 0) {
+          actor.say('Hey, easy there!', 'neutral', 2.0);
+          actor.triggerGesture('SHRUG', 0.85, 0.85);
+        }
       }
     } else if (actor.temperament === 'aggressive') {
       if (state.shoveAnnoyance >= 2.1) {
@@ -401,15 +409,26 @@ export class NpcPerceptionSystem {
         actor.aiMood = 'COMBAT';
         actor.aiStatusLabel = actor.role === 'civilian_npc' ? 'MAD' : 'HOSTILE';
         actor.aiTargetActorId = shover.id;
+        if (actor.bubbleTimer <= 0) {
+          actor.say('Alright, you asked for it!', 'hostile', 2.2);
+        }
       } else if (state.shoveAnnoyance >= 1.05) {
         state.easeUpTimer = 0;
         state.confrontHostileTimer = Math.max(state.confrontHostileTimer, 2.6);
         actor.aiMood = 'CONFRONTING';
         actor.aiStatusLabel = shover.id === 'player_cj' ? 'CONFRONTING' : 'BEEFING';
+        if (actor.bubbleTimer <= 0) {
+          actor.say('Watch where you bumping, fool!', 'hostile', 2.2);
+          actor.triggerGesture('POINT', 0.9, 0.9);
+        }
       } else {
         state.waryTimer = Math.max(state.waryTimer, 3.0);
         actor.aiMood = 'WARY';
         actor.aiStatusLabel = 'ANNOYED';
+        if (actor.bubbleTimer <= 0) {
+          actor.say('Watch it!', 'neutral', 1.9);
+          actor.triggerGesture('DISMISS', 0.8, 0.85);
+        }
       }
     } else {
       const fightThreshold = THREE.MathUtils.lerp(2.75, 1.85, actor.bravery);
@@ -420,15 +439,26 @@ export class NpcPerceptionSystem {
         actor.aiMood = 'COMBAT';
         actor.aiStatusLabel = 'MAD';
         actor.aiTargetActorId = shover.id;
+        if (actor.bubbleTimer <= 0) {
+          actor.say('Quit pushing me!', 'hostile', 2.2);
+        }
       } else if (actor.bravery >= 0.55 && state.shoveAnnoyance >= 1.15) {
         state.easeUpTimer = 0;
         state.confrontHostileTimer = Math.max(state.confrontHostileTimer, 2.4);
         actor.aiMood = 'CONFRONTING';
         actor.aiStatusLabel = 'MAD';
+        if (actor.bubbleTimer <= 0) {
+          actor.say('Hey, back up a step!', 'hostile', 2.1);
+          actor.triggerGesture('POINT', 0.9, 0.85);
+        }
       } else {
         state.waryTimer = Math.max(state.waryTimer, 4.0);
         actor.aiMood = 'WARY';
         actor.aiStatusLabel = 'ANNOYED';
+        if (actor.bubbleTimer <= 0) {
+          actor.say('Whoa, watch your step.', 'neutral', 1.9);
+          actor.triggerGesture('CALM_PALMS', 0.85, 0.8);
+        }
       }
     }
   }
@@ -1156,17 +1186,24 @@ export class NpcPerceptionSystem {
     const fear = this.computeFearScore(bestProvoker, allActors, reputation);
 
     if (actor.temperament === 'timid') {
-      // Timid pedestrians ONLY flee if directly menaced, charged head-on, or right next to an active brawler
+      // Timid pedestrians stay calm/wary when CJ merely holds guard at dialogue range,
+      // and flee if punched, rushed, attacked nearby, or crowded up close
       const directThreat =
-        otherGuardingAtMe ||
-        bestProvokerDist < 2.75 ||
-        (bestProvokerDist < 3.0 && bestProvoker.aiMood === 'COMBAT');
+        bestProvoker.combat.punchTimer > 0 ||
+        bestProvoker.aiMood === 'COMBAT' ||
+        bestProvoker.movement.lastResolvedSpeed > 4.2 ||
+        (otherGuardingAtMe && bestProvokerDist < 1.85) ||
+        bestProvokerDist < 1.55;
 
       if (directThreat) {
         state.threatActorId = bestProvoker.id;
         state.scaredTimer = Math.max(state.scaredTimer, 6.0);
         actor.aiMood = 'SCARED';
         actor.aiStatusLabel = muscleDiff > 0.25 ? 'INTIMIDATED' : 'SCARED';
+      } else if (otherGuardingAtMe) {
+        state.threatActorId = bestProvoker.id;
+        state.waryTimer = Math.max(state.waryTimer, 2.5);
+        if (!actor.aiStatusLabel) actor.aiStatusLabel = 'WARY';
       }
     } else if (actor.temperament === 'balanced') {
       if (

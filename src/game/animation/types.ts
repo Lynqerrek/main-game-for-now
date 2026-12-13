@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { KickObstacleHit } from '../physics';
-import { ClimbMode, MovementState, PunchStrikeType, RollKind, VaultTier } from '../types';
+import { ClimbMode, GestureType, MovementState, PunchStrikeType, RollKind, VaultTier } from '../types';
 
 export interface LadderPoseInfo {
   rungX: number;
@@ -191,6 +191,8 @@ export interface AnimRuntimeState {
   hitFlinchDirZ: number;
   hitFlinchStrength: number;
   hitFlinchHigh: boolean;
+  gestureBlend: number;
+  activeGesture: GestureType;
 }
 
 export interface AnimPoseInput {
@@ -240,6 +242,9 @@ export interface AnimPoseInput {
   hitDirLocalZ?: number;
   hitReactionStrength?: number;
   hitReactionHigh?: boolean;
+  gestureType?: GestureType;
+  gestureProgress?: number;
+  gestureStrength?: number;
   forceMoveFwd?: number;
   forceMoveLeft?: number;
   forceSpeed?: number;
@@ -606,5 +611,7 @@ export function createAnimRuntime(): AnimRuntimeState {
     hitFlinchDirZ: -1,
     hitFlinchStrength: 0,
     hitFlinchHigh: true,
+    gestureBlend: 0,
+    activeGesture: 'NONE',
   };
 }

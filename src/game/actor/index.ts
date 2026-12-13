@@ -8,3 +8,4 @@ export { NpcNavigationSystem } from './npcNavigation';
 export { NpcPerceptionSystem } from './npcPerception';
 export type { DoorNavProbeOut, FloorProbeOut, NpcBrainState } from './npcBrainState';
 export { createNpcBrainState, resetNpcBrainState } from './npcBrainState';
+export * from './dialogueSystem';

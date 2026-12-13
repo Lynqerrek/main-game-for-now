@@ -1,10 +1,15 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
+  buildDialoguePrompt,
   createPlayerReputationState,
+  executePlayerDialogueAction,
+  findDialogueTarget,
   NpcAiBrain,
   PedActor,
   PlayerReputationState,
+  SocialOutcome,
+  stepAutonomousNpcSocialAndCombat,
 } from './actor';
 import type { NpcFrameShared } from './actor/npcBrainState';
 import { buildSanAndreasCameraInput, RockstarCameraRig } from './camera';
@@ -21,12 +26,45 @@ import { getPhysiqueModifiers } from './physique';
 import { createAnimRuntime } from './animation';
 import { RagdollEngine } from './ragdoll';
 import { createProceduralTextures, ProceduralTextureSet } from './textures';
-import { ControllerSettings, HudTelemetry } from './types';
+import {
+  ControllerSettings,
+  DialogueAction,
+  DialoguePromptTelemetry,
+  HudTelemetry,
+  NpcPersonality,
+} from './types';
 import { createSanAndreasWorld, WorldEnvironment } from './world';
 import type { SanAndreasCameraBridgeState } from './camera/sanAndreasAdapter';
 
 const { STEP_UP_MAX_GROUNDED } = PHYSICS_CONSTANTS;
 const NOOP_CAMERA_VEL = (): void => {};
+
+function areDialoguePromptsEqual(
+  a: DialoguePromptTelemetry | null | undefined,
+  b: DialoguePromptTelemetry | null | undefined
+): boolean {
+  if (!a && !b) return true;
+  if (!a || !b) return false;
+  if (
+    a.targetId !== b.targetId ||
+    a.targetName !== b.targetName ||
+    a.personalityLabel !== b.personalityLabel ||
+    a.moodLabel !== b.moodLabel ||
+    Math.round(a.distance * 10) !== Math.round(b.distance * 10) ||
+    a.options.length !== b.options.length
+  ) {
+    return false;
+  }
+  for (let i = 0; i < a.options.length; i++) {
+    if (
+      a.options[i].action !== b.options[i].action ||
+      a.options[i].disabled !== b.options[i].disabled
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
 
 function areTelemetryEqual(a: HudTelemetry, b: HudTelemetry): boolean {
   return (
@@ -64,7 +102,8 @@ function areTelemetryEqual(a: HudTelemetry, b: HudTelemetry): boolean {
     a.landRollKind === b.landRollKind &&
     a.rollJumpPrimed === b.rollJumpPrimed &&
     a.ragdollMode === b.ragdollMode &&
-    a.ragdollVulnerability === b.ragdollVulnerability
+    a.ragdollVulnerability === b.ragdollVulnerability &&
+    areDialoguePromptsEqual(a.dialoguePrompt, b.dialoguePrompt)
   );
 }
 
@@ -138,6 +177,10 @@ export class SanAndreasController {
   private lockDotCoreEl: HTMLDivElement | null = null;
   private lockDotVisible = false;
   private lockDotCombatStyle = false;
+
+  private ambientBanterTimer = 0;
+  private currentDialogueTarget: PedActor | null = null;
+  private currentDialoguePrompt: DialoguePromptTelemetry | null = null;
 
   private cleanupFns: Array<() => void> = [];
 
@@ -330,6 +373,7 @@ export class SanAndreasController {
       role: 'fighter_npc',
       groupId: 'ballas_crew',
       temperament: 'aggressive',
+      personality: 'proud',
       bravery: 0.90,
       playerAffinity: -0.8,
       combatSkillRange: [0.24, 0.96],
@@ -375,6 +419,7 @@ export class SanAndreasController {
       role: 'fighter_npc',
       groupId: 'ballas_crew',
       temperament: 'balanced',
+      personality: 'grumpy',
       bravery: 0.72,
       playerAffinity: -0.8,
       combatSkillRange: [0.22, 0.92],
@@ -423,6 +468,7 @@ export class SanAndreasController {
       role: 'fighter_npc',
       groupId: 'player_grove',
       temperament: 'aggressive',
+      personality: 'friendly',
       bravery: 0.92,
       playerAffinity: 1.0,
       combatSkillRange: [0.34, 0.94],
@@ -470,6 +516,7 @@ export class SanAndreasController {
       role: 'fighter_npc',
       groupId: 'player_grove',
       temperament: 'balanced',
+      personality: 'stoic',
       bravery: 0.84,
       playerAffinity: 1.0,
       combatSkillRange: [0.30, 0.90],
@@ -514,6 +561,7 @@ export class SanAndreasController {
       id: string;
       title: string;
       temperament: 'timid' | 'balanced' | 'aggressive';
+      personality: NpcPersonality;
       bravery: number;
       playerAffinity: number;
       combatSkillRange: [number, number];
@@ -547,6 +595,7 @@ export class SanAndreasController {
         id: 'npc_civilian_1',
         title: 'NERVOUS PED',
         temperament: 'timid',
+        personality: 'nervous',
         bravery: 0.20,
         playerAffinity: 0.10,
         combatSkillRange: [0.16, 0.38],
@@ -576,6 +625,7 @@ export class SanAndreasController {
         id: 'npc_civilian_2',
         title: 'LOYAL LOCAL',
         temperament: 'balanced',
+        personality: 'friendly',
         bravery: 0.72,
         playerAffinity: 0.65,
         combatSkillRange: [0.28, 0.62],
@@ -605,6 +655,7 @@ export class SanAndreasController {
         id: 'npc_civilian_3',
         title: 'CIVIC PED',
         temperament: 'balanced',
+        personality: 'stoic',
         bravery: 0.66,
         playerAffinity: -0.05,
         combatSkillRange: [0.22, 0.54],
@@ -635,6 +686,7 @@ export class SanAndreasController {
         id: 'npc_civilian_4',
         title: 'FRIENDLY PED',
         temperament: 'balanced',
+        personality: 'friendly',
         bravery: 0.74,
         playerAffinity: 0.58,
         combatSkillRange: [0.28, 0.64],
@@ -665,6 +717,7 @@ export class SanAndreasController {
         id: 'npc_civilian_5',
         title: 'HOTHEAD PED',
         temperament: 'aggressive',
+        personality: 'proud',
         bravery: 0.80,
         playerAffinity: -0.20,
         combatSkillRange: [0.32, 0.68],
@@ -695,6 +748,7 @@ export class SanAndreasController {
         id: 'npc_civilian_6',
         title: 'STREET PED',
         temperament: 'balanced',
+        personality: 'grumpy',
         bravery: 0.62,
         playerAffinity: 0.0,
         combatSkillRange: [0.22, 0.52],
@@ -724,6 +778,7 @@ export class SanAndreasController {
         id: 'npc_civilian_7',
         title: 'GOOD SAMARITAN',
         temperament: 'balanced',
+        personality: 'friendly',
         bravery: 0.68,
         playerAffinity: 0.25,
         combatSkillRange: [0.24, 0.56],
@@ -754,6 +809,7 @@ export class SanAndreasController {
         id: 'npc_civilian_8',
         title: 'BYSTANDER PED',
         temperament: 'balanced',
+        personality: 'stoic',
         bravery: 0.60,
         playerAffinity: -0.05,
         combatSkillRange: [0.22, 0.50],
@@ -787,6 +843,7 @@ export class SanAndreasController {
         title: pedCfg.title,
         role: 'civilian_npc',
         temperament: pedCfg.temperament,
+        personality: pedCfg.personality,
         bravery: pedCfg.bravery,
         playerAffinity: pedCfg.playerAffinity,
         combatSkillRange: pedCfg.combatSkillRange,
@@ -1259,6 +1316,30 @@ export class SanAndreasController {
         }
       }
 
+      if (
+        !wasPressed &&
+        this.playerActor.combat.attackModeHeld &&
+        this.currentDialoguePrompt &&
+        (e.code === 'Digit1' ||
+          e.code === 'Digit2' ||
+          e.code === 'Digit3' ||
+          e.code === 'Digit4')
+      ) {
+        const slotIndex =
+          e.code === 'Digit1'
+            ? 0
+            : e.code === 'Digit2'
+            ? 1
+            : e.code === 'Digit3'
+            ? 2
+            : 3;
+        const option = this.currentDialoguePrompt.options[slotIndex];
+        if (option) {
+          e.preventDefault();
+          this.triggerDialogueAction(option.action);
+        }
+      }
+
       if (e.code === 'KeyV') {
         this.lookBehind = true;
       }
@@ -1276,6 +1357,7 @@ export class SanAndreasController {
       this.keys.clear();
       this.lookBehind = false;
       this.isDraggingLook = false;
+      this.playerActor.combat.setAttackModeHeld(false);
       this.playerActor.movement.clearInputs();
     };
 
@@ -1304,8 +1386,89 @@ export class SanAndreasController {
     }
   }
 
+  private handleSocialDialogueOutcome = (
+    npc: PedActor,
+    outcome: SocialOutcome,
+    player: PedActor
+  ): void => {
+    for (let i = 0; i < this.npcBrains.length; i++) {
+      if (this.npcBrains[i].actor === npc) {
+        this.npcBrains[i].applySocialDialogueOutcome(outcome, player, this.worldTimeSec);
+        break;
+      }
+    }
+
+    if (outcome.standDownTargetId) {
+      for (let i = 0; i < this.npcBrains.length; i++) {
+        const allyBrain = this.npcBrains[i];
+        const ally = allyBrain.actor;
+        if (ally === npc) continue;
+        const isAlly =
+          (player.groupId && ally.groupId === player.groupId) ||
+          ally.aiStatusLabel === 'HELPING YOU' ||
+          ally.aiStatusLabel === 'BACKING YOU';
+        if (isAlly) {
+          allyBrain.standDownFromTarget(outcome.standDownTargetId, this.worldTimeSec, true);
+        }
+      }
+    }
+  };
+
+  private refreshDialoguePrompt(): void {
+    if (
+      this.previewClipSpec ||
+      !this.playerActor.combat.attackModeHeld ||
+      this.playerActor.movement.wasted ||
+      this.playerActor.movement.ragdollState.active
+    ) {
+      this.currentDialogueTarget = null;
+      this.currentDialoguePrompt = null;
+      return;
+    }
+
+    const found = findDialogueTarget(
+      this.playerActor,
+      this.npcActors,
+      this.playerActor.intent.aimDir
+    );
+    if (!found) {
+      this.currentDialogueTarget = null;
+      this.currentDialoguePrompt = null;
+      return;
+    }
+
+    this.currentDialogueTarget = found.npc;
+    this.currentDialoguePrompt = buildDialoguePrompt(this.playerActor, found.npc, found.dist);
+  }
+
+  public triggerDialogueAction(action: DialogueAction): void {
+    this.syncPlayerIntent();
+    const target =
+      this.currentDialogueTarget ??
+      findDialogueTarget(this.playerActor, this.npcActors, this.playerActor.intent.aimDir)?.npc ??
+      null;
+    if (!target) return;
+
+    executePlayerDialogueAction(
+      action,
+      this.playerActor,
+      target,
+      this.playerReputation,
+      this.handleSocialDialogueOutcome,
+      this.spawnFloorImpact
+    );
+    this.refreshDialoguePrompt();
+    if (this.telemetrySnap) {
+      this.telemetrySnap.dialoguePrompt = this.currentDialoguePrompt;
+      this.emitTelemetryIfChanged(this.telemetrySnap);
+    }
+  }
+
   public resetPlayer(): void {
     this.playerReputation = createPlayerReputationState();
+    this.ambientBanterTimer = 0;
+    this.currentDialogueTarget = null;
+    this.currentDialoguePrompt = null;
     this.playerActor.reset();
     for (let i = 0; i < this.npcBrains.length; i++) {
       this.npcBrains[i].reset();
@@ -1648,6 +1811,7 @@ export class SanAndreasController {
             rollJumpPrimed: false,
             ragdollMode: null,
             ragdollVulnerability: 0,
+            dialoguePrompt: null,
           };
         } else {
           const t = this.telemetrySnap;
@@ -1686,6 +1850,7 @@ export class SanAndreasController {
           t.rollJumpPrimed = false;
           t.ragdollMode = null;
           t.ragdollVulnerability = 0;
+          t.dialoguePrompt = null;
         }
         this.emitTelemetryIfChanged(this.telemetrySnap);
       }
@@ -1760,6 +1925,16 @@ export class SanAndreasController {
         this.npcBrains[i].actor.step(dt, nowSec);
       }
 
+      this.ambientBanterTimer += dt;
+      if (this.ambientBanterTimer >= 0.45) {
+        this.ambientBanterTimer = 0;
+        stepAutonomousNpcSocialAndCombat(
+          this.npcBrains,
+          this.playerActor,
+          this.worldTimeSec
+        );
+      }
+
       // 4. Resolve 17-segment rigid-body collisions across ALL active ragdolls once per frame
       this.ragdollEngine.resolveAllInterRagdollCollisions();
       for (let i = 0; i < this.allActors.length; i++) {
@@ -1780,6 +1955,7 @@ export class SanAndreasController {
       this.telemetryTimer += dt;
       if (this.telemetryTimer >= 0.05) {
         this.telemetryTimer = 0;
+        this.refreshDialoguePrompt();
         const horizSpeed = mv.grounded ? mv.lastResolvedSpeed : Math.hypot(mv.vel.x, mv.vel.z);
         const deg = ((THREE.MathUtils.radToDeg(mv.currentRotation) % 360) + 360) % 360;
         const phys = getPhysiqueModifiers(this.settings.muscle, this.settings.fat);
@@ -1832,6 +2008,7 @@ export class SanAndreasController {
             rollJumpPrimed: mv.rollJumpQueued,
             ragdollMode: ragMode,
             ragdollVulnerability: ragVuln,
+            dialoguePrompt: this.currentDialoguePrompt,
           };
         } else {
           const t = this.telemetrySnap;
@@ -1870,6 +2047,7 @@ export class SanAndreasController {
           t.rollJumpPrimed = mv.rollJumpQueued;
           t.ragdollMode = ragMode;
           t.ragdollVulnerability = ragVuln;
+          t.dialoguePrompt = this.currentDialoguePrompt;
         }
         this.emitTelemetryIfChanged(this.telemetrySnap);
       }

@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { HudOverlay } from './components/HudOverlay';
 import { SanAndreasController } from './game/controller';
-import { ControllerSettings, HudTelemetry } from './game/types';
+import { ControllerSettings, DialogueAction, HudTelemetry } from './game/types';
 
 const INITIAL_SETTINGS: ControllerSettings = {
   muscle: 50,
@@ -51,6 +51,7 @@ const INITIAL_TELEMETRY: HudTelemetry = {
   combatComboDamage: 0,
   ragdollMode: null,
   ragdollVulnerability: 0,
+  dialoguePrompt: null,
 };
 
 export default function App() {
@@ -91,6 +92,10 @@ export default function App() {
     controllerRef.current?.resetPlayer();
   }, []);
 
+  const handleDialogueAction = useCallback((action: DialogueAction) => {
+    controllerRef.current?.triggerDialogueAction(action);
+  }, []);
+
   return (
     <main className="relative h-screen w-screen overflow-hidden bg-[#121316]">
       <div
@@ -105,6 +110,7 @@ export default function App() {
         contextLost={contextLost}
         onUpdateSettings={handleUpdateSettings}
         onResetPlayer={handleResetPlayer}
+        onDialogueAction={handleDialogueAction}
       />
     </main>
   );

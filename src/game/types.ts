@@ -107,6 +107,54 @@ export interface ControllerSettings {
 
 import type { FatStage, FitStage } from './physique';
 
+export type NpcPersonality =
+  | 'friendly'
+  | 'nervous'
+  | 'proud'
+  | 'stoic'
+  | 'grumpy';
+
+export type DialogueAction =
+  | 'GREET'
+  | 'SMALL_TALK'
+  | 'DEFUSE'
+  | 'ANTAGONIZE'
+  | 'THREATEN'
+  | 'TAUNT'
+  | 'DISMISS_NPC';
+
+export type GestureType =
+  | 'NONE'
+  | 'WAVE'
+  | 'NOD'
+  | 'CALM_PALMS'
+  | 'SHRUG'
+  | 'POINT'
+  | 'THREATEN_FINGER'
+  | 'CHEST_THUMP'
+  | 'HANDS_UP'
+  | 'DISMISS'
+  | 'HANDSHAKE';
+
+export type ChatBubbleTone = 'neutral' | 'friendly' | 'calm' | 'hostile' | 'scared';
+
+export interface DialoguePromptOption {
+  slot: 1 | 2 | 3 | 4;
+  action: DialogueAction;
+  label: string;
+  keyHint: string;
+  disabled?: boolean;
+}
+
+export interface DialoguePromptTelemetry {
+  targetId: string;
+  targetName: string;
+  personalityLabel: string;
+  moodLabel: string;
+  distance: number;
+  options: DialoguePromptOption[];
+}
+
 export interface HudTelemetry {
   state: MovementState;
   moveBlendRatio: number; // 0.0 -> 2.5 (CTaskSimplePlayerOnFoot m_fMoveBlendRatio)
@@ -143,6 +191,7 @@ export interface HudTelemetry {
   ragdollVulnerability?: number;
   landRollKind?: RollKind | null;
   rollJumpPrimed?: boolean;
+  dialoguePrompt?: DialoguePromptTelemetry | null;
 }
 
 export interface WorldBoxCollider {

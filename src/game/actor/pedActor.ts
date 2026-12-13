@@ -13,11 +13,14 @@ import { createPlayerRig, PlayerRig, PlayerRigStyleOptions } from '../playerMode
 import { ActiveHumanoidRagdoll, RagdollEngine, RecoveryIkState } from '../ragdoll';
 import { ProceduralTextureSet } from '../textures';
 import {
+  ChatBubbleTone,
   ControllerSettings,
   FightingDummy,
+  GestureType,
   HitBodyPart,
   HitBodyPartPoints,
   MovementState,
+  NpcPersonality,
   StrikeHitPayload,
   StrikeHitResult,
 } from '../types';
@@ -53,6 +56,7 @@ export interface PedActorConfig {
   role: PedRole;
   groupId?: string;
   temperament?: NpcTemperament;
+  personality?: NpcPersonality;
   bravery?: number;
   playerAffinity?: number;
   combatSkill?: number;
@@ -101,6 +105,7 @@ export class PedActor {
   public readonly role: PedRole;
   public readonly groupId: string;
   public readonly temperament: NpcTemperament;
+  public readonly personality: NpcPersonality;
   public readonly bravery: number;
   public readonly playerAffinity: number;
   public combatSkill = 0.5;
@@ -141,6 +146,31 @@ export class PedActor {
   public aiStatusLabel = '';
   public aiTargetActorId: string | null = null;
 
+  public dialogueIrritation = 0;
+  public dialogueFear = 0;
+  public dialogueRapport = 0;
+  public dialogueGreetCount = 0;
+  public dialogueAntagonizeCount = 0;
+  public dialogueThreatenCount = 0;
+  public dialogueDefuseCount = 0;
+  public dialogueCooldown = 0;
+  public ambientChatCooldown = 3 + Math.random() * 5;
+  public combatTrashTalkCooldown = 2.0 + Math.random() * 2.5;
+  public losingDefuseAttempted = false;
+  public bubbleText = '';
+  public bubbleTone: ChatBubbleTone = 'neutral';
+  public bubbleTimer = 0;
+  public bubbleDuration = 2.6;
+  public gestureType: GestureType = 'NONE';
+  public gestureTimer = 0;
+  public gestureDuration = 1.0;
+  public gestureStrength = 1.0;
+  public pendingReplyTimer = 0;
+  public pendingReplyText = '';
+  public pendingReplyTone: ChatBubbleTone = 'neutral';
+  public pendingReplyGesture: GestureType = 'NONE';
+  public pendingReplyDuration = 2.6;
+
   private readonly physics: PhysicsEngine;
   private readonly ragdollEngine: RagdollEngine;
   private readonly scene: THREE.Scene;
@@ -157,6 +187,12 @@ export class PedActor {
   private readonly hpTex: THREE.CanvasTexture | null = null;
   private readonly hpMat: THREE.SpriteMaterial | null = null;
   private readonly hpSprite: THREE.Sprite | null = null;
+  private readonly chatCanvas: HTMLCanvasElement | null = null;
+  private readonly chatCtx: CanvasRenderingContext2D | null = null;
+  private readonly chatTex: THREE.CanvasTexture | null = null;
+  private readonly chatMat: THREE.SpriteMaterial | null = null;
+  private readonly chatSprite: THREE.Sprite | null = null;
+  private lastDrawnBubbleKey = '';
   private hudMeterTimer = 0;
   private lastHudMode: ActiveHumanoidRagdoll['mode'] = 'CALM';
   private lastHudHealth = -1;
@@ -221,6 +257,15 @@ export class PedActor {
         : cfg.role === 'fighter_npc'
         ? 'aggressive'
         : 'balanced');
+    this.personality =
+      cfg.personality ??
+      (this.temperament === 'timid'
+        ? 'nervous'
+        : this.temperament === 'aggressive'
+        ? 'proud'
+        : (cfg.playerAffinity ?? 0) >= 0.3
+        ? 'friendly'
+        : 'stoic');
     this.bravery =
       cfg.bravery ??
       (this.temperament === 'aggressive' ? 0.86 : this.temperament === 'timid' ? 0.18 : 0.52);
@@ -295,9 +340,10 @@ export class PedActor {
       }
     );
 
+    this.hudRoot = new THREE.Group();
+    this.scene.add(this.hudRoot);
+
     if (this.showOverheadHud) {
-      this.hudRoot = new THREE.Group();
-      this.scene.add(this.hudRoot);
       const canvas = document.createElement('canvas');
       canvas.width = 288;
       canvas.height = 104;
@@ -320,6 +366,34 @@ export class PedActor {
       this.hpMat = mat;
       this.hpSprite = sprite;
     }
+
+    const chatCanvas = document.createElement('canvas');
+    chatCanvas.width = 512;
+    chatCanvas.height = 148;
+    const chatCtx = chatCanvas.getContext('2d');
+    const chatTex = new THREE.CanvasTexture(chatCanvas);
+    chatTex.colorSpace = THREE.SRGBColorSpace;
+    const chatMat = new THREE.SpriteMaterial({
+      map: chatTex,
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+    });
+    const chatSprite = new THREE.Sprite(chatMat);
+    chatSprite.position.set(
+      this.spawnPos.x,
+      this.spawnPos.y + (this.showOverheadHud ? 2.66 : 2.14),
+      this.spawnPos.z
+    );
+    chatSprite.scale.set(1.92, 0.555, 1);
+    chatSprite.visible = false;
+    chatSprite.renderOrder = 12;
+    this.hudRoot.add(chatSprite);
+    this.chatCanvas = chatCanvas;
+    this.chatCtx = chatCtx;
+    this.chatTex = chatTex;
+    this.chatMat = chatMat;
+    this.chatSprite = chatSprite;
 
     this.dummy = this.createDummyProxy();
     this.movement.selfDummy = this.dummy;
@@ -388,6 +462,9 @@ export class PedActor {
       hitDirLocalZ: -1,
       hitReactionStrength: 0,
       hitReactionHigh: true,
+      gestureType: 'NONE',
+      gestureProgress: 0,
+      gestureStrength: 1,
       sampleSurfaceHeight: this.sampleSurfaceAtFoot,
       resolveFootClearance: this.physics.resolveFootClearance,
       sampleKickObstacle: this.physics.sweepKickObstacle,
@@ -662,6 +739,7 @@ export class PedActor {
     this.dummy.maxHealth = this.movement.maxHealth;
     this.dummy.infiniteHealth = this.movement.infiniteHealth;
 
+    this.stepDialogueAndGestures(dt);
     this.syncVisualsAndAnim(dt);
     this.stepOverheadHud(dt);
   }
@@ -744,6 +822,19 @@ export class PedActor {
     aInput.hitDirLocalZ = this.movement.hitDirLocalZ;
     aInput.hitReactionStrength = this.movement.hitReactionStrength;
     aInput.hitReactionHigh = this.movement.hitReactionHigh;
+    if (this.gestureTimer > 0 && this.gestureType !== 'NONE') {
+      aInput.gestureType = this.gestureType;
+      aInput.gestureProgress = THREE.MathUtils.clamp(
+        1 - this.gestureTimer / Math.max(0.01, this.gestureDuration),
+        0,
+        1
+      );
+      aInput.gestureStrength = this.gestureStrength;
+    } else {
+      aInput.gestureType = 'NONE';
+      aInput.gestureProgress = 0;
+      aInput.gestureStrength = 1;
+    }
 
     updatePlayerAnimation(this.rig.joints, this.animRuntime, aInput);
   }
@@ -768,6 +859,8 @@ export class PedActor {
     this.lastImpulseStrength = 0;
     this.aiTargetActorId = null;
     this.aiMood = 'CALM';
+    this.losingDefuseAttempted = false;
+    this.combatTrashTalkCooldown = 2.0 + Math.random() * 2.5;
     this.postKoPeaceTimer = 18.0;
     this.dummy.health = this.movement.maxHealth;
     this.dummy.lastDamageDealt = 0;
@@ -823,6 +916,26 @@ export class PedActor {
     this.aiMood = 'CALM';
     this.aiStatusLabel = '';
     this.aiTargetActorId = null;
+    this.dialogueIrritation = 0;
+    this.dialogueFear = 0;
+    this.dialogueRapport = 0;
+    this.dialogueGreetCount = 0;
+    this.dialogueAntagonizeCount = 0;
+    this.dialogueThreatenCount = 0;
+    this.dialogueDefuseCount = 0;
+    this.dialogueCooldown = 0;
+    this.ambientChatCooldown = 3 + Math.random() * 5;
+    this.combatTrashTalkCooldown = 2.0 + Math.random() * 2.5;
+    this.losingDefuseAttempted = false;
+    this.bubbleText = '';
+    this.bubbleTone = 'neutral';
+    this.bubbleTimer = 0;
+    this.gestureType = 'NONE';
+    this.gestureTimer = 0;
+    this.pendingReplyTimer = 0;
+    this.pendingReplyText = '';
+    this.pendingReplyGesture = 'NONE';
+    if (this.chatSprite) this.chatSprite.visible = false;
     resetPlayerJointsToRest(this.rig.joints);
     this.rig.applyBodyStats(this.settings.muscle, this.settings.fat);
     this.rig.joints.root.position.copy(this.movement.pos);
@@ -864,42 +977,244 @@ export class PedActor {
     return this.defaultChillTag;
   }
 
-  private stepOverheadHud(dt: number): void {
-    if (!this.hpSprite) return;
+  public say(text: string, tone: ChatBubbleTone = 'neutral', duration = 2.75): void {
+    if (!text) return;
+    this.bubbleText = text;
+    this.bubbleTone = tone;
+    this.bubbleDuration = Math.max(1.2, duration);
+    this.bubbleTimer = this.bubbleDuration;
+    this.updateChatBubbleTexture(true);
+  }
 
-    const ragActive = this.movement.ragdollState.active;
-    const mode = ragActive ? this.ragdoll.mode : 'CALM';
-    const staminaPct = Math.round((this.movement.stamina / MAX_STAMINA) * 100);
-    const actionTag = this.getHudActionTag();
-    if (
-      mode !== this.lastHudMode ||
-      Math.ceil(this.dummy.health) !== this.lastHudHealth ||
-      staminaPct !== this.lastHudStaminaPct ||
-      actionTag !== this.lastHudActionTag ||
-      this.movement.wasted !== this.lastHudWasted
-    ) {
-      this.hudMeterTimer = 0;
-      this.updateOverheadHud(true);
-    } else if (ragActive && mode === 'GET_UP') {
-      this.hudMeterTimer += dt;
-      if (this.hudMeterTimer >= 0.04) {
-        this.hudMeterTimer = 0;
-        this.updateOverheadHud(true);
+  public queueReply(
+    delay: number,
+    text: string,
+    tone: ChatBubbleTone,
+    gesture: GestureType,
+    duration = 2.75
+  ): void {
+    this.pendingReplyTimer = Math.max(0.05, delay);
+    this.pendingReplyText = text;
+    this.pendingReplyTone = tone;
+    this.pendingReplyGesture = gesture;
+    this.pendingReplyDuration = duration;
+  }
+
+  public triggerGesture(gesture: GestureType, duration = 1.05, strength = 1.0): void {
+    if (gesture === 'NONE') return;
+    this.gestureType = gesture;
+    this.gestureDuration = Math.max(0.35, duration);
+    this.gestureTimer = this.gestureDuration;
+    this.gestureStrength = strength;
+  }
+
+  private stepDialogueAndGestures(dt: number): void {
+    if (this.dialogueCooldown > 0) {
+      this.dialogueCooldown = Math.max(0, this.dialogueCooldown - dt);
+    }
+    if (this.ambientChatCooldown > 0) {
+      this.ambientChatCooldown = Math.max(0, this.ambientChatCooldown - dt);
+    }
+    if (this.dialogueIrritation > 0 && this.aiMood === 'CALM') {
+      this.dialogueIrritation = Math.max(0, this.dialogueIrritation - dt * 1.8);
+    }
+    if (this.dialogueFear > 0 && this.aiMood !== 'SCARED' && this.aiMood !== 'CORNERED') {
+      this.dialogueFear = Math.max(0, this.dialogueFear - dt * 2.2);
+    }
+
+    if (this.pendingReplyTimer > 0) {
+      this.pendingReplyTimer = Math.max(0, this.pendingReplyTimer - dt);
+      if (this.pendingReplyTimer === 0 && !this.movement.wasted && this.pendingReplyText) {
+        this.say(this.pendingReplyText, this.pendingReplyTone, this.pendingReplyDuration);
+        if (this.pendingReplyGesture !== 'NONE') {
+          this.triggerGesture(this.pendingReplyGesture, 1.05, 1.0);
+        }
+        this.pendingReplyText = '';
+        this.pendingReplyGesture = 'NONE';
       }
     }
 
-    if (ragActive) {
-      this.ragdoll.getCombatTargetPoints(this.headTmp, this.chestTmp);
-      const targetY = Math.max(this.headTmp.y, this.chestTmp.y, this.movement.pos.y) + 0.56;
-      this.hpSprite.position.x = THREE.MathUtils.damp(this.hpSprite.position.x, this.chestTmp.x, 12, dt);
-      this.hpSprite.position.z = THREE.MathUtils.damp(this.hpSprite.position.z, this.chestTmp.z, 12, dt);
-      this.hpSprite.position.y = THREE.MathUtils.damp(this.hpSprite.position.y, targetY, 12, dt);
-    } else {
-      this.tmpPos.copy(this.movement.pos);
-      const headY = this.tmpPos.y + (this.movement.crouching ? 1.52 : 2.12);
-      this.hpSprite.position.x = THREE.MathUtils.damp(this.hpSprite.position.x, this.tmpPos.x, 14, dt);
-      this.hpSprite.position.z = THREE.MathUtils.damp(this.hpSprite.position.z, this.tmpPos.z, 14, dt);
-      this.hpSprite.position.y = THREE.MathUtils.damp(this.hpSprite.position.y, headY, 14, dt);
+    if (this.gestureTimer > 0) {
+      this.gestureTimer = Math.max(0, this.gestureTimer - dt);
+      if (this.gestureTimer === 0) {
+        this.gestureType = 'NONE';
+      }
+    }
+
+    if (this.bubbleTimer > 0) {
+      this.bubbleTimer = Math.max(0, this.bubbleTimer - dt);
+      if (this.bubbleTimer === 0) {
+        this.bubbleText = '';
+        if (this.chatSprite) this.chatSprite.visible = false;
+      }
+    }
+  }
+
+  private updateChatBubbleTexture(force = false): void {
+    if (!this.chatCtx || !this.chatCanvas || !this.chatTex || !this.chatSprite) return;
+    if (!this.bubbleText || this.bubbleTimer <= 0) {
+      this.chatSprite.visible = false;
+      return;
+    }
+
+    const key = `${this.bubbleTone}|${this.bubbleText}`;
+    if (!force && key === this.lastDrawnBubbleKey) {
+      this.chatSprite.visible = true;
+      return;
+    }
+    this.lastDrawnBubbleKey = key;
+
+    const ctx = this.chatCtx;
+    const w = this.chatCanvas.width;
+    const h = this.chatCanvas.height;
+    ctx.clearRect(0, 0, w, h);
+
+    ctx.font = '600 22px "Plus Jakarta Sans", sans-serif';
+    const maxTextW = 436;
+    const words = this.bubbleText.split(' ');
+    const lines: string[] = [];
+    let currentLine = '';
+    for (let i = 0; i < words.length; i++) {
+      const testLine = currentLine ? `${currentLine} ${words[i]}` : words[i];
+      if (ctx.measureText(testLine).width > maxTextW && currentLine) {
+        lines.push(currentLine);
+        currentLine = words[i];
+      } else {
+        currentLine = testLine;
+      }
+    }
+    if (currentLine) lines.push(currentLine);
+    const clampedLines = lines.slice(0, 2);
+
+    let maxLineW = 0;
+    for (let i = 0; i < clampedLines.length; i++) {
+      maxLineW = Math.max(maxLineW, ctx.measureText(clampedLines[i]).width);
+    }
+
+    const padX = 24;
+    const padY = 14;
+    const lineH = 28;
+    const boxW = Math.max(120, Math.min(w - 20, maxLineW + padX * 2));
+    const boxH = clampedLines.length * lineH + padY * 2;
+    const boxX = (w - boxW) * 0.5;
+    const tailH = 14;
+    const boxY = Math.max(6, h - tailH - boxH - 6);
+    const radius = 14;
+
+    const bgByTone: Record<ChatBubbleTone, string> = {
+      neutral: 'rgba(17, 15, 14, 0.94)',
+      friendly: 'rgba(18, 28, 20, 0.95)',
+      calm: 'rgba(17, 22, 28, 0.95)',
+      hostile: 'rgba(38, 14, 14, 0.96)',
+      scared: 'rgba(20, 22, 29, 0.95)',
+    };
+    const borderByTone: Record<ChatBubbleTone, string> = {
+      neutral: 'rgba(229, 213, 184, 0.50)',
+      friendly: 'rgba(134, 239, 172, 0.72)',
+      calm: 'rgba(147, 197, 253, 0.72)',
+      hostile: 'rgba(220, 38, 38, 0.85)',
+      scared: 'rgba(212, 163, 74, 0.82)',
+    };
+    const textByTone: Record<ChatBubbleTone, string> = {
+      neutral: '#f3ede0',
+      friendly: '#ecfdf5',
+      calm: '#f0f9ff',
+      hostile: '#fef2f2',
+      scared: '#fef3c7',
+    };
+
+    ctx.beginPath();
+    ctx.moveTo(boxX + radius, boxY);
+    ctx.lineTo(boxX + boxW - radius, boxY);
+    ctx.quadraticCurveTo(boxX + boxW, boxY, boxX + boxW, boxY + radius);
+    ctx.lineTo(boxX + boxW, boxY + boxH - radius);
+    ctx.quadraticCurveTo(boxX + boxW, boxY + boxH, boxX + boxW - radius, boxY + boxH);
+    ctx.lineTo(w * 0.5 + 11, boxY + boxH);
+    ctx.lineTo(w * 0.5, boxY + boxH + tailH);
+    ctx.lineTo(w * 0.5 - 11, boxY + boxH);
+    ctx.lineTo(boxX + radius, boxY + boxH);
+    ctx.quadraticCurveTo(boxX, boxY + boxH, boxX, boxY + boxH - radius);
+    ctx.lineTo(boxX, boxY + radius);
+    ctx.quadraticCurveTo(boxX, boxY, boxX + radius, boxY);
+    ctx.closePath();
+
+    ctx.fillStyle = bgByTone[this.bubbleTone];
+    ctx.fill();
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = borderByTone[this.bubbleTone];
+    ctx.stroke();
+
+    ctx.fillStyle = textByTone[this.bubbleTone];
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const textStartY = boxY + padY + lineH * 0.5;
+    for (let i = 0; i < clampedLines.length; i++) {
+      ctx.fillText(clampedLines[i], w * 0.5, textStartY + i * lineH);
+    }
+
+    this.chatTex.needsUpdate = true;
+    this.chatSprite.visible = true;
+  }
+
+  private stepOverheadHud(dt: number): void {
+    const ragActive = this.movement.ragdollState.active;
+
+    if (this.hpSprite) {
+      const mode = ragActive ? this.ragdoll.mode : 'CALM';
+      const staminaPct = Math.round((this.movement.stamina / MAX_STAMINA) * 100);
+      const actionTag = this.getHudActionTag();
+      if (
+        mode !== this.lastHudMode ||
+        Math.ceil(this.dummy.health) !== this.lastHudHealth ||
+        staminaPct !== this.lastHudStaminaPct ||
+        actionTag !== this.lastHudActionTag ||
+        this.movement.wasted !== this.lastHudWasted
+      ) {
+        this.hudMeterTimer = 0;
+        this.updateOverheadHud(true);
+      } else if (ragActive && mode === 'GET_UP') {
+        this.hudMeterTimer += dt;
+        if (this.hudMeterTimer >= 0.04) {
+          this.hudMeterTimer = 0;
+          this.updateOverheadHud(true);
+        }
+      }
+
+      if (ragActive) {
+        this.ragdoll.getCombatTargetPoints(this.headTmp, this.chestTmp);
+        const targetY = Math.max(this.headTmp.y, this.chestTmp.y, this.movement.pos.y) + 0.56;
+        this.hpSprite.position.x = THREE.MathUtils.damp(this.hpSprite.position.x, this.chestTmp.x, 12, dt);
+        this.hpSprite.position.z = THREE.MathUtils.damp(this.hpSprite.position.z, this.chestTmp.z, 12, dt);
+        this.hpSprite.position.y = THREE.MathUtils.damp(this.hpSprite.position.y, targetY, 12, dt);
+      } else {
+        this.tmpPos.copy(this.movement.pos);
+        const headY = this.tmpPos.y + (this.movement.crouching ? 1.52 : 2.12);
+        this.hpSprite.position.x = THREE.MathUtils.damp(this.hpSprite.position.x, this.tmpPos.x, 14, dt);
+        this.hpSprite.position.z = THREE.MathUtils.damp(this.hpSprite.position.z, this.tmpPos.z, 14, dt);
+        this.hpSprite.position.y = THREE.MathUtils.damp(this.hpSprite.position.y, headY, 14, dt);
+      }
+    }
+
+    if (this.chatSprite && this.chatMat) {
+      if (this.bubbleTimer > 0 && this.bubbleText) {
+        this.chatSprite.visible = true;
+        this.chatMat.opacity =
+          this.bubbleTimer < 0.45 ? THREE.MathUtils.clamp(this.bubbleTimer / 0.45, 0, 1) : 1;
+        if (this.hpSprite) {
+          this.chatSprite.position.set(
+            this.hpSprite.position.x,
+            this.hpSprite.position.y + 0.52,
+            this.hpSprite.position.z
+          );
+        } else {
+          const baseY = ragActive ? this.ragdoll.getGroundBaseY() + 1.2 : this.movement.pos.y + (this.movement.crouching ? 1.55 : 2.14);
+          this.chatSprite.position.x = THREE.MathUtils.damp(this.chatSprite.position.x, this.movement.pos.x, 14, dt);
+          this.chatSprite.position.z = THREE.MathUtils.damp(this.chatSprite.position.z, this.movement.pos.z, 14, dt);
+          this.chatSprite.position.y = THREE.MathUtils.damp(this.chatSprite.position.y, baseY, 14, dt);
+        }
+      } else {
+        this.chatSprite.visible = false;
+      }
     }
   }
 
@@ -945,28 +1260,28 @@ export class PedActor {
 
     ctx.clearRect(0, 0, this.hpCanvas.width, this.hpCanvas.height);
 
-    ctx.fillStyle = 'rgba(18, 21, 26, 0.94)';
+    ctx.fillStyle = 'rgba(16, 15, 14, 0.94)';
     ctx.fillRect(8, 6, 272, 92);
     ctx.strokeStyle = isGettingUp
-      ? 'rgba(78, 168, 79, 0.85)'
+      ? 'rgba(134, 239, 172, 0.82)'
       : isTripped || isExhausted
-      ? 'rgba(251, 191, 36, 0.85)'
+      ? 'rgba(212, 163, 74, 0.88)'
       : isKO || flash > 0.1 || this.aiMood === 'COMBAT'
-      ? 'rgba(248, 113, 113, 0.88)'
+      ? 'rgba(201, 52, 52, 0.92)'
       : this.aiMood === 'SCARED' || this.aiMood === 'CORNERED'
-      ? 'rgba(56, 189, 248, 0.88)'
+      ? 'rgba(125, 211, 252, 0.85)'
       : this.aiMood === 'WARY' || this.aiMood === 'CONFRONTING'
-      ? 'rgba(251, 191, 36, 0.85)'
+      ? 'rgba(212, 163, 74, 0.88)'
       : isRolling
-      ? 'rgba(56, 189, 248, 0.85)'
+      ? 'rgba(125, 211, 252, 0.85)'
       : isGuard
-      ? 'rgba(96, 165, 250, 0.8)'
-      : 'rgba(255, 255, 255, 0.24)';
+      ? 'rgba(229, 213, 184, 0.68)'
+      : 'rgba(229, 213, 184, 0.30)';
     ctx.lineWidth = 2;
     ctx.strokeRect(8, 6, 272, 92);
 
-    ctx.font = '600 14px "Plus Jakarta Sans", sans-serif';
-    ctx.fillStyle = '#f5f5f4';
+    ctx.font = '600 14px "Cinzel", Georgia, serif';
+    ctx.fillStyle = '#f3ede0';
     ctx.textAlign = 'left';
     ctx.fillText(this.title, 18, 25);
 
@@ -1088,5 +1403,7 @@ export class PedActor {
     }
     this.hpTex?.dispose();
     this.hpMat?.dispose();
+    this.chatTex?.dispose();
+    this.chatMat?.dispose();
   }
 }

@@ -28,6 +28,7 @@ import {
   solveRagdollAndRollSurfaceContacts,
 } from './ragdollAndImpactAnim';
 import {
+  applyDialogueGestureOverlay,
   applyDoorReachPoseOverlay,
   cleanupDoorReachState,
 } from './secondaryMotion';
@@ -181,6 +182,10 @@ export function updatePlayerAnimation(
   applyIncomingHitFlinchOverlay(anim, input, ctx);
   const combatCtx = evaluateCombatOverlayPose(joints, anim, input, ctx);
   const doorCtx = applyDoorReachPoseOverlay(anim, input);
+  const gestureW = applyDialogueGestureOverlay(anim, input);
+  if (gestureW > 0.004 && !combatCtx.hasActiveStrike) {
+    combatCtx.guardW *= Math.max(0, 1 - gestureW * 1.15);
+  }
 
   // GTA 5-style smooth cross-fade envelope between animation states (keep climb sway responsive!)
   let effLambda = ctx.blendLambda;

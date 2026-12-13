@@ -1,4 +1,5 @@
 import { PhysicsEngine } from '../physics';
+import { SocialOutcome } from './dialogueSystem';
 import { NpcBehaviorSystem } from './npcBehaviors';
 import {
   clearMovementIntent,
@@ -44,6 +45,129 @@ export class NpcAiBrain {
 
   public reset(): void {
     resetNpcBrainState(this.state);
+  }
+
+  public standDownFromTarget(
+    targetId: string,
+    worldTime: number,
+    sayLine = true
+  ): void {
+    const { state } = this;
+    const { actor } = state;
+    if (targetId && targetId !== '*') {
+      state.disengagedTargetUntil.set(targetId, worldTime + 15.0);
+    }
+    const matchesTarget =
+      targetId === '*' ||
+      state.threatActorId === targetId ||
+      actor.aiTargetActorId === targetId;
+
+    if (!matchesTarget) return;
+
+    if (actor.aiTargetActorId) {
+      state.disengagedTargetUntil.set(actor.aiTargetActorId, worldTime + 15.0);
+    }
+    state.aggroTimer = 0;
+    state.scaredTimer = 0;
+    state.waryTimer = 0;
+    state.confrontTimer = 0;
+    state.confrontHostileTimer = 0;
+    state.shoveAnnoyance = 0;
+    state.npcFrictionTimer = 0;
+    state.npcFrictionTargetId = null;
+    state.threatActorId = null;
+    state.easeUpTimer = Math.max(state.easeUpTimer, 6.5);
+    actor.combat.setAttackModeHeld(false);
+    actor.movement.releaseSprint();
+    actor.aiMood = 'CALM';
+    actor.aiTargetActorId = null;
+    actor.aiStatusLabel = 'STANDING DOWN';
+    actor.losingDefuseAttempted = false;
+
+    if (sayLine && !actor.movement.wasted && actor.bubbleTimer <= 0) {
+      actor.say(
+        actor.groupId === 'player_grove'
+          ? 'Alright CJ, standing down.'
+          : 'Alright, calling it off.',
+        'calm',
+        2.3
+      );
+      actor.triggerGesture('CALM_PALMS', 0.95, 0.9);
+    }
+  }
+
+  public applySocialDialogueOutcome(
+    outcome: SocialOutcome,
+    player: PedActor,
+    worldTime: number
+  ): void {
+    const { state } = this;
+    const { actor } = state;
+
+    if (outcome.nextMood === 'CALM') {
+      state.aggroTimer = 0;
+      state.scaredTimer = 0;
+      state.waryTimer = 0;
+      state.confrontTimer = 0;
+      state.confrontHostileTimer = 0;
+      state.shoveAnnoyance = 0;
+      state.npcFrictionTimer = 0;
+      state.npcFrictionTargetId = null;
+      state.threatActorId = null;
+      state.easeUpTimer = Math.max(state.easeUpTimer, outcome.duration);
+      state.disengagedTargetUntil.set(player.id, worldTime + 12.0);
+      actor.combat.setAttackModeHeld(false);
+      actor.aiMood = 'CALM';
+      actor.aiTargetActorId = null;
+      actor.aiStatusLabel = outcome.statusLabel;
+      actor.losingDefuseAttempted = false;
+    } else if (outcome.nextMood === 'WARY') {
+      state.aggroTimer = 0;
+      state.scaredTimer = 0;
+      state.confrontTimer = 0;
+      state.confrontHostileTimer = 0;
+      state.easeUpTimer = Math.max(state.easeUpTimer, 2.5);
+      state.waryTimer = Math.max(state.waryTimer, outcome.duration);
+      state.threatActorId = player.id;
+      actor.combat.setAttackModeHeld(false);
+      actor.aiMood = 'WARY';
+      actor.aiTargetActorId = player.id;
+      actor.aiStatusLabel = outcome.statusLabel;
+    } else if (outcome.nextMood === 'CONFRONTING') {
+      state.easeUpTimer = 0;
+      state.aggroTimer = 0;
+      state.scaredTimer = 0;
+      state.waryTimer = 0;
+      state.confrontHostileTimer = Math.max(state.confrontHostileTimer, outcome.duration);
+      state.threatActorId = player.id;
+      actor.aiMood = 'CONFRONTING';
+      actor.aiTargetActorId = player.id;
+      actor.aiStatusLabel = outcome.statusLabel;
+    } else if (outcome.nextMood === 'SCARED') {
+      state.easeUpTimer = 0;
+      state.aggroTimer = 0;
+      state.confrontTimer = 0;
+      state.confrontHostileTimer = 0;
+      state.scaredTimer = Math.max(state.scaredTimer, outcome.duration);
+      state.threatActorId = player.id;
+      actor.combat.setAttackModeHeld(false);
+      actor.aiMood = 'SCARED';
+      actor.aiTargetActorId = player.id;
+      actor.aiStatusLabel = outcome.statusLabel;
+    } else if (outcome.nextMood === 'COMBAT') {
+      state.disengagedTargetUntil.delete(player.id);
+      state.easeUpTimer = 0;
+      state.scaredTimer = 0;
+      state.waryTimer = 0;
+      state.confrontTimer = 0;
+      state.confrontHostileTimer = 0;
+      state.aggroTimer = Math.max(state.aggroTimer, outcome.duration);
+      state.guardHoldTimer = Math.max(state.guardHoldTimer, 0.55);
+      state.threatActorId = player.id;
+      actor.aiMood = 'COMBAT';
+      actor.aiTargetActorId = player.id;
+      actor.aiStatusLabel = outcome.statusLabel;
+    }
   }
 
   public update(

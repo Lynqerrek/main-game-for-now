@@ -2,13 +2,17 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ChevronDown,
   ChevronUp,
+  Eye,
+  Heart,
   Keyboard,
   RotateCcw,
+  Zap,
 } from 'lucide-react';
 import { getPhysiqueModifiers } from '../game/physique';
 import {
   ControlScheme,
   ControllerSettings,
+  DialogueAction,
   HitBodyPart,
   HudTelemetry,
   MovementState,
@@ -21,6 +25,7 @@ interface HudOverlayProps {
   contextLost: boolean;
   onUpdateSettings: (next: Partial<ControllerSettings>) => void;
   onResetPlayer: () => void;
+  onDialogueAction: (action: DialogueAction) => void;
 }
 
 const STATE_LABELS: Record<MovementState, string> = {
@@ -92,84 +97,186 @@ function getDirectionSuffix(moveFwd: number, moveLeft: number): string {
   return f || s;
 }
 
+interface CoreRingProps {
+  label: string;
+  valueText: string;
+  ratio: number;
+  ringColor: string;
+  icon: React.ReactNode;
+}
+
+const CORE_R = 14;
+const CORE_CIRC = 2 * Math.PI * CORE_R;
+
+const CoreRing: React.FC<CoreRingProps> = ({
+  label,
+  valueText,
+  ratio,
+  ringColor,
+  icon,
+}) => {
+  const clamped = Math.max(0, Math.min(1, ratio));
+  const offset = CORE_CIRC * (1 - clamped);
+  return (
+    <div className="flex items-center gap-2">
+      <div className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#191613] shadow-inner">
+        <svg
+          className="h-9 w-9 -rotate-90"
+          viewBox="0 0 36 36"
+          aria-hidden="true"
+        >
+          <circle
+            cx="18"
+            cy="18"
+            r={CORE_R}
+            fill="none"
+            stroke="rgba(229, 213, 184, 0.16)"
+            strokeWidth="2.5"
+          />
+          <circle
+            cx="18"
+            cy="18"
+            r={CORE_R}
+            fill="none"
+            stroke={ringColor}
+            strokeWidth="2.75"
+            strokeLinecap="butt"
+            strokeDasharray={CORE_CIRC}
+            strokeDashoffset={offset}
+            className="transition-[stroke-dashoffset] duration-100"
+          />
+        </svg>
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+          {icon}
+        </div>
+      </div>
+      <div className="leading-tight">
+        <div className="text-[10px] font-medium tracking-wide text-[#b8ad9b]">
+          {label}
+        </div>
+        <div className="font-mono-tabular text-xs font-semibold text-[#f3ede0]">
+          {valueText}
+        </div>
+      </div>
+    </div>
+  );
+};
+
 const KeymapPanel = React.memo<{
   sprintKeyLabel: string;
   jumpKeyLabel: string;
   onClose: () => void;
 }>(({ sprintKeyLabel, jumpKeyLabel, onClose }) => (
-  <div className="pointer-events-auto mb-2.5 w-full max-w-[820px] rounded-md border border-white/12 bg-[#14171c]/95 px-4 py-3 text-xs text-stone-200 shadow-xl">
-    <div className="mb-2 flex items-center justify-between border-b border-white/10 pb-1.5">
-      <span className="font-display text-sm font-medium tracking-wide text-stone-100">
-        San Andreas Controls & Mechanics
+  <div className="pointer-events-auto mb-2.5 w-full max-w-[840px] rounded-sm border border-[#e5d5b8]/22 bg-[#11100f]/95 px-4 py-3 text-xs text-[#e7dfd0] shadow-2xl">
+    <div className="mb-2 flex items-center justify-between border-b border-[#e5d5b8]/14 pb-1.5">
+      <span className="font-display text-sm font-semibold tracking-wider text-[#f3ede0]">
+        Controls &amp; Mechanics
       </span>
       <button
         type="button"
         onClick={onClose}
-        className="rounded px-2 py-0.5 text-stone-400 hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-[#4ea84f]"
+        className="rounded-sm border border-[#e5d5b8]/20 px-2.5 py-0.5 text-xs text-[#d6ccb9] hover:bg-[#e5d5b8]/10 hover:text-[#f3ede0] focus-visible:outline-2 focus-visible:outline-[#d4a34a] whitespace-nowrap shrink-0"
       >
         Close
       </button>
     </div>
     <div className="grid grid-cols-2 gap-x-6 gap-y-1.5 sm:grid-cols-3">
       <div>
-        <span className="font-mono-tabular text-[#7ce07d]">W / A / D</span>
-        <span className="text-stone-400"> · Walk / Jog / Strafe</span>
+        <span className="font-mono-tabular text-[#d4a34a]">W / A / D</span>
+        <span className="text-[#b8ad9b]"> · Walk / Jog / Strafe</span>
       </div>
       <div>
-        <span className="font-mono-tabular text-[#7ce07d]">S / Down</span>
-        <span className="text-stone-400"> · Walk Back (No Back-Run)</span>
+        <span className="font-mono-tabular text-[#d4a34a]">S / Down</span>
+        <span className="text-[#b8ad9b]"> · Walk Back</span>
       </div>
       <div>
-        <span className="font-mono-tabular text-[#7ce07d]">Hold {sprintKeyLabel}</span>
-        <span className="text-stone-400"> · Sprint (Fwd / Strafe)</span>
+        <span className="font-mono-tabular text-[#d4a34a]">Hold {sprintKeyLabel}</span>
+        <span className="text-[#b8ad9b]"> · Sprint</span>
       </div>
       <div>
-        <span className="font-mono-tabular text-[#7ce07d]">Tap {sprintKeyLabel}</span>
-        <span className="text-stone-400"> · Hyper-Sprint (10.0)</span>
+        <span className="font-mono-tabular text-[#d4a34a]">Tap {sprintKeyLabel}</span>
+        <span className="text-[#b8ad9b]"> · Hyper-Sprint (10.0)</span>
       </div>
       <div>
-        <span className="font-mono-tabular text-[#7ce07d]">{jumpKeyLabel}</span>
-        <span className="text-stone-400"> · Jump / Climb / Vault</span>
+        <span className="font-mono-tabular text-[#d4a34a]">{jumpKeyLabel}</span>
+        <span className="text-[#b8ad9b]"> · Jump / Climb / Vault</span>
       </div>
       <div>
-        <span className="font-mono-tabular text-[#7ce07d]">C + WASD</span>
-        <span className="text-stone-400"> · Crouch & 8-Way Sneak</span>
+        <span className="font-mono-tabular text-[#d4a34a]">C + WASD</span>
+        <span className="text-[#b8ad9b]"> · Crouch &amp; Sneak</span>
       </div>
       <div>
-        <span className="font-mono-tabular text-[#7ce07d]">Alt / Caps</span>
-        <span className="text-stone-400"> · Walk (Foot Kinetics)</span>
+        <span className="font-mono-tabular text-[#d4a34a]">Alt / Caps</span>
+        <span className="text-[#b8ad9b]"> · Walk</span>
       </div>
       <div>
-        <span className="font-mono-tabular text-[#7ce07d]">Mouse / Scroll</span>
-        <span className="text-stone-400"> · Orbit & Zoom</span>
+        <span className="font-mono-tabular text-[#d4a34a]">Mouse / Scroll</span>
+        <span className="text-[#b8ad9b]"> · Orbit &amp; Zoom</span>
       </div>
       <div>
-        <span className="font-mono-tabular text-[#7ce07d]">Space / Air Auto</span>
-        <span className="text-stone-400"> · Grab Ladder (W/S Climb · C Drop)</span>
+        <span className="font-mono-tabular text-[#d4a34a]">Space / Air Auto</span>
+        <span className="text-[#b8ad9b]"> · Ladder (W/S · C Drop)</span>
       </div>
       <div>
-        <span className="font-mono-tabular text-[#7ce07d]">Hold RMB + LMB</span>
-        <span className="text-stone-400"> · Guard, Punches &amp; Combos</span>
+        <span className="font-mono-tabular text-[#d4a34a]">Hold RMB + LMB</span>
+        <span className="text-[#b8ad9b]"> · Guard &amp; Punches</span>
       </div>
       <div>
-        <span className="font-mono-tabular text-[#7ce07d]">F (or RMB + F)</span>
-        <span className="text-stone-400"> · Kicks, Low Sweep &amp; Knee</span>
+        <span className="font-mono-tabular text-[#d4a34a]">F (or RMB + F)</span>
+        <span className="text-[#b8ad9b]"> · Kicks &amp; Knee</span>
       </div>
       <div>
-        <span className="font-mono-tabular text-[#7ce07d]">RMB + {jumpKeyLabel} + WASD</span>
-        <span className="text-stone-400"> · 8-Way Combat Roll (2.5m)</span>
+        <span className="font-mono-tabular text-[#d4a34a]">RMB + {jumpKeyLabel} + WASD</span>
+        <span className="text-[#b8ad9b]"> · Combat Roll</span>
       </div>
       <div>
-        <span className="font-mono-tabular text-[#7ce07d]">Air C / Crouch+Move+{jumpKeyLabel}</span>
-        <span className="text-stone-400"> · Parkour Roll-Jump (Sprint+C Roll)</span>
+        <span className="font-mono-tabular text-[#d4a34a]">Hold RMB + 1–4</span>
+        <span className="text-[#b8ad9b]"> · Greet, Talk, Defuse, Antagonize, Threaten</span>
       </div>
       <div>
-        <span className="font-mono-tabular text-[#7ce07d]">G</span>
-        <span className="text-stone-400"> · Ragdoll / Stand Up</span>
+        <span className="font-mono-tabular text-[#d4a34a]">G</span>
+        <span className="text-[#b8ad9b]"> · Ragdoll / Stand Up</span>
       </div>
     </div>
   </div>
 ));
+
+const ACTION_ROW_STYLES: Record<DialogueAction, string> = {
+  GREET:
+    'border-[#e5d5b8]/18 bg-[#191714]/88 text-[#f3ede0] hover:border-[#e5d5b8]/50 hover:bg-[#e5d5b8]/12',
+  SMALL_TALK:
+    'border-[#e5d5b8]/18 bg-[#191714]/88 text-[#f3ede0] hover:border-[#d4a34a]/55 hover:bg-[#d4a34a]/12',
+  DEFUSE:
+    'border-sky-300/25 bg-[#131920]/90 text-[#f0f9ff] hover:border-sky-300/60 hover:bg-sky-500/16',
+  DISMISS_NPC:
+    'border-[#e5d5b8]/22 bg-[#191714]/88 text-[#e7dfd0] hover:border-[#e5d5b8]/55 hover:bg-[#e5d5b8]/12',
+  TAUNT:
+    'border-amber-500/30 bg-[#201812]/90 text-[#fef3c7] hover:border-amber-400/65 hover:bg-amber-500/16',
+  ANTAGONIZE:
+    'border-amber-500/30 bg-[#201812]/90 text-[#fef3c7] hover:border-amber-400/65 hover:bg-amber-500/16',
+  THREATEN:
+    'border-[#c93434]/45 bg-[#241212]/92 text-[#fef2f2] hover:border-[#ef4444]/75 hover:bg-[#c93434]/22',
+};
+
+const ACTION_KEYCAP_STYLES: Record<DialogueAction, string> = {
+  GREET: 'border-[#e5d5b8]/35 text-[#f3ede0]',
+  SMALL_TALK: 'border-[#d4a34a]/45 text-[#e5c17b]',
+  DEFUSE: 'border-sky-300/45 text-sky-200',
+  DISMISS_NPC: 'border-[#e5d5b8]/35 text-[#e7dfd0]',
+  TAUNT: 'border-amber-400/50 text-amber-200',
+  ANTAGONIZE: 'border-amber-400/50 text-amber-200',
+  THREATEN: 'border-[#ef4444]/60 text-red-200',
+};
+
+function getMoodTextColor(moodLabel: string): string {
+  if (moodLabel === 'Hostile') return 'text-red-300';
+  if (moodLabel === 'Confronting') return 'text-amber-300';
+  if (moodLabel === 'Scared' || moodLabel === 'Cornered' || moodLabel === 'Yielding') {
+    return 'text-sky-300';
+  }
+  if (moodLabel === 'Wary') return 'text-[#e5c17b]';
+  return 'text-[#b8ad9b]';
+}
 
 export const HudOverlay: React.FC<HudOverlayProps> = React.memo(({
   telemetry,
@@ -177,6 +284,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = React.memo(({
   contextLost,
   onUpdateSettings,
   onResetPlayer,
+  onDialogueAction,
 }) => {
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [showKeymap, setShowKeymap] = useState(false);
@@ -207,16 +315,18 @@ export const HudOverlay: React.FC<HudOverlayProps> = React.memo(({
     0,
     Math.min(1, telemetry.stamina / Math.max(1, telemetry.maxStamina))
   );
-  const staminaColor =
+  const healthRatio = Math.max(0, Math.min(1, telemetry.health / Math.max(1, telemetry.maxHealth)));
+  const sprintRatio = Math.max(0, Math.min(1, telemetry.sprintMeter / 10));
+
+  const healthRingColor =
+    telemetry.health <= 25 ? '#ef4444' : telemetry.health <= 55 ? '#d97706' : '#c93434';
+  const staminaRingColor =
     telemetry.state === 'EXHAUSTED' ||
     telemetry.state === 'EXHAUSTED_WALK' ||
     staminaRatio < 0.22
-      ? 'bg-amber-500'
-      : 'bg-[#4ea84f]';
-
-  const healthRatio = Math.max(0, Math.min(1, telemetry.health / Math.max(1, telemetry.maxHealth)));
-  const healthBarColor =
-    telemetry.health <= 25 ? 'bg-[#ef4444]' : telemetry.health <= 55 ? 'bg-[#d97706]' : 'bg-[#c93434]';
+      ? '#d97706'
+      : '#e5d5b8';
+  const sprintRingColor = telemetry.sprintMeter > 5.0 ? '#d4a34a' : '#b8ad9b';
 
   const dirSuffix =
     telemetry.state === 'WALK' ||
@@ -257,18 +367,18 @@ export const HudOverlay: React.FC<HudOverlayProps> = React.memo(({
     telemetry.ragdollMode === 'LIMP'
       ? 'bg-amber-500'
       : ragdollVuln > 0.6
-      ? 'bg-red-500'
+      ? 'bg-[#c93434]'
       : ragdollVuln > 0.25
-      ? 'bg-amber-500'
-      : 'bg-[#4ea84f]';
+      ? 'bg-[#d4a34a]'
+      : 'bg-[#e5d5b8]';
   const ragdollTextColor =
     telemetry.ragdollMode === 'LIMP'
       ? 'text-amber-300'
       : ragdollVuln > 0.6
       ? 'text-red-300'
       : ragdollVuln > 0.25
-      ? 'text-amber-200'
-      : 'text-[#86efac]';
+      ? 'text-[#e5c17b]'
+      : 'text-[#f3ede0]';
 
   return (
     <div className="pointer-events-none fixed inset-0 z-10 flex flex-col justify-between p-5">
@@ -279,108 +389,71 @@ export const HudOverlay: React.FC<HudOverlayProps> = React.memo(({
           className="pointer-events-none fixed inset-0 transition-opacity duration-200"
           style={{
             background:
-              'radial-gradient(circle at center, transparent 52%, rgba(185, 28, 28, 0.36) 100%)',
-            opacity: telemetry.wasted ? 0.95 : Math.min(0.85, 0.25 + telemetry.recentDamage / 45),
+              'radial-gradient(circle at center, transparent 48%, rgba(135, 22, 22, 0.55) 100%)',
+            opacity: telemetry.wasted ? 0.96 : Math.min(0.85, 0.28 + telemetry.recentDamage / 45),
           }}
         />
       )}
 
-      {/* Top-Left Minimal San Andreas Telemetry HUD */}
+      {/* Top Row: RDR2 Core Ledger (Left) + Close Quarters Card (Right) */}
       <div className="flex items-start justify-between gap-4">
-        <div className="pointer-events-auto max-w-md rounded-md border border-white/12 bg-[#14171c]/92 px-4 py-3 text-stone-100 shadow-lg">
-          <div className="flex items-baseline justify-between gap-6">
-            <h1 className="font-display text-lg font-semibold tracking-wide text-stone-50 whitespace-nowrap">
+        <div className="pointer-events-auto max-w-md rounded-sm border border-[#e5d5b8]/22 bg-[#11100f]/92 px-4 py-3 text-[#f3ede0] shadow-2xl">
+          <div className="flex items-baseline justify-between gap-6 border-b border-[#e5d5b8]/14 pb-2">
+            <h1 className="font-display text-sm font-bold tracking-wider text-[#f3ede0] whitespace-nowrap">
               URA: Unauthorized Rooftop Access
             </h1>
-            <span className="font-mono-tabular text-xs font-medium text-[#7ce07d] whitespace-nowrap">
+            <span className="font-mono-tabular text-xs font-medium text-[#e5c17b] whitespace-nowrap">
               {stateDisplayLabel}
             </span>
           </div>
 
-          <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-stone-300 font-mono-tabular">
-            <span>{telemetry.speed.toFixed(2)} m/s</span>
-            <span aria-hidden="true" className="text-stone-500">·</span>
-            <span>Blend {telemetry.moveBlendRatio.toFixed(2)}</span>
-            <span aria-hidden="true" className="text-stone-500">·</span>
-            <span>Alt {telemetry.altitude.toFixed(2)} m</span>
-            <span aria-hidden="true" className="text-stone-500">·</span>
-            <span>{telemetry.facingDeg}°</span>
-          </div>
-
-          {/* Health, Stamina & PLAYER_SPRINT_SET Meter */}
+          {/* RDR2 Core Rings: Health, Stamina & Sprint */}
           <div className="mt-2.5 grid grid-cols-3 gap-3">
-            <div>
-              <div className="mb-1 flex items-center justify-between text-[11px] text-stone-300">
-                <span>Health</span>
-                <span className="font-mono-tabular flex items-center gap-1">
-                  {telemetry.recentDamage > 0 && (
-                    <span className="text-red-400">-{telemetry.recentDamage}</span>
-                  )}
-                  <span>
-                    {Math.round(telemetry.health)}/{telemetry.maxHealth}
-                  </span>
-                </span>
-              </div>
-              <div className="h-2 w-full overflow-hidden rounded-[2px] border border-black/80 bg-black/70">
-                <div
-                  className={`h-full transition-transform duration-100 ${healthBarColor}`}
-                  style={{
-                    width: '100%',
-                    transform: `scaleX(${healthRatio})`,
-                    transformOrigin: 'left center',
-                  }}
-                />
-              </div>
-            </div>
-
-            <div>
-              <div className="mb-1 flex items-center justify-between text-[11px] text-stone-300">
-                <span>Stamina</span>
-                <span className="font-mono-tabular">
-                  {settings.infiniteStamina
-                    ? '∞'
-                    : `${Math.round(telemetry.stamina)}/${telemetry.maxStamina}`}
-                </span>
-              </div>
-              <div className="h-2 w-full overflow-hidden rounded-[2px] border border-black/80 bg-black/70">
-                <div
-                  className={`h-full transition-transform duration-75 ${staminaColor}`}
-                  style={{
-                    width: '100%',
-                    transform: `scaleX(${settings.infiniteStamina ? 1 : staminaRatio})`,
-                    transformOrigin: 'left center',
-                  }}
-                />
-              </div>
-            </div>
-
-            <div>
-              <div className="mb-1 flex items-center justify-between text-[11px] text-stone-300">
-                <span>Sprint Meter</span>
-                <span className="font-mono-tabular">
-                  {telemetry.sprintMeter.toFixed(1)} / 10
-                </span>
-              </div>
-              <div className="h-2 w-full overflow-hidden rounded-[2px] border border-black/80 bg-black/70">
-                <div
-                  className={`h-full transition-transform duration-75 ${
-                    telemetry.sprintMeter > 5.0 ? 'bg-amber-400' : 'bg-stone-300'
+            <CoreRing
+              label="Health"
+              valueText={
+                telemetry.recentDamage > 0
+                  ? `${Math.round(telemetry.health)} (-${telemetry.recentDamage})`
+                  : `${Math.round(telemetry.health)}/${telemetry.maxHealth}`
+              }
+              ratio={healthRatio}
+              ringColor={healthRingColor}
+              icon={
+                <Heart
+                  className={`h-3.5 w-3.5 ${
+                    telemetry.health <= 25 ? 'text-red-400' : 'text-[#e5d5b8]'
                   }`}
-                  style={{
-                    width: '100%',
-                    transform: `scaleX(${telemetry.sprintMeter / 10})`,
-                    transformOrigin: 'left center',
-                  }}
                 />
-              </div>
-            </div>
+              }
+            />
+
+            <CoreRing
+              label="Stamina"
+              valueText={
+                settings.infiniteStamina
+                  ? 'Infinite'
+                  : `${Math.round(telemetry.stamina)}/${telemetry.maxStamina}`
+              }
+              ratio={settings.infiniteStamina ? 1 : staminaRatio}
+              ringColor={staminaRingColor}
+              icon={<Zap className="h-3.5 w-3.5 text-[#e5d5b8]" />}
+            />
+
+            <CoreRing
+              label="Sprint"
+              valueText={`${telemetry.sprintMeter.toFixed(1)}/10`}
+              ratio={sprintRatio}
+              ringColor={sprintRingColor}
+              icon={<Eye className="h-3.5 w-3.5 text-[#d4a34a]" />}
+            />
           </div>
 
           {showRagdollMeter && (
-            <div className="mt-2.5 border-t border-white/10 pt-2">
+            <div className="mt-2.5 border-t border-[#e5d5b8]/12 pt-2">
               <div className="mb-1 flex items-center justify-between text-[11px]">
-                <span className="flex items-center gap-1.5 text-stone-200">
-                  <span>Ragdoll Meter</span>
+                <span className="flex items-center gap-1.5 text-[#e7dfd0]">
+                  <span>Balance Recovery</span>
+                  <span aria-hidden="true" className="text-[#8e8270]">·</span>
                   <span className={`text-[10px] font-medium ${ragdollTextColor}`}>
                     {telemetry.ragdollMode === 'GET_UP' ? 'Getting Up' : 'Lost Balance'}
                   </span>
@@ -389,7 +462,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = React.memo(({
                   {ragdollPct}%
                 </span>
               </div>
-              <div className="h-2 w-full overflow-hidden rounded-[2px] border border-black/80 bg-black/70">
+              <div className="h-1.5 w-full overflow-hidden rounded-xs border border-black/80 bg-black/75">
                 <div
                   className={`h-full transition-transform duration-75 ${ragdollBarColor}`}
                   style={{
@@ -402,85 +475,90 @@ export const HudOverlay: React.FC<HudOverlayProps> = React.memo(({
             </div>
           )}
 
-          <div className="mt-2 flex items-center justify-between text-[11px] text-stone-400">
-            <span>
-              {telemetry.pointerLocked
-                ? 'Mouse-Look Active · Esc to release cursor'
-                : 'Click or drag canvas to look · WASD to move'}
+          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 border-t border-[#e5d5b8]/12 pt-1.5 text-[11px] text-[#b8ad9b]">
+            <div className="flex items-center gap-x-2 font-mono-tabular">
+              <span>{telemetry.speed.toFixed(2)} m/s</span>
+              <span aria-hidden="true" className="text-[#6e6456]">·</span>
+              <span>Alt {telemetry.altitude.toFixed(2)}m</span>
+              <span aria-hidden="true" className="text-[#6e6456]">·</span>
+              <span>{telemetry.facingDeg}°</span>
+            </div>
+            <span className="text-[#8e8270]">
+              {telemetry.pointerLocked ? 'Mouse-Look (Esc)' : 'Hold RMB near NPC to Talk'}
             </span>
           </div>
         </div>
 
-        {/* Contextual Boxing Trainer Readout (Visible while guarding or mid-combo) */}
+        {/* RDR2 Contextual Melee / Standoff Card */}
         {(telemetry.combatGuardActive ||
           (telemetry.combatComboCount ?? 0) > 0 ||
           (telemetry.lastStrikeDamage ?? 0) > 0) && (
-          <div className="pointer-events-auto min-w-[240px] max-w-xs rounded-md border border-white/12 bg-[#14171c]/92 px-3.5 py-2.5 text-stone-100 shadow-lg">
-            <div className="flex items-center justify-between gap-3">
-              <span className="font-display text-xs font-semibold tracking-wider text-stone-200 uppercase">
-                Boxing Trainer
+          <div className="pointer-events-auto min-w-[244px] max-w-xs rounded-sm border border-[#e5d5b8]/22 bg-[#11100f]/92 px-3.5 py-2.5 text-[#f3ede0] shadow-2xl">
+            <div className="flex items-baseline justify-between gap-3 border-b border-[#e5d5b8]/14 pb-1.5">
+              <span className="font-display text-xs font-bold tracking-wider text-[#f3ede0]">
+                Close Quarters
               </span>
-              <div className="flex items-center gap-1.5">
-                <span className="font-mono-tabular rounded bg-white/8 px-1.5 py-0.5 text-[10px] font-medium text-[#7ce07d]">
-                  {telemetry.combatRangeLabel ?? 'Shadowboxing'}
-                </span>
-              </div>
+              <span className="font-mono-tabular text-[11px] font-medium text-[#e5c17b]">
+                {telemetry.combatRangeLabel ?? 'Shadowboxing'}
+              </span>
             </div>
 
             <div className="mt-2 flex items-baseline justify-between gap-4 text-xs">
               {telemetry.lastStrikeType && telemetry.lastHitPart && (telemetry.lastStrikeDamage ?? 0) > 0 ? (
                 <div className="flex items-center gap-1.5">
-                  <span className="font-medium text-stone-100">
+                  <span className="font-medium text-[#f3ede0]">
                     {STRIKE_LABELS[telemetry.lastStrikeType]}
                   </span>
-                  <span className="text-stone-500">·</span>
-                  <span className="text-stone-300">
+                  <span aria-hidden="true" className="text-[#6e6456]">·</span>
+                  <span className="text-[#b8ad9b]">
                     {BODY_PART_LABELS[telemetry.lastHitPart]}
                   </span>
                 </div>
               ) : (
-                <span className="text-stone-400">Guard Up · Ready</span>
+                <span className="text-[#b8ad9b]">Guard Up · Ready</span>
               )}
 
               {(telemetry.lastStrikeDamage ?? 0) > 0 && (
-                <span className="font-mono-tabular text-[11px] font-semibold text-amber-300">
+                <span className="font-mono-tabular text-[11px] font-semibold text-red-300">
                   {telemetry.lastStrikeDamage} DMG
                 </span>
               )}
             </div>
 
             {(telemetry.combatComboCount ?? 0) > 0 && (
-              <div className="mt-1.5 flex items-center justify-between border-t border-white/8 pt-1.5 text-[11px]">
-                <span className="font-mono-tabular font-semibold text-[#9df29e]">
-                  {telemetry.combatComboCount}x Combo Streak
+              <div className="mt-1.5 flex items-center justify-between border-t border-[#e5d5b8]/12 pt-1.5 text-[11px]">
+                <span className="font-mono-tabular font-semibold text-[#e5c17b]">
+                  {telemetry.combatComboCount}x Combo
                 </span>
-                <span className="font-mono-tabular text-stone-300">
+                <span className="font-mono-tabular text-[#d6ccb9]">
                   {telemetry.combatComboDamage} Total DMG
                 </span>
               </div>
             )}
 
-            <div className="mt-1.5 text-[10px] text-stone-400">
-              WASD + LMB Strikes · F Kicks &amp; Knee
+            <div className="mt-1.5 text-[10px] text-[#8e8270]">
+              LMB Strike · F Kick · RMB + 1–4 Talk
             </div>
           </div>
         )}
       </div>
 
-      {/* Wasted / Downed Overlay */}
+      {/* Wasted / Downed Overlay (RDR2 Crimson Banner) */}
       {telemetry.wasted && (
-        <div className="pointer-events-auto mx-auto flex flex-col items-center gap-2 rounded-md border border-red-500/40 bg-[#14171c]/90 px-8 py-4 shadow-2xl">
-          <span className="font-display text-3xl font-bold tracking-widest text-red-500 uppercase">
+        <div className="pointer-events-auto mx-auto flex flex-col items-center gap-2.5 rounded-sm border border-[#c93434]/45 bg-[#100e0d]/94 px-10 py-5 shadow-2xl">
+          <div className="h-px w-36 bg-[#c93434]/60" />
+          <span className="font-display text-4xl font-bold tracking-[0.22em] text-[#c93434] uppercase">
             Wasted
           </span>
+          <div className="h-px w-36 bg-[#c93434]/60" />
           <button
             type="button"
             onClick={onResetPlayer}
-            className="rounded border border-white/20 bg-white/10 px-5 py-1.5 text-xs font-medium text-stone-100 hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-[#c93434]"
+            className="mt-1 rounded-sm border border-[#e5d5b8]/35 bg-[#1d1816] px-6 py-1.5 text-xs font-semibold tracking-wide text-[#f3ede0] hover:bg-[#e5d5b8]/15 focus-visible:outline-2 focus-visible:outline-[#d4a34a] whitespace-nowrap shrink-0"
           >
             Respawn
           </button>
-          <span className="text-[11px] text-stone-400">
+          <span className="text-[11px] text-[#b8ad9b]">
             Click Respawn or press Enter / Space
           </span>
         </div>
@@ -488,12 +566,57 @@ export const HudOverlay: React.FC<HudOverlayProps> = React.memo(({
 
       {/* WebGL Context Lost Banner */}
       {contextLost && (
-        <div className="pointer-events-auto mx-auto rounded-md border border-amber-500/40 bg-[#14171c]/95 px-4 py-2 text-sm text-amber-200">
+        <div className="pointer-events-auto mx-auto rounded-sm border border-[#d4a34a]/45 bg-[#11100f]/95 px-4 py-2 text-sm text-[#e5c17b]">
           Graphics context paused. Waiting for WebGL recovery.
         </div>
       )}
 
-      {/* Collapsible Bottom Control Dock */}
+      {/* RDR2-Style Contextual NPC Interaction Ledger (Bottom-Right when holding RMB near an NPC) */}
+      {telemetry.dialoguePrompt && !telemetry.wasted && !telemetry.previewClipId && (
+        <div
+          onContextMenu={(e) => e.preventDefault()}
+          className="pointer-events-auto fixed right-5 bottom-28 z-20 w-[274px] rounded-sm border border-[#e5d5b8]/28 bg-[#100f0e]/95 px-3.5 py-3 text-[#f3ede0] shadow-2xl"
+        >
+          <div className="flex items-baseline justify-between gap-3">
+            <span className="font-display text-sm font-bold tracking-wider text-[#f3ede0] truncate">
+              {telemetry.dialoguePrompt.targetName}
+            </span>
+            <span className="font-mono-tabular text-[11px] text-[#b8ad9b] whitespace-nowrap shrink-0">
+              {telemetry.dialoguePrompt.distance.toFixed(1)}m
+            </span>
+          </div>
+
+          <div className="mt-0.5 flex items-center gap-1.5 border-b border-[#e5d5b8]/15 pb-2 text-[11px] text-[#b8ad9b]">
+            <span>{telemetry.dialoguePrompt.personalityLabel}</span>
+            <span aria-hidden="true" className="text-[#6e6456]">·</span>
+            <span className={getMoodTextColor(telemetry.dialoguePrompt.moodLabel)}>
+              {telemetry.dialoguePrompt.moodLabel}
+            </span>
+          </div>
+
+          <div className="mt-2.5 flex flex-col gap-1.5">
+            {telemetry.dialoguePrompt.options.map((opt) => (
+              <button
+                key={`${opt.slot}-${opt.action}`}
+                type="button"
+                disabled={opt.disabled}
+                onMouseDown={(e) => e.stopPropagation()}
+                onClick={() => onDialogueAction(opt.action)}
+                className={`flex items-center justify-between rounded-sm border px-2.5 py-1.5 text-left text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#d4a34a] disabled:cursor-not-allowed disabled:opacity-45 ${ACTION_ROW_STYLES[opt.action]}`}
+              >
+                <span>{opt.label}</span>
+                <span
+                  className={`rounded-xs border bg-black/45 px-1.5 py-0.5 font-mono-tabular text-[10px] font-semibold leading-none ${ACTION_KEYCAP_STYLES[opt.action]}`}
+                >
+                  {opt.keyHint}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Collapsible Bottom Control Dock (RDR2 Charcoal & Brass Ledger) */}
       <div className="pointer-events-none flex flex-col items-center">
         {showKeymap && !dockCollapsed && (
           <KeymapPanel
@@ -506,7 +629,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = React.memo(({
         <button
           type="button"
           onClick={handleToggleDock}
-          className="pointer-events-auto flex items-center gap-1.5 rounded-t-md border border-b-0 border-white/15 bg-[#14171c]/95 px-3 py-1 text-xs font-medium text-stone-300 hover:text-white focus-visible:outline-2 focus-visible:outline-[#4ea84f] whitespace-nowrap shrink-0"
+          className="pointer-events-auto flex items-center gap-1.5 rounded-t-sm border border-b-0 border-[#e5d5b8]/22 bg-[#11100f]/95 px-3 py-1 text-xs font-medium text-[#d6ccb9] hover:text-[#f3ede0] focus-visible:outline-2 focus-visible:outline-[#d4a34a] whitespace-nowrap shrink-0"
         >
           {dockCollapsed ? (
             <>
@@ -522,16 +645,16 @@ export const HudOverlay: React.FC<HudOverlayProps> = React.memo(({
         </button>
 
         <div
-          className={`pointer-events-auto w-full max-w-[820px] rounded-md border border-white/15 bg-[#14171c]/95 px-4 py-3 text-stone-100 shadow-2xl transition-all duration-200 ${
+          className={`pointer-events-auto w-full max-w-[840px] rounded-sm border border-[#e5d5b8]/22 bg-[#11100f]/95 px-4 py-3 text-[#f3ede0] shadow-2xl transition-all duration-200 ${
             dockCollapsed
               ? 'pointer-events-none translate-y-6 opacity-0 h-0 overflow-hidden py-0 border-0'
               : 'translate-y-0 opacity-100'
           }`}
         >
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
-            {/* Body Stats & San Andreas Physique Stages */}
+            {/* Body Stats & Physique Readout (Zero-Pill Inline Text) */}
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-              <label className="flex items-center gap-2 text-xs text-stone-300 whitespace-nowrap">
+              <label className="flex items-center gap-2 text-xs text-[#d6ccb9] whitespace-nowrap">
                 <span>Fit</span>
                 <input
                   type="range"
@@ -541,15 +664,15 @@ export const HudOverlay: React.FC<HudOverlayProps> = React.memo(({
                   onChange={(e) => onUpdateSettings({ muscle: Number(e.target.value) })}
                   className="sa-slider w-20"
                 />
-                <span className="font-mono-tabular w-6 text-right text-stone-400">
+                <span className="font-mono-tabular w-6 text-right text-[#b8ad9b]">
                   {settings.muscle}
                 </span>
-                <span className="rounded bg-white/8 px-1.5 py-0.5 text-[10px] font-medium text-[#9df29e]">
-                  {phys.fitStage}
+                <span className="text-[11px] font-medium text-[#e5c17b]">
+                  · {phys.fitStage}
                 </span>
               </label>
 
-              <label className="flex items-center gap-2 text-xs text-stone-300 whitespace-nowrap">
+              <label className="flex items-center gap-2 text-xs text-[#d6ccb9] whitespace-nowrap">
                 <span>Fat</span>
                 <input
                   type="range"
@@ -559,43 +682,41 @@ export const HudOverlay: React.FC<HudOverlayProps> = React.memo(({
                   onChange={(e) => onUpdateSettings({ fat: Number(e.target.value) })}
                   className="sa-slider w-20"
                 />
-                <span className="font-mono-tabular w-6 text-right text-stone-400">
+                <span className="font-mono-tabular w-6 text-right text-[#b8ad9b]">
                   {settings.fat}
                 </span>
                 <span
-                  className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
-                    phys.debuffActive
-                      ? 'bg-amber-500/20 text-amber-300'
-                      : 'bg-white/8 text-stone-200'
+                  className={`text-[11px] font-medium ${
+                    phys.debuffActive ? 'text-red-300' : 'text-[#b8ad9b]'
                   }`}
                 >
-                  {phys.fatStage}
+                  · {phys.fatStage}
                 </span>
               </label>
 
               {(phys.fitSpeedBoostActive || phys.debuffActive || phys.debuffCanceledByFit) && (
-                <span className="text-[10px] font-medium text-stone-400 whitespace-nowrap">
+                <span className="text-[11px] font-medium text-[#8e8270] whitespace-nowrap">
                   {phys.debuffActive
-                    ? `Heavy Climb/Speed (${Math.round(phys.moveSpeedMult * 100)}%)`
+                    ? `Heavy (${Math.round(phys.moveSpeedMult * 100)}%)`
                     : phys.debuffCanceledByFit
-                    ? 'Fit Cancels Weight Debuff'
-                    : `Agile Boost (+${Math.round((phys.moveSpeedMult - 1) * 100)}%)`}
+                    ? 'Fit Offsets Weight'
+                    : `Agile (+${Math.round((phys.moveSpeedMult - 1) * 100)}%)`}
                 </span>
               )}
             </div>
 
             {/* Control Scheme & Utility Actions */}
             <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-1 rounded bg-black/45 p-1">
+              <div className="flex items-center gap-1 rounded-sm border border-[#e5d5b8]/15 bg-black/50 p-1">
                 {(['modern', 'classic_sa'] as ControlScheme[]).map((scheme) => (
                   <button
                     key={scheme}
                     type="button"
                     onClick={() => onUpdateSettings({ controlScheme: scheme })}
-                    className={`rounded px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#4ea84f] ${
+                    className={`rounded-xs px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#d4a34a] ${
                       settings.controlScheme === scheme
-                        ? 'bg-stone-200 text-stone-950'
-                        : 'text-stone-300 hover:bg-white/10 hover:text-white'
+                        ? 'bg-[#e5d5b8] text-[#11100f]'
+                        : 'text-[#d6ccb9] hover:bg-[#e5d5b8]/10 hover:text-[#f3ede0]'
                     }`}
                   >
                     {scheme === 'modern' ? 'Modern Keys' : 'Classic SA Keys'}
@@ -608,10 +729,10 @@ export const HudOverlay: React.FC<HudOverlayProps> = React.memo(({
                 onClick={() =>
                   onUpdateSettings({ infiniteStamina: !settings.infiniteStamina })
                 }
-                className={`rounded border px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#4ea84f] ${
+                className={`rounded-sm border px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#d4a34a] ${
                   settings.infiniteStamina
-                    ? 'border-[#4ea84f]/70 bg-[#4ea84f]/20 text-[#9df29e]'
-                    : 'border-white/15 bg-white/5 text-stone-300 hover:bg-white/10'
+                    ? 'border-[#d4a34a]/70 bg-[#d4a34a]/18 text-[#f3ede0]'
+                    : 'border-[#e5d5b8]/18 bg-[#191714] text-[#d6ccb9] hover:bg-[#e5d5b8]/10'
                 }`}
               >
                 {settings.infiniteStamina ? 'Infinite Stamina' : 'Real Stamina'}
@@ -622,10 +743,10 @@ export const HudOverlay: React.FC<HudOverlayProps> = React.memo(({
                 onClick={() =>
                   onUpdateSettings({ autoCenterCamera: !settings.autoCenterCamera })
                 }
-                className={`rounded border px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#4ea84f] ${
+                className={`rounded-sm border px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#d4a34a] ${
                   settings.autoCenterCamera
-                    ? 'border-white/30 bg-white/15 text-white'
-                    : 'border-white/15 bg-white/5 text-stone-400 hover:bg-white/10'
+                    ? 'border-[#e5d5b8]/40 bg-[#e5d5b8]/14 text-[#f3ede0]'
+                    : 'border-[#e5d5b8]/18 bg-[#191714] text-[#9c907e] hover:bg-[#e5d5b8]/10'
                 }`}
               >
                 Auto-Follow Cam
@@ -634,10 +755,10 @@ export const HudOverlay: React.FC<HudOverlayProps> = React.memo(({
               <button
                 type="button"
                 onClick={handleToggleKeymap}
-                className={`flex items-center gap-1.5 rounded border px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#4ea84f] ${
+                className={`flex items-center gap-1.5 rounded-sm border px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#d4a34a] ${
                   showKeymap
-                    ? 'border-[#4ea84f]/70 bg-[#4ea84f]/20 text-[#9df29e]'
-                    : 'border-white/15 bg-white/5 text-stone-200 hover:bg-white/10'
+                    ? 'border-[#d4a34a]/70 bg-[#d4a34a]/18 text-[#f3ede0]'
+                    : 'border-[#e5d5b8]/18 bg-[#191714] text-[#d6ccb9] hover:bg-[#e5d5b8]/10'
                 }`}
               >
                 <Keyboard className="h-3.5 w-3.5" />
@@ -648,7 +769,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = React.memo(({
                 type="button"
                 onClick={onResetPlayer}
                 aria-label="Reset player position"
-                className="flex items-center gap-1 rounded border border-white/15 bg-white/5 px-2.5 py-1 text-xs font-medium text-stone-200 hover:bg-white/10 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#4ea84f]"
+                className="flex items-center gap-1 rounded-sm border border-[#e5d5b8]/18 bg-[#191714] px-2.5 py-1 text-xs font-medium text-[#d6ccb9] hover:bg-[#e5d5b8]/10 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#d4a34a]"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
                 <span>Reset</span>
