@@ -51,6 +51,7 @@ export interface NpcBrainState {
   npcFrictionTimer: number;
   npcFrictionTargetId: string | null;
   npcConflictCooldown: number;
+  lastEvaluatedConflictTime: number;
   readonly bumpCooldownByActor: Map<string, number>;
   readonly disengagedTargetUntil: Map<string, number>;
   threatActorId: string | null;
@@ -122,6 +123,7 @@ export function createNpcBrainState(actor: PedActor, physics: PhysicsEngine): Np
     npcFrictionTimer: 0,
     npcFrictionTargetId: null,
     npcConflictCooldown: 8.0 + Math.random() * 8.0,
+    lastEvaluatedConflictTime: -999,
     bumpCooldownByActor: new Map<string, number>(),
     disengagedTargetUntil: new Map<string, number>(),
     threatActorId: null,
@@ -211,6 +213,7 @@ export function resetNpcBrainState(state: NpcBrainState): void {
   state.npcFrictionTimer = 0;
   state.npcFrictionTargetId = null;
   state.npcConflictCooldown = 8.0 + Math.random() * 8.0;
+  state.lastEvaluatedConflictTime = -999;
   state.bumpCooldownByActor.clear();
   state.disengagedTargetUntil.clear();
   state.threatActorId = null;

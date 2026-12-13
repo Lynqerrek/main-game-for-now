@@ -253,7 +253,7 @@ export class SanAndreasController {
       id: 'player_cj',
       title: 'CJ',
       role: 'player',
-      groupId: 'player_grove',
+      groupId: 'player',
       spawnPos: new THREE.Vector3(10, 0.022, 0),
       spawnYaw: -Math.PI / 2,
       muscle: this.settings.muscle,
@@ -276,92 +276,7 @@ export class SanAndreasController {
     });
     this.allActors.push(this.playerActor);
 
-    // 1b. CJ's Green-Shirted Homies (player_grove -> roam the yard & gang up to defend or back CJ up)
-    const groveHomie1 = new PedActor({
-      id: 'npc_homie_1',
-      title: 'GROVE HOMIE',
-      role: 'fighter_npc',
-      groupId: 'player_grove',
-      temperament: 'balanced',
-      bravery: 0.84,
-      combatSkillRange: [0.30, 0.96],
-      spawnPos: new THREE.Vector3(8.4, 0.022, 2.4),
-      spawnYaw: -Math.PI * 0.75,
-      style: {
-        skinColor: 0x8d5b3e,
-        headTint: 0xe6cbb9,
-        shirtColor: 0x16a34a,
-        jeansColor: 0x1f2937,
-        waistbandColor: 0x4ade80,
-        shoeColor: 0xf5f5f4,
-        shoeLaceColor: 0x15803d,
-        capColor: 0x14532d,
-        capBrimUnderColor: 0x052e16,
-        showCap: true,
-        showShades: false,
-      },
-      muscle: 60,
-      fat: 18,
-      showOverheadHud: true,
-      infiniteHealth: false,
-      infiniteStamina: false,
-      outgoingDamageMult: 0.34,
-      outgoingBalanceMult: 0.60,
-      textures: this.textures,
-      physics: this.physics,
-      ragdollEngine: this.ragdollEngine,
-      scene: this.scene,
-      onSpawnImpactFx: this.spawnFloorImpact,
-      onCameraImpactVel: NOOP_CAMERA_VEL,
-      onStrikeReceived: this.handleNpcStrikeReceived,
-      onImpulseReceived: this.handleNpcImpulseReceived,
-    });
-    this.npcActors.push(groveHomie1);
-    this.allActors.push(groveHomie1);
-    this.npcBrains.push(new NpcAiBrain(groveHomie1, this.physics));
-
-    const groveHomie2 = new PedActor({
-      id: 'npc_homie_2',
-      title: 'OG HOMIE',
-      role: 'fighter_npc',
-      groupId: 'player_grove',
-      temperament: 'aggressive',
-      bravery: 0.90,
-      combatSkillRange: [0.34, 0.96],
-      spawnPos: new THREE.Vector3(11.6, 0.022, 2.4),
-      spawnYaw: -Math.PI * 0.35,
-      style: {
-        skinColor: 0x7a4b31,
-        headTint: 0xdec0ac,
-        shirtColor: 0x15803d,
-        jeansColor: 0x1e293b,
-        waistbandColor: 0x86efac,
-        shoeColor: 0x14532d,
-        shoeLaceColor: 0xf5f5f4,
-        showCap: false,
-        showShades: true,
-      },
-      muscle: 68,
-      fat: 22,
-      showOverheadHud: true,
-      infiniteHealth: false,
-      infiniteStamina: false,
-      outgoingDamageMult: 0.36,
-      outgoingBalanceMult: 0.62,
-      textures: this.textures,
-      physics: this.physics,
-      ragdollEngine: this.ragdollEngine,
-      scene: this.scene,
-      onSpawnImpactFx: this.spawnFloorImpact,
-      onCameraImpactVel: NOOP_CAMERA_VEL,
-      onStrikeReceived: this.handleNpcStrikeReceived,
-      onImpulseReceived: this.handleNpcImpulseReceived,
-    });
-    this.npcActors.push(groveHomie2);
-    this.allActors.push(groveHomie2);
-    this.npcBrains.push(new NpcAiBrain(groveHomie2, this.physics));
-
-    // 2. Rival Purple Ballas Brawler & His Homie (ballas_crew -> purple shirts, back each other up when attacked)
+    // 2. Rival Purple Ballas Crew (on North sidewalk; cornrows + sagging gang tee + purple)
     const fighterNpc = new PedActor({
       id: 'npc_fighter_1',
       title: 'BALLAS BRAWLER',
@@ -369,8 +284,9 @@ export class SanAndreasController {
       groupId: 'ballas_crew',
       temperament: 'aggressive',
       bravery: 0.90,
+      playerAffinity: -0.8,
       combatSkillRange: [0.24, 0.96],
-      spawnPos: new THREE.Vector3(3.6, 0.022, -1.8),
+      spawnPos: new THREE.Vector3(6.2, 0.14, -8.0),
       spawnYaw: Math.PI / 2,
       style: {
         skinColor: 0x9c6b4d,
@@ -382,6 +298,9 @@ export class SanAndreasController {
         shoeLaceColor: 0xf5f5f4,
         showCap: false,
         showShades: false,
+        hairStyle: 'cornrows',
+        topStyle: 'gang_tee',
+        hideWaistband: false,
       },
       muscle: 74,
       fat: 22,
@@ -410,9 +329,10 @@ export class SanAndreasController {
       groupId: 'ballas_crew',
       temperament: 'balanced',
       bravery: 0.72,
+      playerAffinity: -0.8,
       combatSkillRange: [0.22, 0.92],
-      spawnPos: new THREE.Vector3(1.2, 0.14, -4.6),
-      spawnYaw: Math.PI / 3,
+      spawnPos: new THREE.Vector3(9.2, 0.14, -8.6),
+      spawnYaw: -Math.PI / 2,
       style: {
         skinColor: 0x8d5b3e,
         headTint: 0xe6cbb9,
@@ -425,6 +345,9 @@ export class SanAndreasController {
         capBrimUnderColor: 0x3b0764,
         showCap: true,
         showShades: true,
+        hairStyle: 'cornrows',
+        topStyle: 'gang_tee',
+        hideWaistband: false,
       },
       muscle: 58,
       fat: 20,
@@ -446,12 +369,13 @@ export class SanAndreasController {
     this.allActors.push(ballasFriendNpc);
     this.npcBrains.push(new NpcAiBrain(ballasFriendNpc, this.physics));
 
-    // 3. Sidewalk Pedestrians (varied temperaments & bravery: some flee, some get mad and throw hands)
+    // 3. Sidewalk Pedestrians (distinct civilian looks, sidewalk spawns, dynamic who-started-it affinities)
     const sidewalkPeds: Array<{
       id: string;
       title: string;
       temperament: 'timid' | 'balanced' | 'aggressive';
       bravery: number;
+      playerAffinity: number;
       combatSkillRange: [number, number];
       spawnPos: THREE.Vector3;
       spawnYaw: number;
@@ -461,23 +385,32 @@ export class SanAndreasController {
         skinColor: number;
         headTint: number;
         shirtColor: number;
+        undershirtColor?: number;
         jeansColor: number;
         waistbandColor: number;
         shoeColor: number;
         shoeLaceColor: number;
         capColor?: number;
         capBrimUnderColor?: number;
+        hairColor?: number;
         showCap: boolean;
         showShades: boolean;
+        hairStyle: 'short_crop' | 'buzz' | 'afro' | 'beanie';
+        topStyle: 'hoodie' | 'jacket' | 'collar';
+        longSleeves: boolean;
+        hideWaistband: boolean;
+        casualShoes: boolean;
+        pantsStripeColor?: number;
       };
     }> = [
       {
         id: 'npc_civilian_1',
         title: 'NERVOUS PED',
         temperament: 'timid',
-        bravery: 0.22,
+        bravery: 0.20,
+        playerAffinity: 0.10,
         combatSkillRange: [0.16, 0.38],
-        spawnPos: new THREE.Vector3(11.5, 0.14, -7.8),
+        spawnPos: new THREE.Vector3(12.2, 0.14, -7.8),
         spawnYaw: -Math.PI / 2,
         muscle: 24,
         fat: 30,
@@ -486,65 +419,85 @@ export class SanAndreasController {
           headTint: 0xf8e5d8,
           shirtColor: 0xd97706,
           jeansColor: 0x4b5563,
-          waistbandColor: 0xfef3c7,
+          waistbandColor: 0x4b5563,
           shoeColor: 0x374151,
-          shoeLaceColor: 0xf9fafb,
+          shoeLaceColor: 0x374151,
+          hairColor: 0x3b2a1e,
           showCap: false,
           showShades: false,
+          hairStyle: 'short_crop',
+          topStyle: 'collar',
+          longSleeves: true,
+          hideWaistband: true,
+          casualShoes: true,
         },
       },
       {
         id: 'npc_civilian_2',
-        title: 'SIDEWALK PED',
+        title: 'LOYAL LOCAL',
         temperament: 'balanced',
-        bravery: 0.68,
-        combatSkillRange: [0.24, 0.56],
-        spawnPos: new THREE.Vector3(-10.5, 0.14, -8.4),
+        bravery: 0.72,
+        playerAffinity: 0.65,
+        combatSkillRange: [0.28, 0.62],
+        spawnPos: new THREE.Vector3(-9.5, 0.14, -8.4),
         spawnYaw: Math.PI / 2,
-        muscle: 46,
+        muscle: 48,
         fat: 20,
         style: {
           skinColor: 0x8f5d40,
           headTint: 0xe6cbb9,
           shirtColor: 0x2563eb,
           jeansColor: 0x334155,
-          waistbandColor: 0x93c5fd,
+          waistbandColor: 0x334155,
           shoeColor: 0x1e293b,
-          shoeLaceColor: 0xf8fafc,
-          capColor: 0x1d4ed8,
-          capBrimUnderColor: 0x1e3a8a,
-          showCap: true,
+          shoeLaceColor: 0x1e293b,
+          capColor: 0x1e3a8a,
+          showCap: false,
           showShades: false,
+          hairStyle: 'beanie',
+          topStyle: 'hoodie',
+          longSleeves: true,
+          hideWaistband: true,
+          casualShoes: true,
         },
       },
       {
         id: 'npc_civilian_3',
-        title: 'CHILL PED',
+        title: 'CIVIC PED',
         temperament: 'balanced',
-        bravery: 0.52,
-        combatSkillRange: [0.20, 0.48],
-        spawnPos: new THREE.Vector3(-26.0, 0.14, -8.6),
+        bravery: 0.66,
+        playerAffinity: -0.05,
+        combatSkillRange: [0.22, 0.54],
+        spawnPos: new THREE.Vector3(-25.0, 0.14, -8.6),
         spawnYaw: Math.PI / 2,
-        muscle: 34,
-        fat: 38,
+        muscle: 36,
+        fat: 36,
         style: {
           skinColor: 0xb68666,
           headTint: 0xf2dbd0,
           shirtColor: 0x0d9488,
+          undershirtColor: 0xf8fafc,
           jeansColor: 0x3f3f46,
-          waistbandColor: 0x99f6e4,
+          waistbandColor: 0x3f3f46,
           shoeColor: 0x27272a,
-          shoeLaceColor: 0xfafaf9,
+          shoeLaceColor: 0x27272a,
+          hairColor: 0x1f1b18,
           showCap: false,
           showShades: true,
+          hairStyle: 'buzz',
+          topStyle: 'jacket',
+          longSleeves: true,
+          hideWaistband: true,
+          casualShoes: true,
         },
       },
       {
         id: 'npc_civilian_4',
-        title: 'LOCAL PED',
+        title: 'FRIENDLY PED',
         temperament: 'balanced',
         bravery: 0.74,
-        combatSkillRange: [0.28, 0.62],
+        playerAffinity: 0.58,
+        combatSkillRange: [0.28, 0.64],
         spawnPos: new THREE.Vector3(8.5, 0.14, 8.2),
         spawnYaw: -Math.PI / 2,
         muscle: 54,
@@ -554,20 +507,26 @@ export class SanAndreasController {
           headTint: 0xdec0ac,
           shirtColor: 0xe11d48,
           jeansColor: 0x1f2937,
-          waistbandColor: 0xfda4af,
-          shoeColor: 0xf5f5f4,
-          shoeLaceColor: 0x9f1239,
-          capColor: 0xbe123c,
-          capBrimUnderColor: 0x881337,
-          showCap: true,
+          waistbandColor: 0x1f2937,
+          shoeColor: 0x4b5563,
+          shoeLaceColor: 0x4b5563,
+          hairColor: 0x171412,
+          showCap: false,
           showShades: false,
+          hairStyle: 'afro',
+          topStyle: 'hoodie',
+          longSleeves: true,
+          hideWaistband: true,
+          casualShoes: true,
+          pantsStripeColor: 0xe5e7eb,
         },
       },
       {
         id: 'npc_civilian_5',
-        title: 'FIERY PED',
+        title: 'HOTHEAD PED',
         temperament: 'aggressive',
-        bravery: 0.84,
+        bravery: 0.80,
+        playerAffinity: -0.20,
         combatSkillRange: [0.32, 0.68],
         spawnPos: new THREE.Vector3(-3.5, 0.14, 8.6),
         spawnYaw: Math.PI / 2,
@@ -576,13 +535,20 @@ export class SanAndreasController {
         style: {
           skinColor: 0x9c6b4d,
           headTint: 0xead4c5,
-          shirtColor: 0xeab308,
+          shirtColor: 0xca8a04,
+          undershirtColor: 0x18181b,
           jeansColor: 0x27272a,
-          waistbandColor: 0xfef08a,
+          waistbandColor: 0x27272a,
           shoeColor: 0x18181b,
-          shoeLaceColor: 0xfafaf9,
+          shoeLaceColor: 0x18181b,
+          hairColor: 0x1c1917,
           showCap: false,
           showShades: true,
+          hairStyle: 'buzz',
+          topStyle: 'jacket',
+          longSleeves: true,
+          hideWaistband: true,
+          casualShoes: true,
         },
       },
       {
@@ -590,6 +556,7 @@ export class SanAndreasController {
         title: 'STREET PED',
         temperament: 'balanced',
         bravery: 0.62,
+        playerAffinity: 0.0,
         combatSkillRange: [0.22, 0.52],
         spawnPos: new THREE.Vector3(-18.5, 0.14, 8.4),
         spawnYaw: Math.PI / 2,
@@ -600,11 +567,76 @@ export class SanAndreasController {
           headTint: 0xf5dfd0,
           shirtColor: 0x0284c7,
           jeansColor: 0x44403c,
-          waistbandColor: 0xbae6fd,
+          waistbandColor: 0x44403c,
           shoeColor: 0x292524,
-          shoeLaceColor: 0xe7e5e4,
+          shoeLaceColor: 0x292524,
+          hairColor: 0x4a3525,
           showCap: false,
           showShades: false,
+          hairStyle: 'short_crop',
+          topStyle: 'collar',
+          longSleeves: true,
+          hideWaistband: true,
+          casualShoes: true,
+        },
+      },
+      {
+        id: 'npc_civilian_7',
+        title: 'GOOD SAMARITAN',
+        temperament: 'balanced',
+        bravery: 0.68,
+        playerAffinity: 0.25,
+        combatSkillRange: [0.24, 0.56],
+        spawnPos: new THREE.Vector3(-5.5, 0.14, -8.0),
+        spawnYaw: Math.PI / 2,
+        muscle: 46,
+        fat: 22,
+        style: {
+          skinColor: 0xa47152,
+          headTint: 0xedd7c7,
+          shirtColor: 0x475569,
+          undershirtColor: 0xd1d5db,
+          jeansColor: 0x1e293b,
+          waistbandColor: 0x1e293b,
+          shoeColor: 0x334155,
+          shoeLaceColor: 0x334155,
+          hairColor: 0x292019,
+          showCap: false,
+          showShades: false,
+          hairStyle: 'short_crop',
+          topStyle: 'jacket',
+          longSleeves: true,
+          hideWaistband: true,
+          casualShoes: true,
+        },
+      },
+      {
+        id: 'npc_civilian_8',
+        title: 'BYSTANDER PED',
+        temperament: 'balanced',
+        bravery: 0.60,
+        playerAffinity: -0.05,
+        combatSkillRange: [0.22, 0.50],
+        spawnPos: new THREE.Vector3(2.0, 0.14, 8.0),
+        spawnYaw: -Math.PI / 2,
+        muscle: 42,
+        fat: 24,
+        style: {
+          skinColor: 0x855338,
+          headTint: 0xe4c6b3,
+          shirtColor: 0x9f1239,
+          jeansColor: 0x27272a,
+          waistbandColor: 0x27272a,
+          shoeColor: 0x1c1917,
+          shoeLaceColor: 0x1c1917,
+          capColor: 0x4c1d95,
+          showCap: false,
+          showShades: false,
+          hairStyle: 'beanie',
+          topStyle: 'hoodie',
+          longSleeves: true,
+          hideWaistband: true,
+          casualShoes: true,
         },
       },
     ];
@@ -616,6 +648,7 @@ export class SanAndreasController {
         role: 'civilian_npc',
         temperament: pedCfg.temperament,
         bravery: pedCfg.bravery,
+        playerAffinity: pedCfg.playerAffinity,
         combatSkillRange: pedCfg.combatSkillRange,
         spawnPos: pedCfg.spawnPos,
         spawnYaw: pedCfg.spawnYaw,
@@ -641,48 +674,6 @@ export class SanAndreasController {
       this.npcBrains.push(new NpcAiBrain(pedNpc, this.physics));
     }
 
-    // 5. Watchtower Bouncer near crates & watchtower ladder (territorial/aggressive, independent group)
-    const bouncerNpc = new PedActor({
-      id: 'npc_tough_1',
-      title: 'TOWER BOUNCER',
-      role: 'fighter_npc',
-      groupId: 'yard_toughs',
-      temperament: 'aggressive',
-      bravery: 0.92,
-      combatSkillRange: [0.54, 0.98],
-      spawnPos: new THREE.Vector3(24.2, 0.022, 2.5),
-      spawnYaw: -Math.PI / 2,
-      style: {
-        skinColor: 0x6f4631,
-        headTint: 0xd9bfa9,
-        shirtColor: 0x18181b,
-        jeansColor: 0x27272a,
-        waistbandColor: 0xef4444,
-        shoeColor: 0x09090b,
-        shoeLaceColor: 0xe4e4e7,
-        showCap: false,
-        showShades: true,
-      },
-      muscle: 84,
-      fat: 26,
-      showOverheadHud: true,
-      infiniteHealth: false,
-      infiniteStamina: false,
-      outgoingDamageMult: 0.38,
-      outgoingBalanceMult: 0.65,
-      textures: this.textures,
-      physics: this.physics,
-      ragdollEngine: this.ragdollEngine,
-      scene: this.scene,
-      onSpawnImpactFx: this.spawnFloorImpact,
-      onCameraImpactVel: NOOP_CAMERA_VEL,
-      onStrikeReceived: this.handleNpcStrikeReceived,
-      onImpulseReceived: this.handleNpcImpulseReceived,
-    });
-    this.npcActors.push(bouncerNpc);
-    this.allActors.push(bouncerNpc);
-    this.npcBrains.push(new NpcAiBrain(bouncerNpc, this.physics));
-
     this.actorById.clear();
     for (let i = 0; i < this.allActors.length; i++) {
       const a = this.allActors[i];
@@ -693,6 +684,23 @@ export class SanAndreasController {
 
     if (!this.isSoftwareGl) {
       this.renderer.compile(this.scene, this.camera);
+    }
+  }
+
+  private recordConflictInstigator(
+    instigatorId: string,
+    victimId: string,
+    instigatorIsPlayer: boolean
+  ): void {
+    const rep = this.playerReputation;
+    const samePair =
+      (rep.conflictInstigatorId === instigatorId && rep.conflictVictimId === victimId) ||
+      (rep.conflictInstigatorId === victimId && rep.conflictVictimId === instigatorId);
+    if (!samePair || this.worldTimeSec - rep.conflictTime > 12.0) {
+      rep.conflictInstigatorId = instigatorId;
+      rep.conflictVictimId = victimId;
+      rep.instigatorIsPlayer = instigatorIsPlayer;
+      rep.conflictTime = this.worldTimeSec;
     }
   }
 
@@ -707,6 +715,12 @@ export class SanAndreasController {
     ) {
       this.playerReputation.lastPlayerAttackerId = attackerDummy.id;
       this.playerReputation.lastPlayerAttackedTime = this.worldTimeSec;
+      this.playerReputation.lastViolenceTime = this.worldTimeSec;
+      this.playerReputation.lastViolencePos.copy(this.playerActor.movement.pos);
+      this.playerReputation.lastAttackerId = attackerDummy.id;
+      this.playerReputation.lastVictimId = this.playerActor.id;
+      this.playerReputation.lastVictimGroupId = this.playerActor.groupId;
+      this.recordConflictInstigator(attackerDummy.id, this.playerActor.id, false);
     }
   };
 
@@ -755,6 +769,7 @@ export class SanAndreasController {
         this.playerReputation.lastAttackerId = closestEnemy.id;
         this.playerReputation.lastVictimId = this.playerActor.id;
         this.playerReputation.lastVictimGroupId = this.playerActor.groupId;
+        this.recordConflictInstigator(closestEnemy.id, this.playerActor.id, false);
       }
     }
   };
@@ -773,8 +788,15 @@ export class SanAndreasController {
       this.playerReputation.lastVictimGroupId = victim.groupId;
 
       if (attackerDummy.id === this.playerActor.id) {
-        if (victim.aiMood !== 'COMBAT') {
+        const victimAttackedFirst =
+          (victim.aiMood === 'COMBAT' && victim.aiTargetActorId === this.playerActor.id) ||
+          (this.playerReputation.lastPlayerAttackerId === victim.id &&
+            this.worldTimeSec - this.playerReputation.lastPlayerAttackedTime < 10.0);
+        if (!victimAttackedFirst) {
           this.playerReputation.unprovokedHits++;
+          this.recordConflictInstigator(this.playerActor.id, victim.id, true);
+        } else {
+          this.recordConflictInstigator(victim.id, this.playerActor.id, false);
         }
         if (wastedNow) {
           this.playerReputation.knockoutsCaused++;
@@ -869,6 +891,13 @@ export class SanAndreasController {
         if (causer === this.playerActor && victim.groupId !== this.playerActor.groupId) {
           this.playerReputation.lastPlayerTargetId = victim.id;
           this.playerReputation.lastPlayerTargetTime = this.worldTimeSec;
+          const victimAttackedFirst =
+            (victim.aiMood === 'COMBAT' && victim.aiTargetActorId === this.playerActor.id) ||
+            (this.playerReputation.lastPlayerAttackerId === victim.id &&
+              this.worldTimeSec - this.playerReputation.lastPlayerAttackedTime < 10.0);
+          if (!victimAttackedFirst) {
+            this.recordConflictInstigator(this.playerActor.id, victim.id, true);
+          }
         }
       }
     }

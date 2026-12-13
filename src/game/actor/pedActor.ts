@@ -54,6 +54,7 @@ export interface PedActorConfig {
   groupId?: string;
   temperament?: NpcTemperament;
   bravery?: number;
+  playerAffinity?: number;
   combatSkill?: number;
   combatSkillRange?: [number, number];
   spawnPos: THREE.Vector3;
@@ -101,6 +102,7 @@ export class PedActor {
   public readonly groupId: string;
   public readonly temperament: NpcTemperament;
   public readonly bravery: number;
+  public readonly playerAffinity: number;
   public combatSkill = 0.5;
   public combatSkillTier: NpcCombatSkillTier = 'SCRAPPER';
   public readonly showOverheadHud: boolean;
@@ -126,6 +128,7 @@ export class PedActor {
   public impulseReceivedSeq = 0;
   public lastKnockdownSeq = 0;
   public lastHitTimestamp = -999;
+  public lastHitByPlayerTime = -999;
   public lastKnockdownTimestamp = -999;
   public lastImpulseKnocked = false;
   public lastImpulseStrength = 0;
@@ -210,7 +213,7 @@ export class PedActor {
     this.id = cfg.id;
     this.title = cfg.title;
     this.role = cfg.role;
-    this.groupId = cfg.groupId ?? (cfg.role === 'player' ? 'player_grove' : cfg.id);
+    this.groupId = cfg.groupId ?? (cfg.role === 'player' ? 'player' : cfg.id);
     this.temperament =
       cfg.temperament ??
       (cfg.role === 'civilian_npc'
@@ -221,6 +224,7 @@ export class PedActor {
     this.bravery =
       cfg.bravery ??
       (this.temperament === 'aggressive' ? 0.86 : this.temperament === 'timid' ? 0.18 : 0.52);
+    this.playerAffinity = cfg.playerAffinity ?? 0;
     this.explicitCombatSkill = cfg.combatSkill;
     this.combatSkillRange =
       cfg.combatSkillRange ??
@@ -585,7 +589,7 @@ export class PedActor {
   }
 
   public createCombatContext(): CombatContext {
-    return this.movement.createCombatContext({
+    const ctx = this.movement.createCombatContext({
       intent: this.intent,
       muscle: this.settings.muscle,
       damageMult: this.movement.outgoingDamageMult,
@@ -596,6 +600,8 @@ export class PedActor {
       onSpawnImpactFx: this.onSpawnImpactFx,
       onCameraImpactVel: this.onCameraImpactVel,
     });
+    ctx.desiredTargetId = this.role === 'player' ? null : this.aiTargetActorId;
+    return ctx;
   }
 
   public updatePhysique(muscle: number, fat: number): void {
@@ -734,6 +740,7 @@ export class PedActor {
     this.movement.recentDamageTimer = 0;
     this.lastAttackerDummyId = null;
     this.lastHitTimestamp = -999;
+    this.lastHitByPlayerTime = -999;
     this.lastKnockdownTimestamp = -999;
     this.lastImpulseKnocked = false;
     this.lastImpulseStrength = 0;
@@ -781,6 +788,7 @@ export class PedActor {
     this.impulseReceivedSeq = 0;
     this.lastKnockdownSeq = 0;
     this.lastHitTimestamp = -999;
+    this.lastHitByPlayerTime = -999;
     this.lastKnockdownTimestamp = -999;
     this.lastImpulseKnocked = false;
     this.lastImpulseStrength = 0;

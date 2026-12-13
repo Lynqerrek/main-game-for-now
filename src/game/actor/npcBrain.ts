@@ -5,6 +5,7 @@ import {
   createNpcBrainState,
   findActorById,
   isActorFacingPoint,
+  isFriendlyActor,
   NpcBrainState,
   NpcFrameShared,
   resetNpcBrainState,
@@ -138,21 +139,36 @@ export class NpcAiBrain {
     const pDz = player.movement.pos.z - mv.pos.z;
     const playerDist = Math.hypot(pDx, pDy, pDz);
 
-    // 1. Direct strike received -> ONLY the attacked NPC (and their nearby friends) react
+    // 1. Direct strike received -> CJ always pulls aggro; helper NPC hits only pull aggro if not already fighting CJ
     if (actor.damageReceivedSeq !== state.lastKnownDamageSeq) {
       state.lastKnownDamageSeq = actor.damageReceivedSeq;
       const wasKnocked = actor.lastKnockdownSeq !== state.lastKnownKnockdownSeq;
       if (wasKnocked) {
         state.lastKnownKnockdownSeq = actor.lastKnockdownSeq;
       }
-      const attacker = findActorById(actor.lastAttackerDummyId, allActors, actorById) ?? player;
-      if (attacker !== actor && !attacker.movement.wasted) {
-        state.disengagedTargetUntil.delete(attacker.id);
-        perception.reactToDirectAttack(attacker, allActors, reputation, wasKnocked);
+      const attacker = actor.lastAttackerDummyId
+        ? findActorById(actor.lastAttackerDummyId, allActors, actorById)
+        : player;
+      if (attacker && !attacker.movement.wasted && !isFriendlyActor(actor, attacker)) {
+        if (attacker.role === 'player') {
+          actor.lastHitByPlayerTime = worldTime;
+          state.disengagedTargetUntil.delete(attacker.id);
+          perception.reactToDirectAttack(attacker, allActors, reputation, wasKnocked);
+        } else {
+          const fightingCj =
+            state.aggroTimer > 0 &&
+            state.threatActorId === player.id &&
+            !player.movement.wasted &&
+            playerDist < 15.0;
+          if (!fightingCj && worldTime - actor.lastHitByPlayerTime >= 7.0) {
+            state.disengagedTargetUntil.delete(attacker.id);
+            perception.reactToDirectAttack(attacker, allActors, reputation, wasKnocked);
+          }
+        }
       }
     }
 
-    // 2. Physical shove / tackle / jump-on / ragdoll collision from ANY non-friendly actor
+    // 2. Physical shove / tackle / jump-on / ragdoll collision
     if (actor.impulseReceivedSeq !== state.lastKnownImpulseSeq) {
       state.lastKnownImpulseSeq = actor.impulseReceivedSeq;
       const wasKnocked =
@@ -160,53 +176,82 @@ export class NpcAiBrain {
       if (wasKnocked) {
         state.lastKnownKnockdownSeq = actor.lastKnockdownSeq;
       }
-      const shover =
-        findActorById(actor.lastAttackerDummyId, allActors, actorById) ??
-        perception.findLikelyImpulseSource(allActors, wasKnocked);
-      if (shover && shover !== actor && !shover.movement.wasted) {
-        if (wasKnocked) {
-          state.disengagedTargetUntil.delete(shover.id);
-          perception.reactToRagdoll(shover, allActors, reputation);
-        } else if (actor.lastImpulseStrength >= 1.25) {
-          const toMeX = mv.pos.x - shover.movement.pos.x;
-          const toMeZ = mv.pos.z - shover.movement.pos.z;
-          const sDist = Math.hypot(toMeX, toMeZ);
-          const sNx = sDist > 1e-3 ? toMeX / sDist : 0;
-          const sNz = sDist > 1e-3 ? toMeZ / sDist : 0;
-          const shoverIntoMe = shover.movement.vel.x * sNx + shover.movement.vel.z * sNz;
-          const meIntoShover = -(mv.vel.x * sNx + mv.vel.z * sNz);
-          const shoverAggressive =
-            shover.combat.punchTimer > 0 ||
-            shover.movement.doorBargeTimer > 0 ||
-            !shover.movement.grounded ||
-            shover.movement.landHardTimer > 0 ||
-            shover.movement.ragdollState.active;
-          if (shoverAggressive || (shoverIntoMe >= 1.85 && shoverIntoMe > meIntoShover + 0.45)) {
-            perception.reactToShove(shover, allActors, reputation, actor.lastImpulseStrength);
+      const shover = actor.lastAttackerDummyId
+        ? findActorById(actor.lastAttackerDummyId, allActors, actorById)
+        : perception.findLikelyImpulseSource(allActors, wasKnocked);
+      if (shover && !shover.movement.wasted && !isFriendlyActor(actor, shover)) {
+        if (shover.role === 'player') {
+          if (wasKnocked) {
+            actor.lastHitByPlayerTime = worldTime;
+            state.disengagedTargetUntil.delete(shover.id);
+            perception.reactToRagdoll(shover, allActors, reputation);
+          } else if (actor.lastImpulseStrength >= 1.25) {
+            const toMeX = mv.pos.x - shover.movement.pos.x;
+            const toMeZ = mv.pos.z - shover.movement.pos.z;
+            const sDist = Math.hypot(toMeX, toMeZ);
+            const sNx = sDist > 1e-3 ? toMeX / sDist : 0;
+            const sNz = sDist > 1e-3 ? toMeZ / sDist : 0;
+            const shoverIntoMe = shover.movement.vel.x * sNx + shover.movement.vel.z * sNz;
+            const meIntoShover = -(mv.vel.x * sNx + mv.vel.z * sNz);
+            const shoverAggressive =
+              shover.combat.punchTimer > 0 ||
+              shover.movement.doorBargeTimer > 0 ||
+              !shover.movement.grounded ||
+              shover.movement.landHardTimer > 0 ||
+              shover.movement.ragdollState.active;
+            if (shoverAggressive || (shoverIntoMe >= 1.85 && shoverIntoMe > meIntoShover + 0.45)) {
+              if (actor.lastImpulseStrength >= 1.75) {
+                actor.lastHitByPlayerTime = worldTime;
+              }
+              perception.reactToShove(shover, allActors, reputation, actor.lastImpulseStrength);
+            }
+          }
+        } else if (wasKnocked) {
+          const fightingCj =
+            state.aggroTimer > 0 &&
+            state.threatActorId === player.id &&
+            !player.movement.wasted &&
+            playerDist < 15.0;
+          if (!fightingCj && worldTime - actor.lastHitByPlayerTime >= 7.0) {
+            state.disengagedTargetUntil.delete(shover.id);
+            perception.reactToRagdoll(shover, allActors, reputation);
           }
         }
       }
     } else if (actor.lastKnockdownSeq !== state.lastKnownKnockdownSeq) {
       state.lastKnownKnockdownSeq = actor.lastKnockdownSeq;
-      const causer =
-        findActorById(actor.lastAttackerDummyId, allActors, actorById) ??
-        perception.findLikelyImpulseSource(allActors, true);
-      if (causer && causer !== actor && !causer.movement.wasted) {
-        state.disengagedTargetUntil.delete(causer.id);
-        perception.reactToRagdoll(causer, allActors, reputation);
+      const causer = actor.lastAttackerDummyId
+        ? findActorById(actor.lastAttackerDummyId, allActors, actorById)
+        : perception.findLikelyImpulseSource(allActors, true);
+      if (causer && !causer.movement.wasted && !isFriendlyActor(actor, causer)) {
+        if (causer.role === 'player') {
+          actor.lastHitByPlayerTime = worldTime;
+          state.disengagedTargetUntil.delete(causer.id);
+          perception.reactToRagdoll(causer, allActors, reputation);
+        } else {
+          const fightingCj =
+            state.aggroTimer > 0 &&
+            state.threatActorId === player.id &&
+            !player.movement.wasted &&
+            playerDist < 15.0;
+          if (!fightingCj && worldTime - actor.lastHitByPlayerTime >= 7.0) {
+            state.disengagedTargetUntil.delete(causer.id);
+            perception.reactToRagdoll(causer, allActors, reputation);
+          }
+        }
       }
     }
 
-    // 2b. High-speed collision shoulder-check between non-friendly actors
+    // 2b. High-speed collision shoulder-check from the player
     perception.checkStandingShoulderBumps(allActors, reputation, worldTime);
     if (shared && (actor.aiMood === 'COMBAT' || mv.ragdollState.active)) {
       shared.anyGroupActivity = true;
     }
 
-    // 3. Friend / Group Ally defense & target spreading
+    // 3. Friend / Group Ally defense against player threats
     perception.checkGroupFriendReaction(allActors, player, reputation, worldTime, shared);
 
-    // 4. Bystander, intimidation & NPC-vs-NPC anger reactions
+    // 4. Bystander & intimidation reactions to the player
     perception.evaluateEnvironmentalReactions(dt, allActors, reputation, worldTime, shared);
     if (shared && actor.aiMood === 'COMBAT') {
       shared.anyGroupActivity = true;

@@ -451,6 +451,7 @@ export interface PlayerRigStyleOptions {
   skinColor?: number;
   headTint?: number;
   shirtColor?: number;
+  undershirtColor?: number;
   jeansColor?: number;
   waistbandColor?: number;
   shoeColor?: number;
@@ -460,6 +461,12 @@ export interface PlayerRigStyleOptions {
   hairColor?: number;
   showCap?: boolean;
   showShades?: boolean;
+  hairStyle?: 'cornrows' | 'short_crop' | 'buzz' | 'afro' | 'beanie';
+  topStyle?: 'gang_tee' | 'hoodie' | 'jacket' | 'collar';
+  longSleeves?: boolean;
+  hideWaistband?: boolean;
+  casualShoes?: boolean;
+  pantsStripeColor?: number;
 }
 
 export function createPlayerRig(
@@ -468,10 +475,29 @@ export function createPlayerRig(
 ): PlayerRig {
   const s = createRigScaffold(textures, 'CharacterRoot', 'ContactShadow', 0.55);
   const { trackGeo, stdMat, addMesh, addSkinned, skinnedMeshes, joints, finalize } = s;
-  const { pelvis, chest, head, leftHand, rightHand, leftFoot, rightFoot, leftShoulder, rightShoulder, leftHip, rightHip } = joints;
+  const {
+    pelvis,
+    chest,
+    head,
+    leftElbow,
+    rightElbow,
+    leftHand,
+    rightHand,
+    leftFoot,
+    rightFoot,
+    leftShoulder,
+    rightShoulder,
+    leftHip,
+    rightHip,
+  } = joints;
 
   const skinHex = style?.skinColor ?? 0x865439;
-  const showCap = style?.showCap !== false;
+  const hairStyle = style?.hairStyle ?? 'cornrows';
+  const topStyle = style?.topStyle ?? 'gang_tee';
+  const longSleeves = Boolean(style?.longSleeves || topStyle === 'hoodie' || topStyle === 'jacket');
+  const hideWaistband = Boolean(style?.hideWaistband);
+  const casualShoes = Boolean(style?.casualShoes);
+  const showCap = style?.showCap !== false && hairStyle !== 'beanie';
   const showShades = style?.showShades !== false;
 
   const skinMat = stdMat({ color: skinHex, roughness: 0.72, metalness: 0.02 });
@@ -547,6 +573,7 @@ export function createPlayerRig(
   const buckleGroup = new THREE.Group();
   buckleGroup.name = 'BeltBuckle';
   buckleGroup.position.set(0, 0.076, 0.142);
+  buckleGroup.visible = !hideWaistband;
   pelvis.add(buckleGroup);
   addMesh(buckleGroup, new THREE.BoxGeometry(0.054, 0.04, 0.014), silverMat);
   addMesh(buckleGroup, new THREE.BoxGeometry(0.036, 0.024, 0.016), beltMat);
@@ -555,6 +582,7 @@ export function createPlayerRig(
 
   const waistbandGroup = new THREE.Group();
   waistbandGroup.name = 'WaistbandGroup';
+  waistbandGroup.visible = !hideWaistband;
   waistBandAnchor.add(waistbandGroup);
   addMesh(waistbandGroup, new THREE.CylinderGeometry(0.148, 0.154, 0.058, 16), yellowBandMat, {
     scale: [1.01, 1, 0.8], pos: [0, 0.124, 0],
@@ -590,6 +618,33 @@ export function createPlayerRig(
     skinMat,
     { name: 'UpperTraps', scale: [1.0, 0.88, 0.72], pos: [0, 0.248, -0.004], cast: true }
   );
+
+  if (topStyle === 'hoodie') {
+    // Folded hood behind neck + front drawstrings & hoodie pocket
+    const hoodMat = stdMat({ color: style?.shirtColor ?? 0x3b82f6, roughness: 0.84, metalness: 0.02 });
+    const stringMat = stdMat({ color: style?.waistbandColor ?? 0xe7e5e4, roughness: 0.75 });
+    addMesh(chest, new THREE.CylinderGeometry(0.088, 0.104, 0.075, 14), hoodMat, {
+      pos: [0, 0.245, -0.045], rot: [0.35, 0, 0], scale: [1.12, 1, 0.92], cast: true,
+    });
+    addMesh(chest, new THREE.BoxGeometry(0.012, 0.105, 0.012), stringMat, { pos: [-0.032, 0.185, 0.128], rot: [0.14, 0, 0.05] });
+    addMesh(chest, new THREE.BoxGeometry(0.012, 0.105, 0.012), stringMat, { pos: [0.032, 0.185, 0.128], rot: [0.14, 0, -0.05] });
+  } else if (topStyle === 'jacket') {
+    // Open zip-jacket front panels + stand collar over undershirt
+    const innerMat = stdMat({ color: style?.undershirtColor ?? 0xf5f5f4, roughness: 0.82 });
+    const zipMat = stdMat({ color: 0x9ca3af, roughness: 0.35, metalness: 0.7 });
+    addMesh(chest, new THREE.BoxGeometry(0.078, 0.255, 0.024), innerMat, { pos: [0, 0.105, 0.126], rot: [-0.08, 0, 0] });
+    addMesh(chest, new THREE.BoxGeometry(0.012, 0.24, 0.028), zipMat, { pos: [-0.042, 0.105, 0.126], rot: [-0.08, 0, 0] });
+    addMesh(chest, new THREE.BoxGeometry(0.012, 0.24, 0.028), zipMat, { pos: [0.042, 0.105, 0.126], rot: [-0.08, 0, 0] });
+    addMesh(chest, new THREE.CylinderGeometry(0.082, 0.094, 0.052, 14, 1, true, Math.PI * 0.15, Math.PI * 1.7), shirtMat, {
+      pos: [0, 0.258, -0.005], scale: [1.05, 1, 0.88],
+    });
+  } else if (topStyle === 'collar') {
+    // Crisp folded collar + button placket
+    const collarMat = stdMat({ color: style?.undershirtColor ?? 0xf3f4f6, roughness: 0.78 });
+    addMesh(chest, new THREE.BoxGeometry(0.068, 0.028, 0.034), collarMat, { pos: [-0.045, 0.248, 0.052], rot: [0.35, -0.35, -0.22] });
+    addMesh(chest, new THREE.BoxGeometry(0.068, 0.028, 0.034), collarMat, { pos: [0.045, 0.248, 0.052], rot: [0.35, 0.35, 0.22] });
+    addMesh(chest, new THREE.BoxGeometry(0.024, 0.135, 0.014), collarMat, { pos: [0, 0.175, 0.125], rot: [-0.1, 0, 0] });
+  }
 
   interface TorsoMorphParams {
     chestW: number; chestD: number; bellyW: number; bellyD: number;
@@ -663,10 +718,33 @@ export function createPlayerRig(
   const hairGroup = new THREE.Group();
   hairGroup.name = 'HairGroup';
   head.add(hairGroup);
-  addMesh(hairGroup, new THREE.BoxGeometry(0.112, 0.024, 0.036), hairMat, { pos: [0, 0.172, 0.068], rot: [-0.2, 0, 0] });
-  for (let i = -3; i <= 3; i++) {
-    addMesh(hairGroup, new THREE.CylinderGeometry(0.0082, 0.0062, 0.072, 6), hairMat, {
-      pos: [i * 0.019 * 0.92, 0.132, -0.086 + Math.abs(i) * 0.004], rot: [-0.14, 0, 0],
+  if (hairStyle === 'cornrows') {
+    addMesh(hairGroup, new THREE.BoxGeometry(0.112, 0.024, 0.036), hairMat, { pos: [0, 0.172, 0.068], rot: [-0.2, 0, 0] });
+    for (let i = -3; i <= 3; i++) {
+      addMesh(hairGroup, new THREE.CylinderGeometry(0.0082, 0.0062, 0.072, 6), hairMat, {
+        pos: [i * 0.019 * 0.92, 0.132, -0.086 + Math.abs(i) * 0.004], rot: [-0.14, 0, 0],
+      });
+    }
+  } else if (hairStyle === 'short_crop') {
+    addMesh(hairGroup, new THREE.SphereGeometry(0.096, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.56), hairMat, {
+      pos: [0, 0.136, -0.008], scale: [0.95, 0.92, 1.08], cast: true,
+    });
+    addMesh(hairGroup, new THREE.BoxGeometry(0.142, 0.064, 0.068), hairMat, { pos: [0, 0.128, -0.062], cast: true });
+  } else if (hairStyle === 'buzz') {
+    addMesh(hairGroup, new THREE.SphereGeometry(0.091, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.52), hairMat, {
+      pos: [0, 0.135, -0.005], scale: [0.93, 0.9, 1.05],
+    });
+  } else if (hairStyle === 'afro') {
+    addMesh(hairGroup, new THREE.DodecahedronGeometry(0.118, 1), hairMat, {
+      pos: [0, 0.168, -0.012], scale: [1.05, 0.92, 1.08], cast: true,
+    });
+  } else if (hairStyle === 'beanie') {
+    const beanieMat = stdMat({ color: style?.capColor ?? style?.shirtColor ?? 0x374151, roughness: 0.92 });
+    addMesh(hairGroup, new THREE.SphereGeometry(0.099, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.56), beanieMat, {
+      pos: [0, 0.148, -0.006], scale: [0.96, 1.06, 1.08], cast: true,
+    });
+    addMesh(hairGroup, new THREE.CylinderGeometry(0.096, 0.098, 0.036, 16), beanieMat, {
+      pos: [0, 0.156, -0.006], scale: [0.97, 1, 1.09],
     });
   }
 
@@ -745,6 +823,18 @@ export function createPlayerRig(
   const leftArmRig = buildSkinnedArm(1, leftHand);
   const rightArmRig = buildSkinnedArm(-1, rightHand);
 
+  if (longSleeves) {
+    const cuffMat = stdMat({ color: style?.undershirtColor ?? style?.shirtColor ?? 0x374151, roughness: 0.82 });
+    for (const elbowBone of [leftElbow, rightElbow]) {
+      addMesh(elbowBone, new THREE.CylinderGeometry(0.052, 0.038, 0.225, 12), sleeveMat, {
+        pos: [0, -0.112, 0], cast: true,
+      });
+      addMesh(elbowBone, new THREE.CylinderGeometry(0.039, 0.037, 0.024, 12), cuffMat, {
+        pos: [0, -0.226, 0],
+      });
+    }
+  }
+
   // Legs & Sneakers
   const legProfile: ProfilePt[] = [
     [0.0, -0.808], [0.068, -0.802], [0.094, -0.778], [0.092, -0.68], [0.089, -0.575],
@@ -765,20 +855,27 @@ export function createPlayerRig(
     addMesh(footBone, new THREE.BoxGeometry(0.102, 0.056, 0.205), shoeMat, { name: `${pfx}ShoeUpper`, pos: [0, -0.028, 0.042], cast: true });
     addMesh(footBone, new THREE.CylinderGeometry(0.056, 0.059, 0.026, 12), shoeDarkMat, { scale: [0.95, 1, 1.18], pos: [0, -0.004, -0.004], cast: true });
     addMesh(footBone, new THREE.BoxGeometry(0.106, 0.046, 0.054), shoeDarkMat, { pos: [0, -0.032, -0.036] });
-    addMesh(footBone, new THREE.BoxGeometry(0.068, 0.034, 0.064), shoeLaceMat, { pos: [0, -0.004, 0.062], rot: [-0.58, 0, 0] });
-    for (let li = 0; li < 3; li++) {
-      addMesh(footBone, new THREE.BoxGeometry(0.074, 0.007, 0.011), shoeLaceMat, {
-        pos: [0, -0.004 - li * 0.008, 0.072 + li * 0.024], rot: [0, li % 2 === 0 ? 0.16 : -0.16, 0],
-      });
+    if (!casualShoes) {
+      addMesh(footBone, new THREE.BoxGeometry(0.068, 0.034, 0.064), shoeLaceMat, { pos: [0, -0.004, 0.062], rot: [-0.58, 0, 0] });
+      for (let li = 0; li < 3; li++) {
+        addMesh(footBone, new THREE.BoxGeometry(0.074, 0.007, 0.011), shoeLaceMat, {
+          pos: [0, -0.004 - li * 0.008, 0.072 + li * 0.024], rot: [0, li % 2 === 0 ? 0.16 : -0.16, 0],
+        });
+      }
     }
     addMesh(footBone, new THREE.BoxGeometry(0.095, 0.038, 0.068), shoeMat, { name: `${pfx}ShoeToe`, pos: [0, -0.038, 0.158], rot: [0.22, 0, 0] });
-    addMesh(footBone, new THREE.BoxGeometry(0.108, 0.024, 0.264), soleMat, { name: `${pfx}ShoeMidsole`, pos: [0, -0.066, 0.068], cast: true });
-    addMesh(footBone, new THREE.BoxGeometry(0.102, 0.02, 0.022), soleMat, { pos: [0, -0.062, 0.194] });
+    addMesh(footBone, new THREE.BoxGeometry(0.108, 0.024, 0.264), casualShoes ? shoeDarkMat : soleMat, { name: `${pfx}ShoeMidsole`, pos: [0, -0.066, 0.068], cast: true });
+    addMesh(footBone, new THREE.BoxGeometry(0.102, 0.02, 0.022), casualShoes ? shoeDarkMat : soleMat, { pos: [0, -0.062, 0.194] });
     return { geo, baseLocalPos, legMesh };
   };
 
   const leftLegRig = buildSkinnedLeg(1, leftFoot);
   const rightLegRig = buildSkinnedLeg(-1, rightFoot);
+  if (style?.pantsStripeColor !== undefined) {
+    const stripeMat = stdMat({ color: style.pantsStripeColor, roughness: 0.78 });
+    addMesh(leftHip, new THREE.BoxGeometry(0.014, 0.36, 0.034), stripeMat, { pos: [0.102, -0.2, 0] });
+    addMesh(rightHip, new THREE.BoxGeometry(0.014, 0.36, 0.034), stripeMat, { pos: [-0.102, -0.2, 0] });
+  }
   const { skeleton, dispose } = finalize();
   const morphTmp = new THREE.Vector3();
 

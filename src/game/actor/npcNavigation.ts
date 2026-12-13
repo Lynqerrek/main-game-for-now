@@ -101,7 +101,6 @@ export class NpcNavigationSystem {
     const mv = this.state.actor.movement;
     const want =
       tacticalCrouch ||
-      this.state.crouchHoldTimer > 0 ||
       this.hasLowCeilingHere() ||
       this.shouldDuckIncomingSweeper(mv.pos);
     mv.setCrouchWanted(want);
@@ -449,13 +448,12 @@ export class NpcNavigationSystem {
     const duckForLowPath = this.shouldCrouchForLowPath(
       goalX,
       goalZ,
-      Math.min(2.2, Math.max(0.95, dist))
+      Math.min(1.0, Math.max(0.6, dist))
     );
     const wantCrouchNow =
       duckForLowPath ||
       this.shouldDuckIncomingSweeper(mv.pos) ||
-      this.hasLowCeilingHere() ||
-      state.crouchHoldTimer > 0;
+      this.hasLowCeilingHere();
     mv.setCrouchWanted(wantCrouchNow);
 
     const activeH =

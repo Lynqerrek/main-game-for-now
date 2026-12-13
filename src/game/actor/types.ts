@@ -61,6 +61,10 @@ export interface PlayerReputationState {
   lastPlayerAttackedTime: number;
   lastPlayerTargetId: string | null;
   lastPlayerTargetTime: number;
+  conflictInstigatorId: string | null;
+  conflictVictimId: string | null;
+  conflictTime: number;
+  instigatorIsPlayer: boolean;
 }
 
 export function createPlayerReputationState(): PlayerReputationState {
@@ -77,6 +81,10 @@ export function createPlayerReputationState(): PlayerReputationState {
     lastPlayerAttackedTime: -999,
     lastPlayerTargetId: null,
     lastPlayerTargetTime: -999,
+    conflictInstigatorId: null,
+    conflictVictimId: null,
+    conflictTime: -999,
+    instigatorIsPlayer: false,
   };
 }
 

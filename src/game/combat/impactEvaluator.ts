@@ -201,6 +201,7 @@ export class ImpactEvaluator {
     }
 
     const isNpcAttacker = Boolean(ctx.selfDummy && ctx.selfDummy.id !== 'player_cj');
+    const allowedTargetId = ctx.desiredTargetId ?? 'player_cj';
     if (allowFullRangeDummy || allowEarlyDummyTouch) {
       // Evaluate the locked target first so adjacent bystanders never intercept an intentional strike
       const dummyCount = physics.world.dummies.length;
@@ -211,6 +212,7 @@ export class ImpactEvaluator {
           if (pass === 0 && dummy !== locked) continue;
           if (pass === 1 && dummy === locked) continue;
           if (dummy === ctx.selfDummy) continue;
+          if (isNpcAttacker && dummy.id !== allowedTargetId) continue;
           if (ctx.selfDummy?.groupId && dummy.groupId === ctx.selfDummy.groupId) continue;
           const dummyRag = dummy.getActiveRagdoll?.();
           const isGettingUp = dummyRag?.mode === 'GET_UP';

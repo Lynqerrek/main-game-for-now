@@ -175,6 +175,7 @@ export class NpcPerceptionSystem {
       const other = allActors[i];
       if (
         other === actor ||
+        other.role !== 'player' ||
         isFriendlyActor(actor, other) ||
         other.movement.wasted ||
         other.movement.ragdollState.active ||
@@ -222,6 +223,17 @@ export class NpcPerceptionSystem {
     const { state } = this;
     const { actor } = state;
     if (isFriendlyActor(actor, attacker)) return;
+
+    // Never let a helper NPC steal aggro away from CJ while actively fighting CJ
+    if (attacker.role !== 'player') {
+      if (state.aggroTimer > 0 && state.threatActorId === 'player_cj') return;
+      if (actor.groupId === 'ballas_crew') {
+        const cj = findActorById('player_cj', allActors);
+        if (cj && !cj.movement.wasted && cj.movement.pos.distanceTo(actor.movement.pos) < 14.0) {
+          return;
+        }
+      }
+    }
 
     // If this NPC was already knocked out recently, don't keep fighting — disengage/escape!
     if (actor.postKoPeaceTimer > 0 && actor.timesKnockedOut >= 1) {
@@ -285,6 +297,16 @@ export class NpcPerceptionSystem {
     const { actor } = state;
     if (isFriendlyActor(actor, causer)) return;
 
+    if (causer.role !== 'player') {
+      if (state.aggroTimer > 0 && state.threatActorId === 'player_cj') return;
+      if (actor.groupId === 'ballas_crew') {
+        const cj = findActorById('player_cj', allActors);
+        if (cj && !cj.movement.wasted && cj.movement.pos.distanceTo(actor.movement.pos) < 14.0) {
+          return;
+        }
+      }
+    }
+
     if (actor.postKoPeaceTimer > 0 && actor.timesKnockedOut >= 1) {
       state.aggroTimer = 0;
       state.confrontTimer = 0;
@@ -343,7 +365,7 @@ export class NpcPerceptionSystem {
   ): void {
     const { state } = this;
     const { actor } = state;
-    if (isFriendlyActor(actor, shover)) return;
+    if (shover.role !== 'player' || isFriendlyActor(actor, shover)) return;
     if (actor.aiMood === 'COMBAT') return;
 
     if (actor.postKoPeaceTimer > 0) {
@@ -503,12 +525,15 @@ export class NpcPerceptionSystem {
       const dist = c.movement.pos.distanceTo(selfPos);
       let score = -dist * 0.52;
 
+      if (c.id === player.id) {
+        score += 18.0;
+      }
       if (attackers === 0) {
-        score += 16.0;
+        score += 10.0;
       } else if (attackers === 1) {
         score += 3.5;
       } else {
-        score -= 18.0 * (attackers - 1);
+        score -= 10.0 * (attackers - 1);
       }
 
       if (c.aiMood === 'COMBAT' && c.aiTargetActorId === actor.id) {
@@ -529,7 +554,7 @@ export class NpcPerceptionSystem {
   public collectCrewHostiles(
     allActors: readonly PedActor[],
     player: PedActor,
-    reputation: PlayerReputationState,
+    _reputation: PlayerReputationState,
     worldTime: number,
     maxRange: number,
     shared?: NpcFrameShared
@@ -544,24 +569,22 @@ export class NpcPerceptionSystem {
     hostiles.length = 0;
     seen.clear();
     const maxRangeSq = maxRange * maxRange;
-    const isPlayerGrove = actor.groupId === 'player_grove';
-    const addHostile = (cand: PedActor | null, forceCjPriority = false): void => {
-      if (!cand || seen.has(cand.id) || cand.movement.wasted || isFriendlyActor(actor, cand)) {
+    const addHostile = (cand: PedActor | null): void => {
+      if (
+        !cand ||
+        seen.has(cand.id) ||
+        cand.movement.wasted ||
+        cand.postKoPeaceTimer > 0 ||
+        isFriendlyActor(actor, cand) ||
+        isTargetDisengaged(state, cand.id, worldTime)
+      ) {
         return;
       }
-      if (forceCjPriority && isPlayerGrove) {
-        state.disengagedTargetUntil.delete(cand.id);
-      } else {
-        if (cand.postKoPeaceTimer > 0) return;
-        if (isTargetDisengaged(state, cand.id, worldTime)) return;
-      }
-      if (!forceCjPriority) {
-        const cPos = cand.movement.pos;
-        const dx = cPos.x - selfPos.x;
-        const dy = cPos.y - selfPos.y;
-        const dz = cPos.z - selfPos.z;
-        if (dx * dx + dy * dy + dz * dz > maxRangeSq) return;
-      }
+      const cPos = cand.movement.pos;
+      const dx = cPos.x - selfPos.x;
+      const dy = cPos.y - selfPos.y;
+      const dz = cPos.z - selfPos.z;
+      if (dx * dx + dy * dy + dz * dz > maxRangeSq) return;
       seen.add(cand.id);
       hostiles.push(cand);
     };
@@ -577,24 +600,21 @@ export class NpcPerceptionSystem {
         other.aiTargetActorId !== null &&
         findActorById(other.aiTargetActorId, allActors, actorById)?.groupId === actor.groupId
       ) {
-        const targetingCj = other.aiTargetActorId === player.id;
-        addHostile(other, targetingCj);
+        addHostile(other);
       }
     }
 
-    // 2. Enemies hit by or hitting any friendly teammate recently (including ragdoll tackles)
+    // 2. Enemies hit by or hitting any friendly teammate recently
     for (let i = 0; i < allActors.length; i++) {
       const friend = allActors[i];
       if (friend.groupId !== actor.groupId || friend.movement.wasted || friend.postKoPeaceTimer > 0) {
         continue;
       }
-      if (!isPlayerGrove) {
-        const fPos = friend.movement.pos;
-        const dx = fPos.x - selfPos.x;
-        const dy = fPos.y - selfPos.y;
-        const dz = fPos.z - selfPos.z;
-        if (dx * dx + dy * dy + dz * dz > maxRangeSq) continue;
-      }
+      const fPos = friend.movement.pos;
+      const dx = fPos.x - selfPos.x;
+      const dy = fPos.y - selfPos.y;
+      const dz = fPos.z - selfPos.z;
+      if (dx * dx + dy * dy + dz * dz > maxRangeSq) continue;
 
       if (friend.aiMood === 'COMBAT' && friend.aiTargetActorId) {
         addHostile(findActorById(friend.aiTargetActorId, allActors, actorById));
@@ -604,120 +624,28 @@ export class NpcPerceptionSystem {
         nowPerf - friend.lastKnockdownTimestamp < 4.5 ||
         friend.movement.ragdollState.active;
       if (friendHitOrRagdolled && friend.lastAttackerDummyId) {
-        addHostile(
-          findActorById(friend.lastAttackerDummyId, allActors, actorById),
-          friend.id === player.id
-        );
+        addHostile(findActorById(friend.lastAttackerDummyId, allActors, actorById));
       }
     }
 
-    // 3. For Grove homies, ALWAYS help CJ against ANY attacker or active target (Ballas, Bouncer, Peds, anyone)
-    if (isPlayerGrove && !player.movement.wasted) {
-      const playerAttackedRecently =
-        nowPerf - player.lastHitTimestamp < 5.0 ||
-        nowPerf - player.lastKnockdownTimestamp < 5.0 ||
-        worldTime - reputation.lastPlayerAttackedTime < 6.0;
-      if (playerAttackedRecently) {
-        addHostile(
-          findActorById(
-            player.lastAttackerDummyId ?? reputation.lastPlayerAttackerId,
-            allActors,
-            actorById
-          ),
-          true
-        );
-      }
-
-      const cjActivelyFighting =
-        player.combat.attackModeActive ||
-        player.combat.punchTimer > 0 ||
-        worldTime - reputation.lastPlayerTargetTime < 4.5;
-      if (cjActivelyFighting) {
-        if (worldTime - reputation.lastPlayerTargetTime < 4.5 && reputation.lastPlayerTargetId) {
-          addHostile(findActorById(reputation.lastPlayerTargetId, allActors, actorById), true);
-        }
-        if (
-          worldTime - reputation.lastViolenceTime < 4.5 &&
-          reputation.lastAttackerId === player.id &&
-          reputation.lastVictimId
-        ) {
-          addHostile(findActorById(reputation.lastVictimId, allActors, actorById), true);
-        }
-        if (player.combat.lockedTargetDummy) {
-          addHostile(findActorById(player.combat.lockedTargetDummy.id, allActors, actorById), true);
-        }
-      }
-    }
-
-    // 4. If our crew is already fighting someone from an enemy group (e.g. ballas_crew vs player_grove),
-    // also include other nearby non-fleeing fighters of that hostile crew so teammates split targets!
-    if (hostiles.length > 0) {
-      const hostileGroups = this.tmpHostileGroups;
-      hostileGroups.clear();
-      for (let i = 0; i < hostiles.length; i++) {
-        const g = hostiles[i].groupId;
-        if (g === 'player_grove' || g === 'ballas_crew') {
-          hostileGroups.add(g);
-        }
-      }
-      if (hostileGroups.size > 0) {
-        for (let i = 0; i < allActors.length; i++) {
-          const other = allActors[i];
-          if (
-            hostileGroups.has(other.groupId) &&
-            other.aiMood !== 'SCARED' &&
-            other.aiMood !== 'CORNERED'
-          ) {
-            addHostile(other);
-          }
-        }
-      }
+    // Keep Ballas prioritized on CJ whenever CJ is fighting a Ballas ally nearby
+    if (seen.has(player.id)) {
+      hostiles.length = 0;
+      hostiles.push(player);
     }
 
     return hostiles;
   }
 
   public maybeRebalanceCombatTarget(
-    currentTarget: PedActor,
-    allActors: readonly PedActor[],
-    player: PedActor,
-    reputation: PlayerReputationState,
-    worldTime: number,
-    shared?: NpcFrameShared
+    _currentTarget: PedActor,
+    _allActors: readonly PedActor[],
+    _player: PedActor,
+    _reputation: PlayerReputationState,
+    _worldTime: number,
+    _shared?: NpcFrameShared
   ): void {
-    const { state } = this;
-    const { actor } = state;
-    if (actor.groupId !== 'player_grove' && actor.groupId !== 'ballas_crew') return;
-
-    const nowPerf = shared ? shared.nowPerfSec : performance.now() * 0.001;
-    const currentAttackers = this.countFriendlyAttackersOn(
-      currentTarget.id,
-      allActors,
-      player,
-      true,
-      nowPerf
-    );
-    if (currentAttackers < 2) return;
-
-    const hostiles = this.collectCrewHostiles(allActors, player, reputation, worldTime, 24.0, shared);
-    if (hostiles.length <= 1) return;
-
-    const better = this.pickSpreadEnemyCandidate(hostiles, allActors, player, worldTime, nowPerf);
-    if (better && better.id !== currentTarget.id) {
-      const betterAttackers = this.countFriendlyAttackersOn(
-        better.id,
-        allActors,
-        player,
-        true,
-        nowPerf
-      );
-      if (betterAttackers < currentAttackers) {
-        state.threatActorId = better.id;
-        actor.aiTargetActorId = better.id;
-        state.noExchangeTimer = 0;
-        state.unreachableTimer = 0;
-      }
-    }
+    // Crew target splitting disabled while CJ is primary threat so enemies stay focused on CJ.
   }
 
   public engageAllyBackup(target: PedActor, statusLabel: string): void {
@@ -749,20 +677,16 @@ export class NpcPerceptionSystem {
     const { state } = this;
     const { actor } = state;
     if (actor.postKoPeaceTimer > 0) return;
-
-    const isPlayerGrove = actor.groupId === 'player_grove';
-    if (actor.aiMood === 'COMBAT') return;
-    if (state.easeUpTimer > 0 && !isPlayerGrove) return;
+    if (actor.groupId !== 'ballas_crew') return;
+    if (actor.aiMood === 'COMBAT' || state.easeUpTimer > 0) return;
     if (shared && !shared.anyGroupActivity) return;
 
-    const backupRange =
-      isPlayerGrove ? 75.0 : actor.groupId === 'ballas_crew' ? 40.0 : 22.0;
     const hostiles = this.collectCrewHostiles(
       allActors,
       player,
       reputation,
       worldTime,
-      backupRange,
+      20.0,
       shared
     );
     if (hostiles.length === 0) return;
@@ -779,13 +703,7 @@ export class NpcPerceptionSystem {
       return;
     }
 
-    const label =
-      isPlayerGrove
-        ? chosen.aiTargetActorId === player.id
-          ? 'DEFENDING CJ'
-          : 'BACKING CJ UP'
-        : 'GANGING UP';
-    this.engageAllyBackup(chosen, label);
+    this.engageAllyBackup(chosen, 'GANGING UP');
     if (shared) shared.anyGroupActivity = true;
   }
 
@@ -808,14 +726,15 @@ export class NpcPerceptionSystem {
     const nowPerf = shared ? shared.nowPerfSec : performance.now() * 0.001;
     const actorById = shared?.actorById;
 
-    // 1. Witnessing an actual fight or someone getting ragdolled nearby
-    const witnessRange = actor.temperament === 'timid' ? 7.5 : 11.5;
+    // 1. Witnessing a conflict nearby -> dynamic "who started it" side-taking
+    const witnessRange = actor.temperament === 'timid' ? 8.5 : 14.0;
     let fightNearby = false;
     let violenceDistSq = Infinity;
     if (
       worldTime - reputation.lastViolenceTime < 4.5 &&
+      reputation.lastAttackerId !== actor.id &&
       reputation.lastVictimId !== actor.id &&
-      reputation.lastVictimGroupId !== actor.groupId
+      actor.groupId !== 'ballas_crew'
     ) {
       const vdx = mv.pos.x - reputation.lastViolencePos.x;
       const vdy = mv.pos.y - reputation.lastViolencePos.y;
@@ -827,42 +746,117 @@ export class NpcPerceptionSystem {
     if (fightNearby) {
       const attacker = findActorById(reputation.lastAttackerId, allActors, actorById);
       const victim = findActorById(reputation.lastVictimId, allActors, actorById);
-      if (
-        attacker &&
-        !attacker.movement.wasted &&
-        attacker.postKoPeaceTimer <= 0 &&
-        !isFriendlyActor(actor, attacker) &&
-        !isTargetDisengaged(state, attacker.id, worldTime)
-      ) {
-        const victimRagdolled = Boolean(
-          victim &&
-            (victim.movement.ragdollState.active || nowPerf - victim.lastKnockdownTimestamp < 4.5)
-        );
-        state.threatActorId = attacker.id;
-        if (actor.temperament === 'timid') {
+      const playerActor = findActorById('player_cj', allActors, actorById);
+      const victimRagdolled = Boolean(
+        victim &&
+          (victim.movement.ragdollState.active || nowPerf - victim.lastKnockdownTimestamp < 4.5)
+      );
+
+      if (actor.temperament === 'timid') {
+        const scareSource =
+          attacker && !attacker.movement.wasted && !isFriendlyActor(actor, attacker)
+            ? attacker
+            : victim && !victim.movement.wasted
+            ? victim
+            : null;
+        if (scareSource && !isTargetDisengaged(state, scareSource.id, worldTime)) {
+          state.threatActorId = scareSource.id;
           state.scaredTimer = Math.max(state.scaredTimer, victimRagdolled ? 8.5 : 6.2);
           actor.aiMood = 'SCARED';
           actor.aiStatusLabel = victimRagdolled ? 'PANICKED' : 'FLEEING';
-        } else if (actor.temperament === 'balanced') {
-          const fear = this.computeFearScore(attacker, allActors, reputation);
-          if (victimRagdolled && fear > 0.64 && violenceDistSq < 42.25) {
-            state.scaredTimer = Math.max(state.scaredTimer, 6.0);
-            actor.aiMood = 'SCARED';
-            actor.aiStatusLabel = 'STARTLED';
-          } else {
-            state.waryTimer = Math.max(state.waryTimer, 4.5);
-            actor.aiStatusLabel =
-              attacker.id === 'player_cj' && reputation.knockoutsCaused >= 2
-                ? 'INTIMIDATED'
-                : 'WARY';
-          }
+        }
+      } else if (
+        reputation.conflictTime > 0 &&
+        state.lastEvaluatedConflictTime !== reputation.conflictTime &&
+        playerActor &&
+        !playerActor.movement.wasted
+      ) {
+        state.lastEvaluatedConflictTime = reputation.conflictTime;
+
+        let enemyOfPlayer: PedActor | null = null;
+        if (reputation.lastAttackerId === playerActor.id && victim && victim !== actor) {
+          enemyOfPlayer = victim;
+        } else if (reputation.lastVictimId === playerActor.id && attacker && attacker !== actor) {
+          enemyOfPlayer = attacker;
         } else if (
-          actor.temperament === 'aggressive' &&
-          victimRagdolled &&
-          violenceDistSq < 30.25
+          reputation.conflictInstigatorId &&
+          reputation.conflictInstigatorId !== playerActor.id
         ) {
-          state.waryTimer = Math.max(state.waryTimer, 3.6);
-          actor.aiStatusLabel = 'WARY';
+          enemyOfPlayer = findActorById(reputation.conflictInstigatorId, allActors, actorById);
+        } else if (
+          reputation.conflictVictimId &&
+          reputation.conflictVictimId !== playerActor.id
+        ) {
+          enemyOfPlayer = findActorById(reputation.conflictVictimId, allActors, actorById);
+        }
+
+        const playerStarted = reputation.instigatorIsPlayer;
+        const isBallasInvolved =
+          victim?.groupId === 'ballas_crew' ||
+          attacker?.groupId === 'ballas_crew' ||
+          enemyOfPlayer?.groupId === 'ballas_crew';
+
+        if (!playerStarted) {
+          // An NPC started the fight against CJ -> brave/friendly witnesses step in to help CJ
+          if (
+            enemyOfPlayer &&
+            enemyOfPlayer !== actor &&
+            !enemyOfPlayer.movement.wasted &&
+            enemyOfPlayer.postKoPeaceTimer <= 0 &&
+            actor.bravery >= 0.44 &&
+            actor.playerAffinity >= -0.25 &&
+            !isTargetDisengaged(state, enemyOfPlayer.id, worldTime)
+          ) {
+            this.engageAllyBackup(enemyOfPlayer, 'HELPING YOU');
+            if (shared) shared.anyGroupActivity = true;
+            return;
+          } else {
+            state.threatActorId = enemyOfPlayer?.id ?? playerActor.id;
+            state.waryTimer = Math.max(state.waryTimer, 4.0);
+            actor.aiStatusLabel = 'WARY';
+          }
+        } else {
+          // CJ started the fight -> loyal/sympathetic peds still back CJ up; civic/tough peds turn against CJ
+          if (
+            enemyOfPlayer &&
+            enemyOfPlayer !== actor &&
+            !enemyOfPlayer.movement.wasted &&
+            enemyOfPlayer.postKoPeaceTimer <= 0 &&
+            (actor.playerAffinity >= 0.50 || (actor.playerAffinity >= 0.20 && isBallasInvolved)) &&
+            actor.bravery >= 0.40 &&
+            !isTargetDisengaged(state, enemyOfPlayer.id, worldTime)
+          ) {
+            this.engageAllyBackup(enemyOfPlayer, 'BACKING YOU');
+            if (shared) shared.anyGroupActivity = true;
+            return;
+          } else if (
+            actor.bravery >= 0.56 &&
+            actor.playerAffinity <= 0.15 &&
+            !isTargetDisengaged(state, playerActor.id, worldTime)
+          ) {
+            if (actor.bravery >= 0.65 || reputation.unprovokedHits >= 2) {
+              this.engageAllyBackup(playerActor, 'AGAINST YOU');
+              if (shared) shared.anyGroupActivity = true;
+              return;
+            } else {
+              state.threatActorId = playerActor.id;
+              state.confrontHostileTimer = Math.max(state.confrontHostileTimer, 3.0);
+              actor.aiMood = 'CONFRONTING';
+              actor.aiStatusLabel = 'AGAINST YOU';
+              actor.aiTargetActorId = playerActor.id;
+            }
+          } else {
+            const fear = this.computeFearScore(playerActor, allActors, reputation);
+            state.threatActorId = playerActor.id;
+            if (victimRagdolled && fear > 0.62 && violenceDistSq < 49.0) {
+              state.scaredTimer = Math.max(state.scaredTimer, 6.0);
+              actor.aiMood = 'SCARED';
+              actor.aiStatusLabel = 'STARTLED';
+            } else {
+              state.waryTimer = Math.max(state.waryTimer, 4.5);
+              actor.aiStatusLabel = reputation.knockoutsCaused >= 2 ? 'INTIMIDATED' : 'WARY';
+            }
+          }
         }
       }
     }
@@ -877,6 +871,7 @@ export class NpcPerceptionSystem {
       const other = allActors[i];
       if (
         other === actor ||
+        other.role !== 'player' ||
         isFriendlyActor(actor, other) ||
         other.movement.wasted ||
         other.postKoPeaceTimer > 0
@@ -984,30 +979,7 @@ export class NpcPerceptionSystem {
         actor.aiStatusLabel = muscleDiff > 0.25 ? 'INTIMIDATED' : 'SCARED';
       }
     } else if (actor.temperament === 'balanced') {
-      const npcBeefingAtMe =
-        bestProvoker.id !== 'player_cj' &&
-        state.npcConflictCooldown <= 0 &&
-        bestProvoker.aiMood === 'CONFRONTING' &&
-        bestProvoker.aiTargetActorId === actor.id &&
-        bestProvokerDist < 2.6;
-
-      if (npcBeefingAtMe && actor.bravery >= 0.66) {
-        state.threatActorId = bestProvoker.id;
-        state.confrontHostileTimer = Math.max(state.confrontHostileTimer, 1.5);
-        actor.aiStatusLabel = 'BEEFING';
-        state.npcFrictionTimer =
-          state.npcFrictionTargetId === bestProvoker.id ? state.npcFrictionTimer + dt : dt;
-        state.npcFrictionTargetId = bestProvoker.id;
-        if (state.npcFrictionTimer >= 3.4) {
-          state.aggroTimer = 11.0;
-          state.guardHoldTimer = 0.55;
-          state.npcFrictionTimer = 0;
-          state.confrontHostileTimer = 0;
-          actor.aiMood = 'COMBAT';
-          actor.aiStatusLabel = 'HOSTILE';
-          actor.aiTargetActorId = bestProvoker.id;
-        }
-      } else if (
+      if (
         bestProvokerDist < 4.6 &&
         (otherGuardingAtMe || bestProvoker.aiMood === 'COMBAT')
       ) {
@@ -1021,50 +993,15 @@ export class NpcPerceptionSystem {
       }
     } else if (actor.temperament === 'aggressive') {
       const pressingFace = bestProvokerDist < 2.25 && otherGuardingAtMe;
-      const inFaceStaredown =
-        bestProvoker.id !== 'player_cj' &&
-        bestProvokerDist < 1.65 &&
-        isActorFacingPoint(bestProvoker, mv.pos.x, mv.pos.z, 0.55) &&
-        isActorFacingPoint(actor, bestProvoker.movement.pos.x, bestProvoker.movement.pos.z, 0.55);
-      const npcFrictionClose =
-        bestProvoker.id !== 'player_cj' &&
-        state.npcConflictCooldown <= 0 &&
-        bestProvoker.temperament !== 'timid' &&
-        ((bestProvoker.aiMood === 'CONFRONTING' &&
-          bestProvoker.aiTargetActorId === actor.id &&
-          bestProvokerDist < 2.8) ||
-          inFaceStaredown);
 
       if (pressingFace) {
         state.threatActorId = bestProvoker.id;
         state.confrontTimer += dt;
         state.confrontHostileTimer = 1.6;
-        actor.aiStatusLabel = bestProvoker.id === 'player_cj' ? 'CONFRONTING' : 'BEEFING';
+        actor.aiStatusLabel = 'CONFRONTING';
         if (state.confrontTimer >= 3.0) {
           state.aggroTimer = 12.0;
           state.guardHoldTimer = 0.6;
-          state.confrontTimer = 0;
-          state.confrontHostileTimer = 0;
-          actor.aiMood = 'COMBAT';
-          actor.aiStatusLabel = 'HOSTILE';
-          actor.aiTargetActorId = bestProvoker.id;
-        }
-      } else if (npcFrictionClose) {
-        state.threatActorId = bestProvoker.id;
-        if (state.npcFrictionTargetId !== bestProvoker.id) {
-          state.npcFrictionTargetId = bestProvoker.id;
-          state.npcFrictionTimer = 0;
-        }
-        const escalateRate = bestProvoker.aiMood === 'CONFRONTING' ? 1.1 : 0.75;
-        state.npcFrictionTimer += dt * escalateRate;
-        if (state.npcFrictionTimer >= 1.5) {
-          state.confrontHostileTimer = 1.6;
-          actor.aiStatusLabel = 'BEEFING';
-        }
-        if (state.npcFrictionTimer >= 3.85) {
-          state.aggroTimer = 12.0;
-          state.guardHoldTimer = 0.6;
-          state.npcFrictionTimer = 0;
           state.confrontTimer = 0;
           state.confrontHostileTimer = 0;
           actor.aiMood = 'COMBAT';
@@ -1089,21 +1026,20 @@ export class NpcPerceptionSystem {
     const { actor } = state;
     if (state.aggroTimer <= 0 || !state.threatActorId) return null;
     const candidate = findActorById(state.threatActorId, allActors, actorById);
-    if (!candidate || candidate.movement.wasted || isFriendlyActor(actor, candidate)) return null;
+    if (
+      !candidate ||
+      candidate.movement.wasted ||
+      isFriendlyActor(actor, candidate)
+    ) {
+      return null;
+    }
 
     const selfPos = actor.movement.pos;
     const cPos = candidate.movement.pos;
     const dx = cPos.x - selfPos.x;
     const dy = cPos.y - selfPos.y;
     const dz = cPos.z - selfPos.z;
-    const maxRange =
-      actor.groupId === 'player_grove'
-        ? 75
-        : actor.groupId === 'ballas_crew'
-        ? 42
-        : actor.temperament === 'aggressive'
-        ? 26
-        : 20;
+    const maxRange = 18.5;
     return dx * dx + dy * dy + dz * dz < maxRange * maxRange ? candidate : null;
   }
 }

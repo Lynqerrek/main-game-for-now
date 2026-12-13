@@ -38,7 +38,7 @@ export class NpcBehaviorSystem {
       actor.combat.setAttackModeHeld(false);
       mv.releaseSprint();
       clearMovementIntent(actor);
-      nav.syncTacticalCrouch(true);
+      nav.syncTacticalCrouch(false);
       state.escapeClimbTimer = 0;
       state.escapeClimbLadderIndex = -1;
       actor.aiStatusLabel = 'HIDING';
@@ -139,7 +139,7 @@ export class NpcBehaviorSystem {
         state.attackCooldown <= 0 &&
         mv.stamina >= 40 &&
         actor.combat.punchTimer <= 0.02;
-      nav.syncTacticalCrouch(!wantCounterKick);
+      nav.syncTacticalCrouch(false);
       const threatYaw = Math.atan2(
         threat.movement.pos.x - mv.pos.x,
         threat.movement.pos.z - mv.pos.z
@@ -284,41 +284,43 @@ export class NpcBehaviorSystem {
   public sampleSidewalkRoamCandidate(useSidewalk: boolean): { x: number; z: number } {
     const mv = this.state.actor.movement;
     if (!useSidewalk) {
+      // Even fallback points stick close to the curb/sidewalk edge rather than middle of the road
+      const north = mv.pos.z < 0;
       return {
-        x: THREE.MathUtils.clamp(-22 + Math.random() * 41, -24, 21),
-        z: THREE.MathUtils.clamp(-4.8 + Math.random() * 9.6, -5.2, 5.2),
+        x: THREE.MathUtils.clamp(-24 + Math.random() * 40, -26, 17),
+        z: north ? -7.2 - Math.random() * 2.4 : 7.2 + Math.random() * 2.4,
       };
     }
 
-    // North sidewalk: z in [-10.2, -6.8], x in [-30, 18] (skipping swinging door posts x in [1.2, 3.8])
+    // North sidewalk: z in [-10.2, -6.8], x in [-30, 18] (skipping swinging door posts x in [1.0, 4.0])
     // South sidewalk: z in [6.9, 10.2], x in [-30, 13.5]
     let pickNorth = Math.random() < 0.5;
-    if (mv.pos.z <= -4.5) {
-      pickNorth = Math.random() < 0.78;
-    } else if (mv.pos.z >= 4.5) {
-      pickNorth = Math.random() < 0.22;
+    if (mv.pos.z <= -5.0) {
+      pickNorth = Math.random() < 0.96;
+    } else if (mv.pos.z >= 5.0) {
+      pickNorth = Math.random() < 0.04;
     } else {
-      pickNorth = mv.pos.z < 0 ? Math.random() < 0.65 : Math.random() < 0.35;
+      pickNorth = mv.pos.z < 0;
     }
 
     if (pickNorth) {
       let tx = -30 + Math.random() * 48;
-      if (tx >= 1.2 && tx <= 3.8) {
-        tx = tx < 2.5 ? 0.6 : 4.4;
+      if (tx >= 0.8 && tx <= 4.2) {
+        tx = tx < 2.5 ? 0.4 : 4.6;
       }
-      const tz = -10.2 + Math.random() * 3.4;
+      const tz = -10.1 + Math.random() * 3.1;
       return { x: tx, z: tz };
     }
 
     const tx = -30 + Math.random() * 43.5;
-    const tz = 6.9 + Math.random() * 3.3;
+    const tz = 7.0 + Math.random() * 3.1;
     return { x: tx, z: tz };
   }
 
   public pickRoamPointAwayFrom(awayX: number, awayZ: number, minAwayDist: number): void {
     const { state, nav } = this;
     const mv = state.actor.movement;
-    const sidewalkChance = state.actor.role === 'civilian_npc' ? 0.94 : 0.82;
+    const sidewalkChance = 0.98;
 
     let bestX = state.actor.spawnPos.x;
     let bestZ = state.actor.spawnPos.z;
@@ -351,14 +353,13 @@ export class NpcBehaviorSystem {
   public pickSafeRoamPoint(): void {
     const { state, nav } = this;
     const mv = state.actor.movement;
-    const sidewalkChance = state.actor.role === 'civilian_npc' ? 0.96 : 0.84;
 
     for (let attempt = 0; attempt < 18; attempt++) {
-      const cand = this.sampleSidewalkRoamCandidate(Math.random() < sidewalkChance);
+      const cand = this.sampleSidewalkRoamCandidate(true);
       const tx = cand.x;
       const tz = cand.z;
       const moveDist = Math.hypot(tx - mv.pos.x, tz - mv.pos.z);
-      if (moveDist < 4.0 || moveDist > 20.0) continue;
+      if (moveDist < 4.0 || moveDist > 18.0) continue;
       if (nav.isNearSweeperHazard(tx, tz, 2.2)) continue;
       if (state.physics.isPointBlockedByCollider(tx, 0.65, tz, 0.58)) continue;
       state.roamTargetX = tx;

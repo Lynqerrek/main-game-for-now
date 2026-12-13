@@ -93,8 +93,10 @@ export class TargetLockController {
     const bestParts = this.bestPartsTmp;
 
     const isNpcAttacker = Boolean(ctx.selfDummy && ctx.selfDummy.id !== 'player_cj');
+    const allowedTargetId = ctx.desiredTargetId ?? 'player_cj';
     for (const dummy of dummies) {
       if (dummy === ctx.selfDummy) continue;
+      if (isNpcAttacker && dummy.id !== allowedTargetId) continue;
       if (ctx.selfDummy?.groupId && dummy.groupId === ctx.selfDummy.groupId) continue;
       const dummyRag = dummy.getActiveRagdoll?.();
       const isRagdollRecovering = dummyRag?.mode === 'GET_UP';

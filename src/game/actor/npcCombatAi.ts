@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { PHYSICS_CONSTANTS } from '../physics';
-import { isLegStrikeType } from '../types';
 import {
   isActorFacingPoint,
   isHeavyStrike,
@@ -127,18 +126,28 @@ export class NpcCombatAiSystem {
       state.noExchangeTimer += dt;
     }
 
+    const radialAwaySpeed =
+      distXZ > 1e-3 ? (tMv.vel.x * dx + tMv.vel.z * dz) / distXZ : 0;
+    const targetRunningAway = distXZ > 9.0 && radialAwaySpeed > 3.2;
+    const playerDist = player.movement.pos.distanceTo(mv.pos);
+    const isHelpingPlayer =
+      actor.aiStatusLabel === 'HELPING YOU' || actor.aiStatusLabel === 'BACKING YOU';
+
     const targetUnreachableNow =
       (Math.abs(dy) > 2.8 && !mv.activeLadder) ||
-      distXZ > 15.0 ||
+      distXZ > 12.5 ||
+      targetRunningAway ||
       (target.aiMood === 'SCARED' && distXZ > 6.2);
     if (targetUnreachableNow) {
-      state.unreachableTimer += dt;
+      state.unreachableTimer +=
+        dt * (distXZ > 13.0 || targetRunningAway ? 2.4 : 1.0);
     } else {
       state.unreachableTimer = Math.max(0, state.unreachableTimer - dt * 1.5);
     }
 
     const cjStillFightingTarget =
-      actor.groupId === 'player_grove' &&
+      isHelpingPlayer &&
+      playerDist < 12.5 &&
       !player.movement.wasted &&
       !target.movement.wasted &&
       ((target.aiMood === 'COMBAT' && target.aiTargetActorId === player.id) ||
@@ -146,13 +155,16 @@ export class NpcCombatAiSystem {
           (player.combat.attackModeActive || player.combat.punchTimer > 0)) ||
         (nowPerf - target.lastHitTimestamp < 4.0 && target.lastAttackerDummyId === player.id));
 
-    // Disengage cleanly if pointless: target fled, stalemate with no hits, unreachable, or brawl ran too long
+    // Disengage cleanly if target fled, player ran away, stalemate, or brawl ran too long
     const selfHpRatio = mv.health / Math.max(1, mv.maxHealth);
     const targetHpRatio = tMv.health / Math.max(1, tMv.maxHealth);
     const opponentFleeing =
       (target.aiMood === 'SCARED' || target.aiMood === 'CORNERED') && distXZ > 5.0;
+    const playerLeftHelpFight =
+      isHelpingPlayer && (player.movement.wasted || playerDist > 14.5);
+    const hardLeash = distXZ > 17.5;
     const stalemate = !cjStillFightingTarget && state.noExchangeTimer >= 4.4;
-    const unreachable = state.unreachableTimer >= 4.2;
+    const unreachable = state.unreachableTimer >= 1.8 || hardLeash;
     const decidedOrTired =
       !cjStillFightingTarget &&
       state.combatElapsedTimer >= 9.2 &&
@@ -163,12 +175,19 @@ export class NpcCombatAiSystem {
         tMv.exhaustedTimer > 0);
     const prolongedBrawl = !cjStillFightingTarget && state.combatElapsedTimer >= 13.0;
 
-    if (opponentFleeing || stalemate || unreachable || decidedOrTired || prolongedBrawl) {
+    if (
+      playerLeftHelpFight ||
+      opponentFleeing ||
+      stalemate ||
+      unreachable ||
+      decidedOrTired ||
+      prolongedBrawl
+    ) {
       perception.enterEaseUp(
         tMv.pos.x,
         tMv.pos.z,
         12.0,
-        opponentFleeing ? 'EASING UP' : 'DISENGAGING',
+        opponentFleeing || unreachable || playerLeftHelpFight ? 'EASING UP' : 'DISENGAGING',
         target.id,
         worldTime
       );
@@ -301,20 +320,6 @@ export class NpcCombatAiSystem {
         }
       }
 
-      if (
-        !isLegStrikeType(target.combat.punchType) &&
-        distXZ < 2.25 &&
-        skill >= 0.35 &&
-        state.crouchCooldown <= 0 &&
-        mv.grounded &&
-        !mv.activeLadder &&
-        Math.random() < THREE.MathUtils.lerp(0.18, 0.55, skill)
-      ) {
-        state.crouchHoldTimer = 0.48;
-        state.crouchCooldown = 1.85;
-        mv.setCrouchWanted(true);
-      }
-
       state.guardHoldTimer = heavy
         ? THREE.MathUtils.lerp(0.22, 0.72, skill)
         : THREE.MathUtils.lerp(0.16, 0.54, skill);
@@ -323,9 +328,7 @@ export class NpcCombatAiSystem {
 
     // 4. Chase target when outside close melee range (with skilled flank/closing roll)
     if (distXZ > 2.55) {
-      if (distXZ > 3.2) {
-        state.crouchHoldTimer = 0;
-      }
+      state.crouchHoldTimer = 0;
       if (
         skill >= 0.45 &&
         distXZ <= 3.35 &&
@@ -352,8 +355,8 @@ export class NpcCombatAiSystem {
 
     // 5. Close-quarters melee engagement & stamina management
     mv.releaseSprint();
-    const matchCrouch = tMv.crouching && distXZ < 2.2 && skill >= 0.25;
-    nav.syncTacticalCrouch(matchCrouch);
+    state.crouchHoldTimer = 0;
+    nav.syncTacticalCrouch(false);
     actor.intent.refYaw = targetYaw;
     actor.intent.aimYaw = targetYaw;
 

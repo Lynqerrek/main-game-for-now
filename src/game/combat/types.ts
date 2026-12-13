@@ -103,6 +103,7 @@ export interface CombatModeCheckContext {
 export interface CombatContext extends CombatModeCheckContext {
   pos: THREE.Vector3;
   selfDummy?: FightingDummy | null;
+  desiredTargetId?: string | null;
   currentRotation: number;
   setRotation: (nextYaw: number) => void;
   crouching: boolean;
