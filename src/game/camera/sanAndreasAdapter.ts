@@ -115,6 +115,12 @@ export function buildSanAndreasCameraInput(
       ragdollOnGround: movement.ragdollState.onGround,
       ragdollGetUpProgress: ragGetUpProgress,
       ragdollRecoveryCrouched: ragRecCrouched,
+      aimZoomActive:
+        combat.attackModeHeld &&
+        !ragActive &&
+        !movement.activeLadder &&
+        movement.climbTimer <= 0 &&
+        !movement.wasted,
       combatGuardActive: combat.attackModeActive,
       combatAttackActive: combat.punchTimer > 0,
       combatFovKick: combat.camFovKick,
@@ -150,6 +156,12 @@ export function buildSanAndreasCameraInput(
   _cameraInput.ragdollOnGround = movement.ragdollState.onGround;
   _cameraInput.ragdollGetUpProgress = ragGetUpProgress;
   _cameraInput.ragdollRecoveryCrouched = ragRecCrouched;
+  _cameraInput.aimZoomActive =
+    combat.attackModeHeld &&
+    !ragActive &&
+    !movement.activeLadder &&
+    movement.climbTimer <= 0 &&
+    !movement.wasted;
   _cameraInput.combatGuardActive = combat.attackModeActive;
   _cameraInput.combatAttackActive = combat.punchTimer > 0;
   _cameraInput.combatFovKick = combat.camFovKick;

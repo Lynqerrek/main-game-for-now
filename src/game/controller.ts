@@ -132,6 +132,12 @@ export class SanAndreasController {
   private telemetrySnap: HudTelemetry | null = null;
   private lastEmittedTelemetry: HudTelemetry | null = null;
   private readonly pelvisSyncTmp = new THREE.Vector3();
+  private readonly lockDotProjTmp = new THREE.Vector3();
+  private lockDotEl: HTMLDivElement | null = null;
+  private lockDotRingEl: HTMLDivElement | null = null;
+  private lockDotCoreEl: HTMLDivElement | null = null;
+  private lockDotVisible = false;
+  private lockDotCombatStyle = false;
 
   private cleanupFns: Array<() => void> = [];
 
@@ -204,7 +210,48 @@ export class SanAndreasController {
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
+    if (getComputedStyle(this.container).position === 'static') {
+      this.container.style.position = 'relative';
+    }
     this.container.appendChild(this.renderer.domElement);
+
+    const dotWrap = document.createElement('div');
+    dotWrap.setAttribute('aria-hidden', 'true');
+    dotWrap.style.position = 'absolute';
+    dotWrap.style.left = '0';
+    dotWrap.style.top = '0';
+    dotWrap.style.width = '22px';
+    dotWrap.style.height = '22px';
+    dotWrap.style.pointerEvents = 'none';
+    dotWrap.style.zIndex = '15';
+    dotWrap.style.display = 'none';
+    dotWrap.style.willChange = 'transform';
+
+    const dotRing = document.createElement('div');
+    dotRing.style.position = 'absolute';
+    dotRing.style.inset = '0';
+    dotRing.style.borderRadius = '9999px';
+    dotRing.style.border = '1.5px solid rgba(124, 224, 125, 0.88)';
+    dotRing.style.boxShadow = '0 0 6px rgba(0, 0, 0, 0.75)';
+
+    const dotCore = document.createElement('div');
+    dotCore.style.position = 'absolute';
+    dotCore.style.left = '50%';
+    dotCore.style.top = '50%';
+    dotCore.style.width = '7px';
+    dotCore.style.height = '7px';
+    dotCore.style.transform = 'translate(-50%, -50%)';
+    dotCore.style.borderRadius = '9999px';
+    dotCore.style.backgroundColor = '#ffffff';
+    dotCore.style.border = '1.5px solid rgba(12, 14, 18, 0.9)';
+    dotCore.style.boxShadow = '0 0 8px rgba(255, 255, 255, 0.75)';
+
+    dotWrap.appendChild(dotRing);
+    dotWrap.appendChild(dotCore);
+    this.container.appendChild(dotWrap);
+    this.lockDotEl = dotWrap;
+    this.lockDotRingEl = dotRing;
+    this.lockDotCoreEl = dotCore;
 
     this.scene = new THREE.Scene();
     const skyColor = new THREE.Color(0xd7ba93);
@@ -1399,6 +1446,79 @@ export class SanAndreasController {
     this.sunLight.target.position.copy(mv.pos);
   }
 
+  private hideLockOnDot(): void {
+    if (this.lockDotVisible && this.lockDotEl) {
+      this.lockDotEl.style.display = 'none';
+      this.lockDotVisible = false;
+    }
+  }
+
+  private updateLockOnDot(): void {
+    const dotEl = this.lockDotEl;
+    if (!dotEl) return;
+    const combat = this.playerActor.combat;
+    const dummy = combat.lockedTargetDummy;
+    const shouldShow =
+      !this.previewClipSpec &&
+      !this.lookBehind &&
+      !this.playerActor.movement.wasted &&
+      Boolean(dummy) &&
+      (combat.attackModeHeld || combat.attackModeActive || combat.punchTimer > 0);
+
+    if (!shouldShow || !dummy) {
+      this.hideLockOnDot();
+      return;
+    }
+
+    const isFloored =
+      combat.lockedTargetParts.HEAD.y - dummy.baseY < 0.78 &&
+      combat.lockedTargetParts.CHEST.y - dummy.baseY < 0.78;
+    const anchor = isFloored ? combat.lockedTargetWorld : combat.lockedTargetParts.CHEST;
+
+    this.lockDotProjTmp.copy(anchor).project(this.camera);
+    if (this.lockDotProjTmp.z < -1 || this.lockDotProjTmp.z > 1) {
+      this.hideLockOnDot();
+      return;
+    }
+
+    const w = this.container.clientWidth;
+    const h = this.container.clientHeight;
+    const sx = (this.lockDotProjTmp.x * 0.5 + 0.5) * w;
+    const sy = (-this.lockDotProjTmp.y * 0.5 + 0.5) * h;
+
+    if (sx < -24 || sx > w + 24 || sy < -24 || sy > h + 24) {
+      this.hideLockOnDot();
+      return;
+    }
+
+    const lockedActor = this.actorById.get(dummy.id);
+    const useCombatStyle =
+      combat.attackModeActive ||
+      combat.punchTimer > 0 ||
+      lockedActor?.aiMood === 'COMBAT' ||
+      lockedActor?.groupId === 'ballas_crew';
+
+    if (useCombatStyle !== this.lockDotCombatStyle && this.lockDotRingEl && this.lockDotCoreEl) {
+      this.lockDotCombatStyle = useCombatStyle;
+      if (useCombatStyle) {
+        this.lockDotRingEl.style.borderColor = 'rgba(248, 113, 113, 0.92)';
+        this.lockDotCoreEl.style.backgroundColor = '#ef4444';
+        this.lockDotCoreEl.style.boxShadow = '0 0 8px rgba(239, 68, 68, 0.9)';
+      } else {
+        this.lockDotRingEl.style.borderColor = 'rgba(124, 224, 125, 0.88)';
+        this.lockDotCoreEl.style.backgroundColor = '#ffffff';
+        this.lockDotCoreEl.style.boxShadow = '0 0 8px rgba(255, 255, 255, 0.75)';
+      }
+    }
+
+    if (!this.lockDotVisible) {
+      dotEl.style.display = 'block';
+      this.lockDotVisible = true;
+    }
+    const scale = useCombatStyle ? 1.0 : 0.92;
+    dotEl.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -50%) scale(${scale})`;
+  }
+
   private emitTelemetryIfChanged(next: HudTelemetry): void {
     if (!this.lastEmittedTelemetry) {
       this.lastEmittedTelemetry = { ...next };
@@ -1484,6 +1604,7 @@ export class SanAndreasController {
 
       this.updateCamera(dt, nowSec);
       this.renderer.render(this.scene, this.camera);
+      this.hideLockOnDot();
 
       this.telemetryTimer += dt;
       if (this.telemetryTimer >= 0.05) {
@@ -1575,26 +1696,16 @@ export class SanAndreasController {
 
       // 2. Sync Player combat state, intent & step Player through the shared PedActor pipeline
       const nowPerfSec = performance.now() * 0.001;
-      let playerTargetedInCombat = false;
       let anyNpcCombatActive = false;
       for (let i = 0; i < this.npcActors.length; i++) {
         const npc = this.npcActors[i];
         if (npc.movement.wasted) continue;
         if (npc.aiMood === 'COMBAT' && npc.aiTargetActorId !== null) {
           anyNpcCombatActive = true;
-          if (npc.aiTargetActorId === this.playerActor.id) {
-            playerTargetedInCombat = true;
-            break;
-          }
+          break;
         }
       }
-      this.playerActor.combat.inCombatContext =
-        !this.playerActor.movement.wasted &&
-        (playerTargetedInCombat ||
-          nowPerfSec - this.playerActor.lastHitTimestamp < 6.0 ||
-          nowPerfSec - this.playerActor.lastKnockdownTimestamp < 6.0 ||
-          this.worldTimeSec - this.playerReputation.lastPlayerAttackedTime < 6.0 ||
-          this.worldTimeSec - this.playerReputation.lastPlayerTargetTime < 6.0);
+      this.playerActor.combat.inCombatContext = false;
 
       this.syncPlayerIntent();
       this.playerActor.step(dt, nowSec);
@@ -1665,6 +1776,7 @@ export class SanAndreasController {
       this.updateImpactFx(dt);
       this.updateCamera(dt, nowSec);
       this.renderer.render(this.scene, this.camera);
+      this.updateLockOnDot();
 
       this.telemetryTimer += dt;
       if (this.telemetryTimer >= 0.05) {
@@ -1785,6 +1897,9 @@ export class SanAndreasController {
     this.world.dispose();
     this.textures.dispose();
     this.renderer.dispose();
+    if (this.lockDotEl && this.lockDotEl.parentElement === this.container) {
+      this.container.removeChild(this.lockDotEl);
+    }
     if (this.renderer.domElement.parentElement === this.container) {
       this.container.removeChild(this.renderer.domElement);
     }

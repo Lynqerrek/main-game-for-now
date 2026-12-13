@@ -115,7 +115,7 @@ export class TargetLockController {
       const dx = dummy.x - ctx.pos.x;
       const dz = dummy.z - ctx.pos.z;
       const dist = Math.hypot(dx, dz);
-      const maxLockDist = ctx.grounded ? 2.45 : 4.4;
+      const maxLockDist = isNpcAttacker ? (ctx.grounded ? 2.45 : 4.4) : ctx.grounded ? 4.2 : 4.8;
       if (dist > maxLockDist) continue;
 
       this.sampleDummyBodyParts(dummy, this.combatPartsTmp);

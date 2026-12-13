@@ -180,6 +180,8 @@ export class CombatEngine implements CombatRuntimeState {
 
     if (!this.attackModeHeld) {
       this.punchedWhileHeld = false;
+    } else if (this.recentCombatActionTimer > 0) {
+      this.punchedWhileHeld = true;
     }
     const guardAllowed =
       !this.requireExplicitCombatForGuard ||
@@ -188,7 +190,7 @@ export class CombatEngine implements CombatRuntimeState {
       this.recentCombatActionTimer > 0 ||
       this.punchTimer > 0;
     this.attackModeActive = this.attackModeHeld && guardAllowed && this.canEnterCombatMode(ctx);
-    if (this.attackModeActive || this.punchTimer > 0) {
+    if (this.attackModeHeld || this.attackModeActive || this.punchTimer > 0) {
       this.targetLock.findCombatTarget(this, this.physics, ctx);
     } else {
       this.lockedTargetDummy = null;

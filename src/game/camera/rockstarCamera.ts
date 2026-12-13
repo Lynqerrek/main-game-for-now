@@ -56,7 +56,7 @@ export interface RockstarCameraConfig {
 
 export const DEFAULT_ROCKSTAR_CAMERA_CONFIG: RockstarCameraConfig = {
   baseFov: 58.0,
-  minFov: 54.2,
+  minFov: 47.5,
   maxFov: 62.8,
   minZoom: 1.35,
   maxZoom: 6.8,
@@ -125,6 +125,8 @@ export interface RockstarCameraInput {
   ragdollGetUpProgress?: number | null;
   /** Target height after ragdoll recovery (crouched under low ceiling vs standing). */
   ragdollRecoveryCrouched?: boolean;
+  /** Over-the-shoulder aim/zoom active (e.g. holding RMB). */
+  aimZoomActive?: boolean;
   /** Over-the-shoulder combat/aim guard active. */
   combatGuardActive?: boolean;
   /** Active melee strike / attack follow-through. */
@@ -477,6 +479,7 @@ export class RockstarCameraRig {
     const ragdollRecoveryCrouched = input.ragdollRecoveryCrouched ?? false;
     const combatGuardActive = input.combatGuardActive ?? false;
     const combatAttackActive = input.combatAttackActive ?? false;
+    const aimZoomActive = (input.aimZoomActive ?? combatGuardActive) && !lookBehind;
     const combatFovKick = input.combatFovKick ?? 0;
     const combatRollRecoil = input.combatRollRecoil ?? 0;
     const lockedTargetWorld = input.lockedTargetWorld ?? null;
@@ -496,6 +499,7 @@ export class RockstarCameraRig {
       autoCenterCamera &&
       !hasActiveMoveInput &&
       !lookBehind &&
+      !aimZoomActive &&
       !combatGuardActive &&
       !combatAttackActive &&
       climbKind === 'none' &&
@@ -574,7 +578,7 @@ export class RockstarCameraRig {
     const speedNorm = THREE.MathUtils.clamp(horizSpeed / 5.5, 0, 1);
     const rightVel = input.targetVel.x * _right.x + input.targetVel.z * _right.z;
     const desiredLateralLead =
-      lookBehind || ragdollActive || combatGuardActive
+      lookBehind || ragdollActive || combatGuardActive || aimZoomActive
         ? 0
         : THREE.MathUtils.clamp(rightVel / 4.8, -1, 1) * (crouching ? 0.08 : 0.15);
     this.lateralLead = THREE.MathUtils.damp(this.lateralLead, desiredLateralLead, 4.8, dt);
@@ -623,9 +627,9 @@ export class RockstarCameraRig {
     }
     this.trauma = Math.max(0, this.trauma - dt * 2.15);
 
-    // 6. Dynamic Boom Distance (Speed Pullback + Combat Tighten + Ragdoll Framing)
+    // 6. Dynamic Boom Distance (Speed Pullback + RMB Aim Zoom + Ragdoll Framing)
     const sprintPullback =
-      !combatGuardActive && !lookBehind && !ragdollActive
+      !aimZoomActive && !combatGuardActive && !lookBehind && !ragdollActive
         ? THREE.MathUtils.smoothstep(horizSpeed, 2.2, 6.2) * 0.28 +
           THREE.MathUtils.smoothstep(sprintMeter, 5.0, 10.0) * 0.10
         : 0;
@@ -633,7 +637,7 @@ export class RockstarCameraRig {
       !grounded && climbKind === 'none' && !ladderActive && input.targetVel.y < -2.5
         ? THREE.MathUtils.smoothstep(-input.targetVel.y, 2.5, 14.0) * 0.24
         : 0;
-    const crouchPullIn = grounded && crouching && !combatGuardActive ? -0.22 : 0;
+    const crouchPullIn = grounded && crouching && !combatGuardActive && !aimZoomActive ? -0.22 : 0;
     const ragdollPullback = ragdollActive ? 0.36 : 0;
     const ladderPullback = ladderActive ? 0.26 : 0;
 
@@ -641,13 +645,13 @@ export class RockstarCameraRig {
       sprintPullback + airPullback + crouchPullIn + ragdollPullback + ladderPullback + pitchDistBias;
     this.forwardDistBias = THREE.MathUtils.damp(this.forwardDistBias, desiredDistBias, 6.0, dt);
 
-    const combatZoomMult = combatGuardActive && !lookBehind ? 0.87 : 1.0;
+    const combatZoomMult = aimZoomActive ? 0.72 : 1.0;
     const targetDist = THREE.MathUtils.clamp(
       this.smoothZoomDist * combatZoomMult + this.forwardDistBias,
-      1.18,
+      1.12,
       7.4
     );
-    this.currentDist = THREE.MathUtils.damp(this.currentDist, targetDist, 10.5, dt);
+    this.currentDist = THREE.MathUtils.damp(this.currentDist, targetDist, aimZoomActive ? 13.0 : 10.5, dt);
     const dist = this.currentDist;
 
     // 7. Organic Handheld Breathing & Gait Cadence Micro-Bob
@@ -691,7 +695,7 @@ export class RockstarCameraRig {
     );
     const shoulderMax = lookBehind
       ? 0
-      : combatGuardActive
+      : aimZoomActive || combatGuardActive
       ? cfg.shoulderMaxCombat
       : crouching
       ? cfg.shoulderMaxCrouch
@@ -783,7 +787,7 @@ export class RockstarCameraRig {
     let targetBiasX = 0;
     let targetBiasY = 0;
     let targetBiasZ = 0;
-    if ((combatGuardActive || combatAttackActive) && lockedTargetWorld && !lookBehind) {
+    if ((aimZoomActive || combatGuardActive || combatAttackActive) && lockedTargetWorld && !lookBehind) {
       const dx = lockedTargetWorld.x - _camTarget.x;
       const dy = lockedTargetWorld.y - _camTarget.y;
       const dz = lockedTargetWorld.z - _camTarget.z;
@@ -870,8 +874,8 @@ export class RockstarCameraRig {
         ? -Math.sin(THREE.MathUtils.clamp(climbProgress, 0, 1) * Math.PI) * 0.55
         : 0;
 
-    const crouchFovOffset = grounded && crouching && !combatGuardActive ? -0.65 : 0;
-    const combatFocusOffset = combatGuardActive && !lookBehind ? -2.35 : 0;
+    const crouchFovOffset = grounded && crouching && !combatGuardActive && !aimZoomActive ? -0.65 : 0;
+    const combatFocusOffset = aimZoomActive ? -7.5 : 0;
     const subtlePunchKick = THREE.MathUtils.clamp(combatFovKick * 0.38, 0, 1.1);
 
     const targetFov = THREE.MathUtils.clamp(
@@ -887,7 +891,7 @@ export class RockstarCameraRig {
       cfg.maxFov
     );
 
-    const fovLambda = targetFov < this.currentFov ? 6.4 : 5.2;
+    const fovLambda = targetFov < this.currentFov ? 8.5 : 6.0;
     this.currentFov = THREE.MathUtils.damp(this.currentFov, targetFov, fovLambda, dt);
     if (Math.abs(camera.fov - this.currentFov) > 0.002) {
       camera.fov = this.currentFov;

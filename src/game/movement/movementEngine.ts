@@ -740,6 +740,7 @@ export class MovementEngine implements MovementRuntimeState {
       ) {
         return { dealtDamage: 0, blocked: false, knockdown: false };
       }
+      this.combat.recentCombatActionTimer = Math.max(this.combat.recentCombatActionTimer, 6.0);
       let dealtDamage = 0;
       if (!this.infiniteHealth && !this.wasted) {
         const dmg = Math.max(1, Math.round(hit.damage));
