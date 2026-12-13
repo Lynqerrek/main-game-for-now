@@ -374,8 +374,8 @@ export class PedActor {
     }
 
     const chatCanvas = document.createElement('canvas');
-    chatCanvas.width = 512;
-    chatCanvas.height = 148;
+    chatCanvas.width = 576;
+    chatCanvas.height = 180;
     const chatCtx = chatCanvas.getContext('2d');
     const chatTex = new THREE.CanvasTexture(chatCanvas);
     chatTex.colorSpace = THREE.SRGBColorSpace;
@@ -391,7 +391,7 @@ export class PedActor {
       this.spawnPos.y + (this.showOverheadHud ? 2.66 : 2.14),
       this.spawnPos.z
     );
-    chatSprite.scale.set(1.92, 0.555, 1);
+    chatSprite.scale.set(1.68, 0.525, 1);
     chatSprite.visible = false;
     chatSprite.renderOrder = 12;
     this.hudRoot.add(chatSprite);
@@ -699,7 +699,7 @@ export class PedActor {
     this.updateOverheadHud(true);
   }
 
-  public step(dt: number, nowSec: number): void {
+  public step(dt: number, nowSec: number, cameraPos?: THREE.Vector3): void {
     if (this.postKoPeaceTimer > 0) {
       this.postKoPeaceTimer = Math.max(0, this.postKoPeaceTimer - dt);
     }
@@ -748,7 +748,7 @@ export class PedActor {
 
     this.stepDialogueAndGestures(dt);
     this.syncVisualsAndAnim(dt);
-    this.stepOverheadHud(dt);
+    this.stepOverheadHud(dt, cameraPos);
   }
 
   public syncVisualsAndAnim(dt: number): void {
@@ -1085,7 +1085,8 @@ export class PedActor {
       return;
     }
 
-    const key = `${this.bubbleTone}|${this.bubbleText}`;
+    const speakerLabel = this.role === 'player' ? 'YOU' : this.title.toUpperCase();
+    const key = `${this.bubbleTone}|${speakerLabel}|${this.bubbleText}`;
     if (!force && key === this.lastDrawnBubbleKey) {
       this.chatSprite.visible = true;
       return;
@@ -1097,8 +1098,8 @@ export class PedActor {
     const h = this.chatCanvas.height;
     ctx.clearRect(0, 0, w, h);
 
-    ctx.font = '600 22px "Plus Jakarta Sans", sans-serif';
-    const maxTextW = 436;
+    ctx.font = '600 20px "Plus Jakarta Sans", sans-serif';
+    const maxTextW = 472;
     const words = this.bubbleText.split(' ');
     const lines: string[] = [];
     let currentLine = '';
@@ -1112,36 +1113,48 @@ export class PedActor {
       }
     }
     if (currentLine) lines.push(currentLine);
-    const clampedLines = lines.slice(0, 2);
+    const clampedLines = lines.slice(0, 3);
 
-    let maxLineW = 0;
+    ctx.font = '700 11px "Cinzel", "Oswald", serif';
+    const headerW = ctx.measureText(speakerLabel).width + 36;
+
+    ctx.font = '600 20px "Plus Jakarta Sans", sans-serif';
+    let maxLineW = headerW;
     for (let i = 0; i < clampedLines.length; i++) {
       maxLineW = Math.max(maxLineW, ctx.measureText(clampedLines[i]).width);
     }
 
-    const padX = 24;
-    const padY = 14;
-    const lineH = 28;
-    const boxW = Math.max(120, Math.min(w - 20, maxLineW + padX * 2));
-    const boxH = clampedLines.length * lineH + padY * 2;
+    const padX = 28;
+    const headerH = 22;
+    const lineH = 26;
+    const bottomPad = 14;
+    const boxW = Math.max(168, Math.min(w - 28, maxLineW + padX * 2));
+    const boxH = headerH + clampedLines.length * lineH + bottomPad + 8;
     const boxX = (w - boxW) * 0.5;
-    const tailH = 14;
-    const boxY = Math.max(6, h - tailH - boxH - 6);
-    const radius = 14;
+    const tailH = 13;
+    const boxY = Math.max(8, h - tailH - boxH - 10);
+    const notch = 8;
 
     const bgByTone: Record<ChatBubbleTone, string> = {
-      neutral: 'rgba(17, 15, 14, 0.94)',
-      friendly: 'rgba(18, 28, 20, 0.95)',
-      calm: 'rgba(17, 22, 28, 0.95)',
-      hostile: 'rgba(38, 14, 14, 0.96)',
-      scared: 'rgba(20, 22, 29, 0.95)',
+      neutral: 'rgba(17, 15, 13, 0.95)',
+      friendly: 'rgba(17, 23, 18, 0.96)',
+      calm: 'rgba(15, 20, 26, 0.96)',
+      hostile: 'rgba(32, 12, 12, 0.97)',
+      scared: 'rgba(24, 19, 13, 0.96)',
     };
     const borderByTone: Record<ChatBubbleTone, string> = {
-      neutral: 'rgba(229, 213, 184, 0.50)',
-      friendly: 'rgba(134, 239, 172, 0.72)',
-      calm: 'rgba(147, 197, 253, 0.72)',
-      hostile: 'rgba(220, 38, 38, 0.85)',
-      scared: 'rgba(212, 163, 74, 0.82)',
+      neutral: 'rgba(229, 213, 184, 0.62)',
+      friendly: 'rgba(134, 219, 162, 0.78)',
+      calm: 'rgba(147, 197, 253, 0.76)',
+      hostile: 'rgba(201, 52, 52, 0.92)',
+      scared: 'rgba(212, 163, 74, 0.88)',
+    };
+    const headerByTone: Record<ChatBubbleTone, string> = {
+      neutral: '#d4a34a',
+      friendly: '#86efac',
+      calm: '#93c5fd',
+      hostile: '#ef4444',
+      scared: '#e5c17b',
     };
     const textByTone: Record<ChatBubbleTone, string> = {
       neutral: '#f3ede0',
@@ -1151,31 +1164,74 @@ export class PedActor {
       scared: '#fef3c7',
     };
 
-    ctx.beginPath();
-    ctx.moveTo(boxX + radius, boxY);
-    ctx.lineTo(boxX + boxW - radius, boxY);
-    ctx.quadraticCurveTo(boxX + boxW, boxY, boxX + boxW, boxY + radius);
-    ctx.lineTo(boxX + boxW, boxY + boxH - radius);
-    ctx.quadraticCurveTo(boxX + boxW, boxY + boxH, boxX + boxW - radius, boxY + boxH);
-    ctx.lineTo(w * 0.5 + 11, boxY + boxH);
-    ctx.lineTo(w * 0.5, boxY + boxH + tailH);
-    ctx.lineTo(w * 0.5 - 11, boxY + boxH);
-    ctx.lineTo(boxX + radius, boxY + boxH);
-    ctx.quadraticCurveTo(boxX, boxY + boxH, boxX, boxY + boxH - radius);
-    ctx.lineTo(boxX, boxY + radius);
-    ctx.quadraticCurveTo(boxX, boxY, boxX + radius, boxY);
-    ctx.closePath();
+    const drawChamferedCard = (inset: number, withTail: boolean) => {
+      const x0 = boxX + inset;
+      const x1 = boxX + boxW - inset;
+      const y0 = boxY + inset;
+      const y1 = boxY + boxH - inset;
+      const n = Math.max(4, notch - inset * 0.5);
+      ctx.beginPath();
+      ctx.moveTo(x0 + n, y0);
+      ctx.lineTo(x1 - n, y0);
+      ctx.lineTo(x1, y0 + n);
+      ctx.lineTo(x1, y1 - n);
+      ctx.lineTo(x1 - n, y1);
+      if (withTail) {
+        ctx.lineTo(w * 0.5 + 10, y1);
+        ctx.lineTo(w * 0.5, y1 + tailH);
+        ctx.lineTo(w * 0.5 - 10, y1);
+      }
+      ctx.lineTo(x0 + n, y1);
+      ctx.lineTo(x0, y1 - n);
+      ctx.lineTo(x0, y0 + n);
+      ctx.closePath();
+    };
 
+    // Outer card + RDR2 ledger shadow
+    ctx.save();
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.72)';
+    ctx.shadowBlur = 12;
+    ctx.shadowOffsetY = 4;
+    drawChamferedCard(0, true);
     ctx.fillStyle = bgByTone[this.bubbleTone];
     ctx.fill();
-    ctx.lineWidth = 2.5;
+    ctx.restore();
+
+    // Outer crisp brass/crimson ledger frame
+    drawChamferedCard(0, true);
+    ctx.lineWidth = 2.2;
     ctx.strokeStyle = borderByTone[this.bubbleTone];
     ctx.stroke();
 
+    // Inner RDR2 fine ledger hairline
+    drawChamferedCard(5, false);
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(229, 213, 184, 0.22)';
+    ctx.stroke();
+
+    // Speaker header nameplate + horizontal ledger rule
+    const headerY = boxY + 18;
+    ctx.font = '700 11px "Cinzel", "Oswald", serif';
+    ctx.fillStyle = headerByTone[this.bubbleTone];
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(speakerLabel, w * 0.5, headerY);
+
+    const ruleY = boxY + 29;
+    const ruleHalf = Math.max(38, boxW * 0.5 - 18);
+    ctx.beginPath();
+    ctx.moveTo(w * 0.5 - ruleHalf, ruleY);
+    ctx.lineTo(w * 0.5 + ruleHalf, ruleY);
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(229, 213, 184, 0.22)';
+    ctx.stroke();
+
+    // Main dialogue text
+    ctx.font = '600 20px "Plus Jakarta Sans", sans-serif';
     ctx.fillStyle = textByTone[this.bubbleTone];
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const textStartY = boxY + padY + lineH * 0.5;
+    const textStartY = ruleY + 18;
     for (let i = 0; i < clampedLines.length; i++) {
       ctx.fillText(clampedLines[i], w * 0.5, textStartY + i * lineH);
     }
@@ -1184,7 +1240,7 @@ export class PedActor {
     this.chatSprite.visible = true;
   }
 
-  private stepOverheadHud(dt: number): void {
+  private stepOverheadHud(dt: number, cameraPos?: THREE.Vector3): void {
     const ragActive = this.movement.ragdollState.active;
 
     if (this.hpSprite) {
@@ -1225,17 +1281,38 @@ export class PedActor {
 
     if (this.chatSprite && this.chatMat) {
       if (this.bubbleTimer > 0 && this.bubbleText) {
-        this.chatSprite.visible = true;
-        this.chatMat.opacity =
+        const aspect = 180 / 576;
+        let targetW = 1.68;
+        let distFade = 1;
+        if (cameraPos) {
+          const camDist = cameraPos.distanceTo(this.chatSprite.position);
+          // Scale proportionally with camera distance: compact up close, cleanly legible at mid/long range
+          targetW = THREE.MathUtils.clamp(0.42 + camDist * 0.31, 0.86, 3.15);
+          if (camDist > 15.5) {
+            distFade = THREE.MathUtils.clamp(1 - (camDist - 15.5) / 6.5, 0, 1);
+          }
+        }
+        const targetH = targetW * aspect;
+        this.chatSprite.scale.set(targetW, targetH, 1);
+
+        const timeFade =
           this.bubbleTimer < 0.45 ? THREE.MathUtils.clamp(this.bubbleTimer / 0.45, 0, 1) : 1;
+        const opacity = timeFade * distFade;
+        this.chatMat.opacity = opacity;
+        this.chatSprite.visible = opacity > 0.02;
+
         if (this.hpSprite) {
           this.chatSprite.position.set(
             this.hpSprite.position.x,
-            this.hpSprite.position.y + 0.52,
+            this.hpSprite.position.y + 0.36 + targetH * 0.42,
             this.hpSprite.position.z
           );
         } else {
-          const baseY = ragActive ? this.ragdoll.getGroundBaseY() + 1.2 : this.movement.pos.y + (this.movement.crouching ? 1.55 : 2.14);
+          const baseY =
+            (ragActive
+              ? this.ragdoll.getGroundBaseY() + 1.15
+              : this.movement.pos.y + (this.movement.crouching ? 1.48 : 2.08)) +
+            targetH * 0.25;
           this.chatSprite.position.x = THREE.MathUtils.damp(this.chatSprite.position.x, this.movement.pos.x, 14, dt);
           this.chatSprite.position.z = THREE.MathUtils.damp(this.chatSprite.position.z, this.movement.pos.z, 14, dt);
           this.chatSprite.position.y = THREE.MathUtils.damp(this.chatSprite.position.y, baseY, 14, dt);

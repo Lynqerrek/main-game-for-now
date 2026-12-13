@@ -184,6 +184,15 @@ export class SanAndreasController {
   private lockDotVisible = false;
   private lockDotCombatStyle = false;
 
+  private readonly staminaWheelAnchorTmp = new THREE.Vector3();
+  private staminaWheelEl: HTMLDivElement | null = null;
+  private staminaWheelArcEl: SVGCircleElement | null = null;
+  private staminaWheelTrackEl: SVGCircleElement | null = null;
+  private staminaWheelBoltEl: SVGPathElement | null = null;
+  private staminaWheelVisible = false;
+  private staminaWheelHoldTimer = 0;
+  private staminaWheelFade = 0;
+
   private ambientBanterTimer = 0;
   private currentDialogueTarget: PedActor | null = null;
   private currentDialoguePrompt: DialoguePromptTelemetry | null = null;
@@ -301,6 +310,89 @@ export class SanAndreasController {
     this.lockDotEl = dotWrap;
     this.lockDotRingEl = dotRing;
     this.lockDotCoreEl = dotCore;
+
+    // BOTW-style shoulder-adjacent stamina ring in RDR2 Core & Brass ledger aesthetic
+    const svgNs = 'http://www.w3.org/2000/svg';
+    const staminaWrap = document.createElement('div');
+    staminaWrap.setAttribute('aria-hidden', 'true');
+    staminaWrap.style.position = 'absolute';
+    staminaWrap.style.left = '0';
+    staminaWrap.style.top = '0';
+    staminaWrap.style.width = '44px';
+    staminaWrap.style.height = '44px';
+    staminaWrap.style.pointerEvents = 'none';
+    staminaWrap.style.zIndex = '14';
+    staminaWrap.style.display = 'none';
+    staminaWrap.style.opacity = '0';
+    staminaWrap.style.willChange = 'transform, opacity';
+    staminaWrap.style.filter = 'drop-shadow(0 2px 6px rgba(0, 0, 0, 0.78))';
+
+    const svg = document.createElementNS(svgNs, 'svg');
+    svg.setAttribute('viewBox', '0 0 48 48');
+    svg.setAttribute('width', '44');
+    svg.setAttribute('height', '44');
+    svg.style.display = 'block';
+
+    const backplate = document.createElementNS(svgNs, 'circle');
+    backplate.setAttribute('cx', '24');
+    backplate.setAttribute('cy', '24');
+    backplate.setAttribute('r', '21.5');
+    backplate.setAttribute('fill', 'rgba(15, 13, 12, 0.88)');
+    backplate.setAttribute('stroke', 'rgba(229, 213, 184, 0.34)');
+    backplate.setAttribute('stroke-width', '1');
+
+    const innerRim = document.createElementNS(svgNs, 'circle');
+    innerRim.setAttribute('cx', '24');
+    innerRim.setAttribute('cy', '24');
+    innerRim.setAttribute('r', '13.2');
+    innerRim.setAttribute('fill', 'rgba(22, 19, 17, 0.96)');
+    innerRim.setAttribute('stroke', 'rgba(229, 213, 184, 0.16)');
+    innerRim.setAttribute('stroke-width', '0.9');
+
+    const track = document.createElementNS(svgNs, 'circle');
+    track.setAttribute('cx', '24');
+    track.setAttribute('cy', '24');
+    track.setAttribute('r', '17.2');
+    track.setAttribute('fill', 'none');
+    track.setAttribute('stroke', 'rgba(229, 213, 184, 0.16)');
+    track.setAttribute('stroke-width', '3.6');
+
+    const circumference = 2 * Math.PI * 17.2;
+    const arc = document.createElementNS(svgNs, 'circle');
+    arc.setAttribute('cx', '24');
+    arc.setAttribute('cy', '24');
+    arc.setAttribute('r', '17.2');
+    arc.setAttribute('fill', 'none');
+    arc.setAttribute('stroke', '#d4a34a');
+    arc.setAttribute('stroke-width', '3.8');
+    arc.setAttribute('stroke-linecap', 'butt');
+    arc.setAttribute('stroke-dasharray', `${circumference}`);
+    arc.setAttribute('stroke-dashoffset', '0');
+    arc.setAttribute('transform', 'rotate(-90 24 24)');
+
+    // Cardinal brass ticks for RDR2 watch/core craft feel
+    const ticks = document.createElementNS(svgNs, 'path');
+    ticks.setAttribute('d', 'M24 2.5 V5 M24 43 V45.5 M2.5 24 H5 M43 24 H45.5');
+    ticks.setAttribute('stroke', 'rgba(229, 213, 184, 0.42)');
+    ticks.setAttribute('stroke-width', '1');
+
+    const bolt = document.createElementNS(svgNs, 'path');
+    bolt.setAttribute('d', 'M25.4 17.2 L19.8 24.6 H23.8 L22.6 30.8 L28.2 23.4 H24.2 Z');
+    bolt.setAttribute('fill', '#e5d5b8');
+
+    svg.appendChild(backplate);
+    svg.appendChild(track);
+    svg.appendChild(arc);
+    svg.appendChild(innerRim);
+    svg.appendChild(ticks);
+    svg.appendChild(bolt);
+    staminaWrap.appendChild(svg);
+    this.container.appendChild(staminaWrap);
+
+    this.staminaWheelEl = staminaWrap;
+    this.staminaWheelArcEl = arc;
+    this.staminaWheelTrackEl = track;
+    this.staminaWheelBoltEl = bolt;
 
     this.scene = new THREE.Scene();
     const skyColor = new THREE.Color(0xd7ba93);
@@ -1371,7 +1463,7 @@ export class SanAndreasController {
             ? 2
             : 3;
         const option = this.currentDialoguePrompt.options[slotIndex];
-        if (option) {
+        if (option && !option.disabled) {
           e.preventDefault();
           this.triggerDialogueAction(option.action);
         }
@@ -1735,6 +1827,117 @@ export class SanAndreasController {
     dotEl.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -50%) scale(${scale})`;
   }
 
+  private hideStaminaWheel(): void {
+    if (this.staminaWheelVisible && this.staminaWheelEl) {
+      this.staminaWheelEl.style.display = 'none';
+      this.staminaWheelVisible = false;
+    }
+  }
+
+  private updateStaminaWheel(dt: number, nowSec: number): void {
+    const el = this.staminaWheelEl;
+    const arc = this.staminaWheelArcEl;
+    const track = this.staminaWheelTrackEl;
+    const bolt = this.staminaWheelBoltEl;
+    if (!el || !arc || !track || !bolt) return;
+
+    const mv = this.playerActor.movement;
+    if (this.previewClipSpec || mv.wasted || this.lookBehind) {
+      this.staminaWheelHoldTimer = 0;
+      this.staminaWheelFade = 0;
+      this.hideStaminaWheel();
+      return;
+    }
+
+    const ratio = this.settings.infiniteStamina
+      ? 1
+      : THREE.MathUtils.clamp(mv.stamina / Math.max(1, MAX_STAMINA), 0, 1);
+    const activeUse =
+      mv.exhaustedTimer > 0 ||
+      mv.sprintHeld ||
+      mv.state === 'SPRINT' ||
+      mv.state === 'TAP_SPRINT' ||
+      mv.state === 'CLIMB' ||
+      mv.state === 'CLIMB_VAULT' ||
+      mv.state === 'LADDER_CLIMB' ||
+      mv.state === 'LAND_HARD' ||
+      (!this.settings.infiniteStamina && mv.stamina < MAX_STAMINA - 0.5);
+
+    if (activeUse) {
+      this.staminaWheelHoldTimer = 0.95;
+      this.staminaWheelFade = Math.min(1, this.staminaWheelFade + dt * 9);
+    } else if (this.staminaWheelHoldTimer > 0) {
+      this.staminaWheelHoldTimer = Math.max(0, this.staminaWheelHoldTimer - dt);
+      this.staminaWheelFade = Math.min(1, this.staminaWheelFade + dt * 6);
+    } else {
+      this.staminaWheelFade = Math.max(0, this.staminaWheelFade - dt * 3.4);
+    }
+
+    if (this.staminaWheelFade <= 0.01) {
+      this.hideStaminaWheel();
+      return;
+    }
+
+    if (mv.ragdollState.active) {
+      this.playerActor.ragdoll.getPelvisPosition(this.staminaWheelAnchorTmp);
+      this.staminaWheelAnchorTmp.y += 0.55;
+    } else {
+      this.staminaWheelAnchorTmp.set(
+        mv.pos.x,
+        mv.pos.y + (mv.crouching ? 0.96 : 1.38),
+        mv.pos.z
+      );
+    }
+
+    this.lockDotProjTmp.copy(this.staminaWheelAnchorTmp).project(this.camera);
+    if (this.lockDotProjTmp.z < -1 || this.lockDotProjTmp.z > 1) {
+      this.hideStaminaWheel();
+      return;
+    }
+
+    const w = this.container.clientWidth;
+    const h = this.container.clientHeight;
+    const baseSx = (this.lockDotProjTmp.x * 0.5 + 0.5) * w;
+    const baseSy = (-this.lockDotProjTmp.y * 0.5 + 0.5) * h;
+
+    // Shoulder-adjacent screen offset (BOTW-style floating beside character's right shoulder)
+    const camDist = Math.max(1.4, this.camera.position.distanceTo(this.staminaWheelAnchorTmp));
+    const shoulderOffsetPx = THREE.MathUtils.clamp(195 / camDist, 32, 68);
+    const sx = THREE.MathUtils.clamp(baseSx + shoulderOffsetPx, 30, w - 30);
+    const sy = THREE.MathUtils.clamp(baseSy - shoulderOffsetPx * 0.28, 30, h - 30);
+
+    const circumference = 2 * Math.PI * 17.2;
+    const dashOffset = circumference * (1 - ratio);
+    arc.setAttribute('stroke-dashoffset', dashOffset.toFixed(2));
+
+    const exhausted = !this.settings.infiniteStamina && mv.exhaustedTimer > 0;
+    if (exhausted) {
+      const pulse = 0.62 + 0.38 * Math.sin(nowSec * 11.5);
+      arc.setAttribute('stroke', `rgba(217, 56, 56, ${pulse.toFixed(2)})`);
+      track.setAttribute('stroke', 'rgba(201, 52, 52, 0.32)');
+      bolt.setAttribute('fill', '#ef4444');
+    } else if (ratio < 0.28) {
+      arc.setAttribute('stroke', '#d97706');
+      track.setAttribute('stroke', 'rgba(217, 119, 6, 0.24)');
+      bolt.setAttribute('fill', '#fbbf24');
+    } else if (ratio < 0.99 || activeUse) {
+      arc.setAttribute('stroke', '#d4a34a');
+      track.setAttribute('stroke', 'rgba(229, 213, 184, 0.16)');
+      bolt.setAttribute('fill', '#e5d5b8');
+    } else {
+      arc.setAttribute('stroke', '#e5d5b8');
+      track.setAttribute('stroke', 'rgba(229, 213, 184, 0.16)');
+      bolt.setAttribute('fill', '#e5d5b8');
+    }
+
+    if (!this.staminaWheelVisible) {
+      el.style.display = 'block';
+      this.staminaWheelVisible = true;
+    }
+    el.style.opacity = this.staminaWheelFade.toFixed(3);
+    el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -50%)`;
+  }
+
   private emitTelemetryIfChanged(next: HudTelemetry): void {
     if (!this.lastEmittedTelemetry) {
       this.lastEmittedTelemetry = { ...next };
@@ -1821,6 +2024,7 @@ export class SanAndreasController {
       this.updateCamera(dt, nowSec);
       this.renderer.render(this.scene, this.camera);
       this.hideLockOnDot();
+      this.hideStaminaWheel();
 
       this.telemetryTimer += dt;
       if (this.telemetryTimer >= 0.05) {
@@ -1971,7 +2175,7 @@ export class SanAndreasController {
       }
 
       this.syncPlayerIntent();
-      this.playerActor.step(dt, nowSec);
+      this.playerActor.step(dt, nowSec, this.camera.position);
 
       // 3. Step autonomous NPC brains & step every NPC through the exact same PedActor pipeline
       let anyGroupActivity = anyNpcCombatActive;
@@ -2020,7 +2224,7 @@ export class SanAndreasController {
           this.worldTimeSec,
           this.npcFrameShared
         );
-        this.npcBrains[i].actor.step(dt, nowSec);
+        this.npcBrains[i].actor.step(dt, nowSec, this.camera.position);
       }
 
       this.ambientBanterTimer += dt;
@@ -2049,6 +2253,7 @@ export class SanAndreasController {
       this.updateCamera(dt, nowSec);
       this.renderer.render(this.scene, this.camera);
       this.updateLockOnDot();
+      this.updateStaminaWheel(dt, nowSec);
 
       this.telemetryTimer += dt;
       if (this.telemetryTimer >= 0.05) {
@@ -2174,6 +2379,9 @@ export class SanAndreasController {
     this.renderer.dispose();
     if (this.lockDotEl && this.lockDotEl.parentElement === this.container) {
       this.container.removeChild(this.lockDotEl);
+    }
+    if (this.staminaWheelEl && this.staminaWheelEl.parentElement === this.container) {
+      this.container.removeChild(this.staminaWheelEl);
     }
     if (this.renderer.domElement.parentElement === this.container) {
       this.container.removeChild(this.renderer.domElement);

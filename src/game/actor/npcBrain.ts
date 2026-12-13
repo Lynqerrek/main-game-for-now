@@ -117,6 +117,9 @@ export class NpcAiBrain {
       state.threatActorId = null;
       state.easeUpTimer = Math.max(state.easeUpTimer, outcome.duration);
       state.disengagedTargetUntil.set(player.id, worldTime + 12.0);
+      if (outcome.standDownTargetId && outcome.standDownTargetId !== '*') {
+        state.disengagedTargetUntil.set(outcome.standDownTargetId, worldTime + 15.0);
+      }
       actor.combat.setAttackModeHeld(false);
       actor.aiMood = 'CALM';
       actor.aiTargetActorId = null;
