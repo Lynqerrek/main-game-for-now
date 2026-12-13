@@ -644,9 +644,6 @@ export function applyLandingImpactSpring(
   // Trigger & advance 2nd-order spring-damper body-bash impact with elastic ground rebound bounce
   if (landingImpact > anim.prevLandingImpact + 0.03) {
     anim.landSpringVel += landingImpact * 21.0;
-    anim.bagYVel -= landingImpact * 2.1;
-    anim.bagPitchVel += landingImpact * 3.8;
-    anim.bagZVel -= landingImpact * 0.48;
   }
   anim.prevLandingImpact = landingImpact;
 

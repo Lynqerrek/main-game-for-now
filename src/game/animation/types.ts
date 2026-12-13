@@ -123,24 +123,6 @@ export interface AnimRuntimeState {
   ragImpactY: number;
   ragImpactVelY: number;
   ragSlapAmt: number;
-  // Duffel bag 2nd-order spring-damper physics
-  bagPitch: number;
-  bagPitchVel: number;
-  bagRoll: number;
-  bagRollVel: number;
-  bagYaw: number;
-  bagYawVel: number;
-  bagY: number;
-  bagYVel: number;
-  bagX: number;
-  bagXVel: number;
-  bagZ: number;
-  bagZVel: number;
-  prevVelX: number;
-  prevVelY: number;
-  prevVelZ: number;
-  bagPrevChestY: number;
-  bagInit: boolean;
   // Swinging door reach IK state
   doorReachWeight: number;
   doorReachSide: 1 | -1;
@@ -282,14 +264,6 @@ export interface AnimPoseInput {
     floorIgnoreY: number,
     out: KickObstacleHit
   ) => KickObstacleHit;
-  updateDuffelPhysics?: (
-    pitch: number,
-    roll: number,
-    yaw: number,
-    bounceY: number,
-    swayX: number,
-    swayZ: number
-  ) => void;
 }
 
 export interface JointTargets {
@@ -567,23 +541,6 @@ export function createAnimRuntime(): AnimRuntimeState {
     ragImpactY: 0,
     ragImpactVelY: 0,
     ragSlapAmt: 0,
-    bagPitch: 0,
-    bagPitchVel: 0,
-    bagRoll: 0,
-    bagRollVel: 0,
-    bagYaw: 0,
-    bagYawVel: 0,
-    bagY: 0,
-    bagYVel: 0,
-    bagX: 0,
-    bagXVel: 0,
-    bagZ: 0,
-    bagZVel: 0,
-    prevVelX: 0,
-    prevVelY: 0,
-    prevVelZ: 0,
-    bagPrevChestY: 0,
-    bagInit: false,
     doorReachWeight: 0,
     doorReachSide: -1,
     doorHandInit: false,

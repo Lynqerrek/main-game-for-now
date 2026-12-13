@@ -241,7 +241,7 @@ export class SanAndreasController {
     this.scene.add(this.world.group);
     this.physics = new PhysicsEngine(this.world);
 
-    // 1. Player Actor (uses live user settings, duffel bag, and camera recoil)
+    // 1. Player Actor (uses live user settings and camera recoil)
     this.playerActor = new PedActor({
       id: 'player_cj',
       title: 'CJ',
@@ -251,7 +251,6 @@ export class SanAndreasController {
       spawnYaw: -Math.PI / 2,
       muscle: this.settings.muscle,
       fat: this.settings.fat,
-      hasDuffelBag: true,
       showOverheadHud: false,
       infiniteHealth: false,
       infiniteStamina: this.settings.infiniteStamina,
@@ -296,7 +295,6 @@ export class SanAndreasController {
       },
       muscle: 60,
       fat: 18,
-      hasDuffelBag: false,
       showOverheadHud: true,
       infiniteHealth: false,
       infiniteStamina: false,
@@ -338,7 +336,6 @@ export class SanAndreasController {
       },
       muscle: 68,
       fat: 22,
-      hasDuffelBag: false,
       showOverheadHud: true,
       infiniteHealth: false,
       infiniteStamina: false,
@@ -381,7 +378,6 @@ export class SanAndreasController {
       },
       muscle: 74,
       fat: 22,
-      hasDuffelBag: false,
       showOverheadHud: true,
       infiniteHealth: false,
       infiniteStamina: false,
@@ -425,7 +421,6 @@ export class SanAndreasController {
       },
       muscle: 58,
       fat: 20,
-      hasDuffelBag: false,
       showOverheadHud: true,
       infiniteHealth: false,
       infiniteStamina: false,
@@ -620,7 +615,6 @@ export class SanAndreasController {
         style: pedCfg.style,
         muscle: pedCfg.muscle,
         fat: pedCfg.fat,
-        hasDuffelBag: false,
         showOverheadHud: true,
         infiniteHealth: false,
         infiniteStamina: false,
@@ -664,7 +658,6 @@ export class SanAndreasController {
       },
       muscle: 84,
       fat: 26,
-      hasDuffelBag: false,
       showOverheadHud: true,
       infiniteHealth: false,
       infiniteStamina: false,
@@ -1351,8 +1344,7 @@ export class SanAndreasController {
         this.settings.fat,
         mv.pos.y,
         mv.pos.y,
-        this.sampleSurfaceAtFoot,
-        pRig.updateDuffelPhysics
+        this.sampleSurfaceAtFoot
       );
 
       this.updateCamera(dt, nowSec);

@@ -155,15 +155,7 @@ export function evaluateClipFrame(
   fat: number,
   playerWorldY = 0,
   physicsWorldY = 0,
-  sampleSurfaceHeight?: (x: number, z: number, refY: number) => number,
-  updateDuffelPhysics?: (
-    pitch: number,
-    roll: number,
-    yaw: number,
-    bounceY: number,
-    swayX: number,
-    swayZ: number
-  ) => void
+  sampleSurfaceHeight?: (x: number, z: number, refY: number) => number
 ): void {
   const dur = Math.max(0.01, spec.durationSec);
   const progress = spec.looping
@@ -305,7 +297,6 @@ export function evaluateClipFrame(
     forceMoveLeft: spec.moveLeft,
     forceSpeed: spec.speed,
     sampleSurfaceHeight,
-    updateDuffelPhysics,
   });
 }
 
@@ -340,8 +331,7 @@ export function bakeClipToThreeAndJson(
         fat,
         0,
         0,
-        undefined,
-        rig.updateDuffelPhysics
+        undefined
       );
     }
   } else {
@@ -374,8 +364,7 @@ export function bakeClipToThreeAndJson(
         fat,
         0,
         0,
-        undefined,
-        rig.updateDuffelPhysics
+        undefined
       );
     } else if (!spec.looping) {
       evaluateClipFrame(
@@ -388,8 +377,7 @@ export function bakeClipToThreeAndJson(
         fat,
         0,
         0,
-        undefined,
-        rig.updateDuffelPhysics
+        undefined
       );
     }
 

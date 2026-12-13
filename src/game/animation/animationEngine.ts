@@ -30,7 +30,6 @@ import {
 import {
   applyDoorReachPoseOverlay,
   cleanupDoorReachState,
-  updateDuffelBagSpringPhysics,
 } from './secondaryMotion';
 import {
   AnimPoseInput,
@@ -325,5 +324,4 @@ export function updatePlayerAnimation(
   cleanupDoorReachState(anim, doorCtx.canReachDoor);
 
   solveRagdollAndRollSurfaceContacts(joints, input, ctx);
-  updateDuffelBagSpringPhysics(joints, anim, input);
 }

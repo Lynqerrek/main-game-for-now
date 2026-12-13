@@ -67,6 +67,8 @@ export class NpcAiBrain {
 
   private jumpCooldown = 0;
   private diveCooldown = 0;
+  private crouchHoldTimer = 0;
+  private crouchCooldown = 0;
   private ladderMountCooldown = 0;
   private activeLadderGoalDir: 'up' | 'down' | null = null;
   private escapeClimbPointX = 0;
@@ -99,6 +101,15 @@ export class NpcAiBrain {
     surface: 'asphalt',
   };
   private readonly pathHitOut: PathObstacleHit = {
+    hit: false,
+    dist: 0,
+    nx: 0,
+    nz: 0,
+    maxBoxY: 0,
+    minBoxY: 0,
+    climbable: false,
+  };
+  private readonly crouchPathHitOut: PathObstacleHit = {
     hit: false,
     dist: 0,
     nx: 0,
@@ -148,6 +159,8 @@ export class NpcAiBrain {
     this.conservingStamina = false;
     this.jumpCooldown = 0;
     this.diveCooldown = 0;
+    this.crouchHoldTimer = 0;
+    this.crouchCooldown = 0;
     this.ladderMountCooldown = 0;
     this.activeLadderGoalDir = null;
     this.escapeClimbTimer = 0;
@@ -164,6 +177,7 @@ export class NpcAiBrain {
     this.roamPauseTimer = 0.5 + Math.random() * 1.4;
     this.stuckCheckTimer = 0;
     this.stuckCheckPos.copy(this.actor.movement.pos);
+    this.actor.movement.setCrouchWanted(false);
     this.actor.aiMood = 'CALM';
     this.actor.aiStatusLabel = '';
     this.actor.aiTargetActorId = null;
@@ -187,6 +201,8 @@ export class NpcAiBrain {
     }
     if (this.jumpCooldown > 0) this.jumpCooldown = Math.max(0, this.jumpCooldown - dt);
     if (this.diveCooldown > 0) this.diveCooldown = Math.max(0, this.diveCooldown - dt);
+    if (this.crouchHoldTimer > 0) this.crouchHoldTimer = Math.max(0, this.crouchHoldTimer - dt);
+    if (this.crouchCooldown > 0) this.crouchCooldown = Math.max(0, this.crouchCooldown - dt);
     if (this.ladderMountCooldown > 0) {
       this.ladderMountCooldown = Math.max(0, this.ladderMountCooldown - dt);
     }
@@ -220,6 +236,8 @@ export class NpcAiBrain {
     if (mv.wasted) {
       this.clearMovementIntent();
       actor.combat.setAttackModeHeld(false);
+      mv.setCrouchWanted(false);
+      this.crouchHoldTimer = 0;
       mv.releaseSprint();
       this.aggroTimer = 0;
       this.scaredTimer = 0;
@@ -375,6 +393,8 @@ export class NpcAiBrain {
     if (mv.ragdollState.active) {
       this.clearMovementIntent();
       actor.combat.setAttackModeHeld(false);
+      mv.setCrouchWanted(false);
+      this.crouchHoldTimer = 0;
       mv.releaseSprint();
       return;
     }
@@ -1483,6 +1503,91 @@ export class NpcAiBrain {
     intent.sprintHeld = false;
   }
 
+  private hasLowCeilingHere(): boolean {
+    const mv = this.actor.movement;
+    return !this.physics.hasOverheadClearance(
+      mv.pos.x,
+      mv.pos.y,
+      mv.pos.z,
+      PHYSICS_CONSTANTS.STAND_HEIGHT
+    );
+  }
+
+  private shouldDuckIncomingSweeper(pos: THREE.Vector3): boolean {
+    const sweepers = this.physics.world.sweepers;
+    if (!sweepers || sweepers.length === 0) return false;
+
+    for (let i = 0; i < sweepers.length; i++) {
+      const sw = sweepers[i];
+      const armBottomRelY = sw.baseY + sw.armHeight - sw.armRadius - pos.y;
+      if (
+        armBottomRelY < PHYSICS_CONSTANTS.CROUCH_HEIGHT + 0.04 ||
+        armBottomRelY > PHYSICS_CONSTANTS.STAND_HEIGHT + 0.14
+      ) {
+        continue;
+      }
+
+      const relX = pos.x - sw.x;
+      const relZ = pos.z - sw.z;
+      const maxHubDist = sw.armLength + 0.9;
+      if (relX * relX + relZ * relZ > maxHubDist * maxHubDist) continue;
+
+      const armDirX = Math.cos(sw.angle);
+      const armDirZ = -Math.sin(sw.angle);
+      const proj = THREE.MathUtils.clamp(
+        relX * armDirX + relZ * armDirZ,
+        sw.postRadius * 0.85,
+        sw.armLength
+      );
+      const cx = sw.x + armDirX * proj;
+      const cz = sw.z + armDirZ * proj;
+      const distToArm = Math.hypot(pos.x - cx, pos.z - cz);
+      if (distToArm < 1.95) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private shouldCrouchForLowPath(dirX: number, dirZ: number, probeDist: number): boolean {
+    const mv = this.actor.movement;
+    const standHit = this.physics.probePathObstacle(
+      mv.pos,
+      dirX,
+      dirZ,
+      probeDist,
+      PHYSICS_CONSTANTS.STAND_HEIGHT,
+      PHYSICS_CONSTANTS.STEP_UP_MAX_GROUNDED,
+      this.crouchPathHitOut,
+      0.06
+    );
+    if (!standHit.hit) return false;
+    if (standHit.minBoxY - mv.pos.y < PHYSICS_CONSTANTS.CROUCH_HEIGHT + 0.04) return false;
+
+    const standHitDist = standHit.dist;
+    const crouchHit = this.physics.probePathObstacle(
+      mv.pos,
+      dirX,
+      dirZ,
+      probeDist,
+      PHYSICS_CONSTANTS.CROUCH_HEIGHT,
+      PHYSICS_CONSTANTS.STEP_UP_MAX_GROUNDED,
+      this.crouchPathHitOut,
+      0.06
+    );
+    return !crouchHit.hit || crouchHit.dist > standHitDist + 0.25;
+  }
+
+  private syncTacticalCrouch(tacticalCrouch: boolean): void {
+    const mv = this.actor.movement;
+    const want =
+      tacticalCrouch ||
+      this.crouchHoldTimer > 0 ||
+      this.hasLowCeilingHere() ||
+      this.shouldDuckIncomingSweeper(mv.pos);
+    mv.setCrouchWanted(want);
+  }
+
   private updateAimToward(worldX: number, worldY: number, worldZ: number): void {
     const selfPos = this.actor.movement.pos;
     const dx = worldX - selfPos.x;
@@ -1868,9 +1973,22 @@ export class NpcAiBrain {
     let dirX = goalX;
     let dirZ = goalZ;
 
-    const activeH = mv.crouching
-      ? PHYSICS_CONSTANTS.CROUCH_HEIGHT
-      : PHYSICS_CONSTANTS.STAND_HEIGHT;
+    const duckForLowPath = this.shouldCrouchForLowPath(
+      goalX,
+      goalZ,
+      Math.min(2.2, Math.max(0.95, dist))
+    );
+    const wantCrouchNow =
+      duckForLowPath ||
+      this.shouldDuckIncomingSweeper(mv.pos) ||
+      this.hasLowCeilingHere() ||
+      this.crouchHoldTimer > 0;
+    mv.setCrouchWanted(wantCrouchNow);
+
+    const activeH =
+      wantCrouchNow || mv.crouching
+        ? PHYSICS_CONSTANTS.CROUCH_HEIGHT
+        : PHYSICS_CONSTANTS.STAND_HEIGHT;
     const probeRange = Math.min(2.35, Math.max(0.85, dist));
     const centerHit = this.physics.probePathObstacle(
       mv.pos,
@@ -1889,6 +2007,8 @@ export class NpcAiBrain {
     const centerClimbableStep =
       centerHitValid &&
       allowClimbJump &&
+      !wantCrouchNow &&
+      !mv.crouching &&
       centerHit.climbable &&
       centerRelBot <= 0.85 &&
       centerRelTop >= 0.34 &&
@@ -2094,6 +2214,8 @@ export class NpcAiBrain {
       const fwdDotDir = Math.sin(mv.currentRotation) * dirX + Math.cos(mv.currentRotation) * dirZ;
       const canJumpStep =
         allowClimbJump &&
+        !wantCrouchNow &&
+        !mv.crouching &&
         !portal.active &&
         !edgeAhead &&
         fwdDotDir > 0.62 &&
@@ -2140,6 +2262,8 @@ export class NpcAiBrain {
 
     const canSprintNow =
       wantSprint &&
+      !wantCrouchNow &&
+      !mv.crouching &&
       !effectiveForceWalk &&
       !portal.active &&
       !edgeAhead &&
@@ -2163,7 +2287,7 @@ export class NpcAiBrain {
     this.actor.intent.sprintHeld = canSprintNow;
     this.updateAimToward(navX, mv.pos.y + 1.4, navZ);
 
-    if (canSprintNow && !mv.crouching) {
+    if (canSprintNow && !wantCrouchNow && !mv.crouching) {
       mv.pressSprint(false, false);
     } else {
       mv.releaseSprint();
@@ -2274,6 +2398,7 @@ export class NpcAiBrain {
       actor.combat.setAttackModeHeld(false);
       mv.releaseSprint();
       this.clearMovementIntent();
+      this.syncTacticalCrouch(true);
       this.escapeClimbTimer = 0;
       this.escapeClimbLadderIndex = -1;
       actor.aiStatusLabel = 'HIDING';
@@ -2363,11 +2488,18 @@ export class NpcAiBrain {
         return;
       }
 
-      // Truly cornered: face threat defensively and slip laterally
+      // Truly cornered: face threat defensively, crouch low, and slip laterally
       actor.aiMood = 'CORNERED';
       actor.aiStatusLabel = 'CORNERED';
       mv.releaseSprint();
       actor.combat.setAttackModeHeld(true);
+      const wantCounterKick =
+        actor.temperament === 'balanced' &&
+        dist < 1.65 &&
+        this.attackCooldown <= 0 &&
+        mv.stamina >= 40 &&
+        actor.combat.punchTimer <= 0.02;
+      this.syncTacticalCrouch(!wantCounterKick);
       const threatYaw = Math.atan2(
         threat.movement.pos.x - mv.pos.x,
         threat.movement.pos.z - mv.pos.z
@@ -2379,13 +2511,7 @@ export class NpcAiBrain {
       actor.intent.moveX = this.strafeSign * 0.85;
       this.updateAimToward(threat.movement.pos.x, threat.movement.pos.y + 1.3, threat.movement.pos.z);
 
-      if (
-        actor.temperament === 'balanced' &&
-        dist < 1.65 &&
-        this.attackCooldown <= 0 &&
-        mv.stamina >= 40 &&
-        actor.combat.punchTimer <= 0.02
-      ) {
+      if (wantCounterKick && !mv.crouching) {
         actor.combat.handleKickAttackPressed(actor.createCombatContext());
         this.attackCooldown = 1.6;
       }
@@ -2437,6 +2563,7 @@ export class NpcAiBrain {
     const { actor } = this;
     const mv = actor.movement;
     mv.releaseSprint();
+    this.syncTacticalCrouch(false);
     this.clearMovementIntent();
 
     const dx = threat.movement.pos.x - mv.pos.x;
@@ -2466,6 +2593,7 @@ export class NpcAiBrain {
     const { actor } = this;
     const mv = actor.movement;
     mv.releaseSprint();
+    this.syncTacticalCrouch(false);
 
     const dx = threat.movement.pos.x - mv.pos.x;
     const dz = threat.movement.pos.z - mv.pos.z;
@@ -2624,6 +2752,7 @@ export class NpcAiBrain {
 
     if (this.roamPauseTimer > 0) {
       this.roamPauseTimer = Math.max(0, this.roamPauseTimer - dt);
+      this.syncTacticalCrouch(false);
       this.clearMovementIntent();
       return;
     }
@@ -2725,12 +2854,14 @@ export class NpcAiBrain {
     if (dy > 2.4) {
       const ladder = this.findNearestLadder(tMv.pos.x, tMv.pos.z);
       if (ladder) {
+        mv.setCrouchWanted(false);
         this.tryMountLadderNear(ladder, 'up', dt);
         return;
       }
     } else if (dy < -2.2 && mv.pos.y > 2.6) {
       const ladder = this.findNearestLadder(mv.pos.x, mv.pos.z);
       if (ladder) {
+        mv.setCrouchWanted(false);
         this.tryMountLadderNear(ladder, 'down', dt);
         return;
       }
@@ -2741,6 +2872,7 @@ export class NpcAiBrain {
     // 2. Respect downed/ragdolled opponent: wait cleanly without walking off ledges
     if (targetIsDown) {
       mv.releaseSprint();
+      this.syncTacticalCrouch(false);
       this.comboFollowupsLeft = 0;
       this.attackCooldown = Math.max(this.attackCooldown, 0.55);
       actor.combat.setAttackModeHeld(distXZ < 3.6);
@@ -2795,6 +2927,7 @@ export class NpcAiBrain {
     const closerMeleeCount = this.countCloserMeleeAttackers(target, allActors, player);
     if (closerMeleeCount >= 2 && target.aiTargetActorId !== actor.id && distXZ < 4.5) {
       mv.releaseSprint();
+      this.syncTacticalCrouch(false);
       actor.combat.setAttackModeHeld(true);
       actor.intent.refYaw = targetYaw;
       actor.intent.aimYaw = targetYaw;
@@ -2841,6 +2974,20 @@ export class NpcAiBrain {
         }
       }
 
+      if (
+        !isLegStrikeType(target.combat.punchType) &&
+        distXZ < 2.25 &&
+        skill >= 0.35 &&
+        this.crouchCooldown <= 0 &&
+        mv.grounded &&
+        !mv.activeLadder &&
+        Math.random() < THREE.MathUtils.lerp(0.18, 0.55, skill)
+      ) {
+        this.crouchHoldTimer = 0.48;
+        this.crouchCooldown = 1.85;
+        mv.setCrouchWanted(true);
+      }
+
       this.guardHoldTimer = heavy
         ? THREE.MathUtils.lerp(0.22, 0.72, skill)
         : THREE.MathUtils.lerp(0.16, 0.54, skill);
@@ -2849,6 +2996,9 @@ export class NpcAiBrain {
 
     // 4. Chase target when outside close melee range (with skilled flank/closing roll)
     if (distXZ > 2.55) {
+      if (distXZ > 3.2) {
+        this.crouchHoldTimer = 0;
+      }
       if (
         skill >= 0.45 &&
         distXZ <= 3.35 &&
@@ -2875,6 +3025,8 @@ export class NpcAiBrain {
 
     // 5. Close-quarters melee engagement & stamina management
     mv.releaseSprint();
+    const matchCrouch = tMv.crouching && distXZ < 2.2 && skill >= 0.25;
+    this.syncTacticalCrouch(matchCrouch);
     actor.intent.refYaw = targetYaw;
     actor.intent.aimYaw = targetYaw;
 
@@ -2978,7 +3130,7 @@ export class NpcAiBrain {
       const cCtx = actor.createCombatContext();
       this.counterWindowTimer = 0;
 
-      const canUseKick = !lowStaminaMode && mv.stamina >= 92;
+      const canUseKick = !mv.crouching && !lowStaminaMode && mv.stamina >= 92;
       const kickMidChance = THREE.MathUtils.lerp(0.10, 0.42, skill);
       const kickGuardBreakChance = THREE.MathUtils.lerp(0.05, 0.36, skill);
       const useKick =

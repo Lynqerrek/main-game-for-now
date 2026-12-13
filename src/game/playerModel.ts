@@ -29,16 +29,6 @@ export interface PlayerRig {
   skeleton: THREE.Skeleton;
   skinnedMeshes: THREE.SkinnedMesh[];
   applyBodyStats: (muscle: number, fat: number) => void;
-  getDuffelRestOffset: (out: THREE.Vector3) => void;
-  updateDuffelPhysics: (
-    pitch: number,
-    roll: number,
-    yaw: number,
-    bounceY: number,
-    swayX: number,
-    swayZ: number,
-    worldResolved?: boolean
-  ) => void;
   dispose: () => void;
 }
 
@@ -145,18 +135,6 @@ function makeClosedLathe(
     phiStart,
     phiLength
   );
-}
-
-function sampleLatheProfileRadius(points: ProfilePt[], y: number): number {
-  if (y <= points[0][1]) return points[0][0];
-  for (let i = 1; i < points.length; i++) {
-    const [r0, y0] = points[i - 1];
-    const [r1, y1] = points[i];
-    if (y <= y1) {
-      return THREE.MathUtils.lerp(r0, r1, (y - y0) / Math.max(1e-5, y1 - y0));
-    }
-  }
-  return points[points.length - 1][0];
 }
 
 function captureBasePositions(geo: THREE.BufferGeometry): Float32Array {
@@ -469,82 +447,6 @@ function createRigScaffold(
   return { trackGeo, stdMat, addMesh, addSkinned, skinnedMeshes, joints, finalize };
 }
 
-/**
- * Builds or updates in-place a closed, flat-profile webbing strap mesh hugging a curved 3D path around the torso.
- */
-const _strapTang = new THREE.Vector3();
-const _strapOut = new THREE.Vector3();
-const _strapBinorm = new THREE.Vector3();
-const _strapCenter = new THREE.Vector3();
-
-function updateClosedStrapGeometry(
-  geo: THREE.BufferGeometry,
-  curve: THREE.CatmullRomCurve3,
-  halfWidth: number,
-  halfThickness: number,
-  segments = 56
-): void {
-  let posAttr = geo.getAttribute('position') as THREE.BufferAttribute | undefined;
-  const expectedVerts = segments * 4;
-  if (!posAttr || posAttr.count !== expectedVerts) {
-    const positions = new Float32Array(expectedVerts * 3);
-    const indices: number[] = [];
-    for (let i = 0; i < segments; i++) {
-      const next = (i + 1) % segments;
-      const b0 = i * 4;
-      const b1 = next * 4;
-      for (let s = 0; s < 4; s++) {
-        const sNext = (s + 1) % 4;
-        const v0 = b0 + s, v1 = b0 + sNext, v2 = b1 + sNext, v3 = b1 + s;
-        indices.push(v0, v1, v2, v0, v2, v3);
-      }
-    }
-    posAttr = new THREE.BufferAttribute(positions, 3);
-    geo.setAttribute('position', posAttr);
-    geo.setIndex(indices);
-  }
-
-  const arr = posAttr.array as Float32Array;
-  let ptr = 0;
-  for (let i = 0; i < segments; i++) {
-    curve.getPointAt(i / segments, _strapCenter);
-    curve.getTangentAt(i / segments, _strapTang).normalize();
-    _strapOut.set(_strapCenter.x, _strapCenter.y * 0.35, _strapCenter.z);
-    if (_strapOut.lengthSq() < 1e-4) _strapOut.set(0, 1, 0);
-    _strapOut.normalize().addScaledVector(_strapTang, -_strapOut.dot(_strapTang)).normalize();
-    _strapBinorm.crossVectors(_strapTang, _strapOut).normalize();
-
-    const bx = _strapBinorm.x * halfWidth;
-    const by = _strapBinorm.y * halfWidth;
-    const bz = _strapBinorm.z * halfWidth;
-    const ox = _strapOut.x * halfThickness;
-    const oy = _strapOut.y * halfThickness;
-    const oz = _strapOut.z * halfThickness;
-    const cx = _strapCenter.x;
-    const cy = _strapCenter.y;
-    const cz = _strapCenter.z;
-
-    arr[ptr++] = cx + bx + ox;
-    arr[ptr++] = cy + by + oy;
-    arr[ptr++] = cz + bz + oz;
-
-    arr[ptr++] = cx - bx + ox;
-    arr[ptr++] = cy - by + oy;
-    arr[ptr++] = cz - bz + oz;
-
-    arr[ptr++] = cx - bx - ox;
-    arr[ptr++] = cy - by - oy;
-    arr[ptr++] = cz - bz - oz;
-
-    arr[ptr++] = cx + bx - ox;
-    arr[ptr++] = cy + by - oy;
-    arr[ptr++] = cz + bz - oz;
-  }
-
-  posAttr.needsUpdate = true;
-  geo.computeVertexNormals();
-}
-
 export interface PlayerRigStyleOptions {
   skinColor?: number;
   headTint?: number;
@@ -556,7 +458,6 @@ export interface PlayerRigStyleOptions {
   capColor?: number;
   capBrimUnderColor?: number;
   hairColor?: number;
-  showDuffel?: boolean;
   showCap?: boolean;
   showShades?: boolean;
 }
@@ -570,7 +471,6 @@ export function createPlayerRig(
   const { pelvis, chest, head, leftHand, rightHand, leftFoot, rightFoot, leftShoulder, rightShoulder, leftHip, rightHip } = joints;
 
   const skinHex = style?.skinColor ?? 0x865439;
-  const showDuffel = style?.showDuffel !== false;
   const showCap = style?.showCap !== false;
   const showShades = style?.showShades !== false;
 
@@ -611,13 +511,7 @@ export function createPlayerRig(
   const capMat = stdMat({ color: style?.capColor ?? 0x193d2d, roughness: 0.82, metalness: 0.02 });
   const capBrimUnderMat = stdMat({ color: style?.capBrimUnderColor ?? 0x10271d, roughness: 0.88, metalness: 0.0 });
   const capLogoMat = stdMat({ map: textures.capBack, color: 0xffffff, roughness: 0.82, metalness: 0.02 });
-  const duffelMat = stdMat({ map: textures.duffel, bumpMap: textures.duffelBump, bumpScale: 0.0075, color: 0xffffff, roughness: 0.74, metalness: 0.05 });
-  const duffelLeatherMat = stdMat({ color: 0x0e1013, roughness: 0.42, metalness: 0.08 });
-  const duffelWebbingMat = stdMat({ color: 0x090a0c, roughness: 0.84, metalness: 0.03 });
-  const duffelRubberMat = stdMat({ color: 0x111215, roughness: 0.9, metalness: 0.02 });
-  const brassMat = stdMat({ color: 0x2d323a, roughness: 0.28, metalness: 0.86 });
-  const zipperPullMat = stdMat({ color: 0x626872, roughness: 0.24, metalness: 0.9 });
-  const strapMat = stdMat({ color: 0x101216, roughness: 0.78, metalness: 0.04 });
+  const beltKeeperMat = stdMat({ color: 0x0e1013, roughness: 0.42, metalness: 0.08 });
   const hairMat = stdMat({ color: style?.hairColor ?? 0x161210, roughness: 0.92, metalness: 0.0 });
 
   // Pelvis / Jeans Seat / Belt / Boxer Waistband
@@ -657,7 +551,7 @@ export function createPlayerRig(
   addMesh(buckleGroup, new THREE.BoxGeometry(0.054, 0.04, 0.014), silverMat);
   addMesh(buckleGroup, new THREE.BoxGeometry(0.036, 0.024, 0.016), beltMat);
   addMesh(buckleGroup, new THREE.BoxGeometry(0.024, 0.006, 0.018), silverMat, { pos: [-0.008, 0, 0] });
-  addMesh(buckleGroup, new THREE.BoxGeometry(0.014, 0.044, 0.018), duffelLeatherMat, { pos: [-0.036, 0, 0] });
+  addMesh(buckleGroup, new THREE.BoxGeometry(0.014, 0.044, 0.018), beltKeeperMat, { pos: [-0.036, 0, 0] });
 
   const waistbandGroup = new THREE.Group();
   waistbandGroup.name = 'WaistbandGroup';
@@ -697,108 +591,10 @@ export function createPlayerRig(
     { name: 'UpperTraps', scale: [1.0, 0.88, 0.72], pos: [0, 0.248, -0.004], cast: true }
   );
 
-  // Duffel Bag + Crossbody Strap (Realistic Matte-Black Tactical Duffel)
-  const duffelGroup = new THREE.Group();
-  duffelGroup.name = 'DuffelGroup';
-  duffelGroup.visible = showDuffel;
-  chest.add(duffelGroup);
-
-  const bagPivot = new THREE.Group();
-  bagPivot.name = 'DuffelPivot';
-  bagPivot.position.set(-0.02, -0.05, -0.22);
-  bagPivot.rotation.z = 0.24;
-  duffelGroup.add(bagPivot);
-
-  const bagBarrelProfile: ProfilePt[] = [
-    [0.0, -0.232], [0.072, -0.228], [0.098, -0.214], [0.107, -0.186], [0.114, -0.115],
-    [0.117, 0.0], [0.114, 0.115], [0.107, 0.186], [0.098, 0.214], [0.072, 0.228], [0.0, 0.232],
-  ];
-  addMesh(bagPivot, makeClosedLathe(bagBarrelProfile, 28), duffelMat, {
-    name: 'DuffelBody', rot: [0, 0, Math.PI / 2], scale: [0.96, 1, 0.90], cast: true, receive: true,
-  });
-
-  // Top storm-flap welt & dual zipper sliders
-  addMesh(bagPivot, new THREE.BoxGeometry(0.36, 0.012, 0.032), duffelLeatherMat, {
-    pos: [0, 0.109, -0.004], cast: true,
-  });
-  for (const side of [-1, 1] as const) {
-    // Reinforced endcap panels & double piping rings
-    addMesh(bagPivot, new THREE.CylinderGeometry(0.102, 0.094, 0.026, 22), duffelLeatherMat, {
-      rot: [0, 0, Math.PI / 2], scale: [0.96, 1, 0.90], pos: [side * 0.224, 0, 0], cast: true,
-    });
-    addMesh(bagPivot, new THREE.CylinderGeometry(0.068, 0.068, 0.014, 18), duffelWebbingMat, {
-      rot: [0, 0, Math.PI / 2], scale: [0.96, 1, 0.90], pos: [side * 0.234, 0, 0], cast: true,
-    });
-    addMesh(bagPivot, new THREE.TorusGeometry(0.106, 0.0065, 8, 24), duffelLeatherMat, {
-      rot: [0, Math.PI / 2, 0], scale: [0.90, 0.96, 1], pos: [side * 0.208, 0, 0],
-    });
-    // Cinch webbing wrap bands + side-release buckles
-    addMesh(bagPivot, new THREE.TorusGeometry(0.114, 0.0086, 6, 24), duffelWebbingMat, {
-      rot: [0, Math.PI / 2, 0], scale: [0.90, 0.96, 0.56], pos: [side * 0.104, 0, 0], cast: true,
-    });
-    addMesh(bagPivot, new THREE.BoxGeometry(0.024, 0.020, 0.014), brassMat, {
-      pos: [side * 0.104, 0.028, -0.103], rot: [-0.22, 0, 0],
-    });
-    // Leather D-ring anchor tabs + gunmetal D-rings + swivel snap hooks
-    addMesh(bagPivot, new THREE.BoxGeometry(0.028, 0.028, 0.013), duffelLeatherMat, {
-      pos: [side * 0.195, 0.044, 0.078], rot: [0, side * 0.45, 0],
-    });
-    addMesh(bagPivot, new THREE.TorusGeometry(0.016, 0.0044, 8, 14), brassMat, {
-      pos: [side * 0.195, 0.056, 0.080], rot: [0, side * 0.45, 0],
-    });
-    addMesh(bagPivot, new THREE.BoxGeometry(0.016, 0.025, 0.012), brassMat, {
-      pos: [side * 0.188, 0.068, 0.086], rot: [0, 0, -side * 0.35],
-    });
-    // Top zipper pull tabs
-    addMesh(bagPivot, new THREE.BoxGeometry(0.011, 0.007, 0.026), zipperPullMat, {
-      pos: [side * 0.022, 0.114, -0.005], rot: [0.18, side * 0.36, 0],
-    });
-    // Bottom protective rubber scuff skids
-    addMesh(bagPivot, new THREE.BoxGeometry(0.28, 0.012, 0.024), duffelRubberMat, {
-      pos: [0, -0.107, side * 0.042], cast: true,
-    });
-  }
-
-  // Contoured rear cargo pocket with leather storm-flap & twin compression buckles
-  addMesh(bagPivot, new THREE.BoxGeometry(0.196, 0.108, 0.026), duffelMat, { pos: [0, -0.010, -0.096], cast: true });
-  addMesh(bagPivot, new THREE.BoxGeometry(0.202, 0.022, 0.030), duffelLeatherMat, { pos: [0, 0.040, -0.097], rot: [-0.12, 0, 0], cast: true });
-  addMesh(bagPivot, new THREE.BoxGeometry(0.030, 0.013, 0.007), zipperPullMat, { pos: [0, 0.014, -0.111] });
-  for (const px of [-0.062, 0.062]) {
-    addMesh(bagPivot, new THREE.BoxGeometry(0.016, 0.056, 0.008), duffelWebbingMat, { pos: [px, 0.006, -0.110] });
-    addMesh(bagPivot, new THREE.BoxGeometry(0.020, 0.016, 0.010), brassMat, { pos: [px, -0.014, -0.111] });
-  }
-  // Dual stitched carry handles & padded leather grip clasp
-  for (const hz of [-0.044, 0.044]) {
-    addMesh(bagPivot, new THREE.TorusGeometry(0.052, 0.0082, 8, 16, Math.PI), duffelWebbingMat, {
-      pos: [0, 0.094, hz], rot: [hz > 0 ? 0.18 : -0.18, 0, 0], cast: true,
-    });
-  }
-  addMesh(bagPivot, new THREE.CylinderGeometry(0.0155, 0.0155, 0.078, 12), duffelLeatherMat, {
-    rot: [0, 0, Math.PI / 2], pos: [0, 0.144, 0], cast: true,
-  });
-
-  const crossbodyStrap = addMesh(duffelGroup, new THREE.BufferGeometry(), strapMat, { name: 'CrossbodyStrap', cast: true });
-  const strapBuckle = addMesh(duffelGroup, new THREE.BoxGeometry(0.050, 0.030, 0.020), brassMat, { name: 'StrapBuckle' });
-  const strapShoulderPad = addMesh(duffelGroup, new THREE.BoxGeometry(0.054, 0.155, 0.018), duffelLeatherMat, { name: 'StrapShoulderPad', cast: true });
-
-  let baseBagZ = -0.22;
-  const strapCtrlPts: THREE.Vector3[] = Array.from({ length: 12 }, () => new THREE.Vector3());
-  const strapCurve = new THREE.CatmullRomCurve3(strapCtrlPts, true, 'centripetal', 0.4);
-  const bucklePosTmp = new THREE.Vector3();
-  const buckleTangTmp = new THREE.Vector3();
-  const buckleOutTmp = new THREE.Vector3();
-  const buckleSideTmp = new THREE.Vector3();
-  const buckleRotMat = new THREE.Matrix4();
-
   interface TorsoMorphParams {
     chestW: number; chestD: number; bellyW: number; bellyD: number;
     skinny: number; fitTone: number; fitPeak: number; heavy: number; obese: number;
   }
-
-  let cachedMorph: TorsoMorphParams = {
-    chestW: 1.04, chestD: 0.74, bellyW: 0.95, bellyD: 0.72,
-    skinny: 0, fitTone: 0.2, fitPeak: 0.22, heavy: 0, obese: 0,
-  };
 
   const evaluateTorsoVertex = (
     bx: number, byInChest: number, bz: number, mp: TorsoMorphParams, out: THREE.Vector3
@@ -842,90 +638,6 @@ export function createPlayerRig(
     x += Math.sign(bx) * ((mp.heavy * 0.026 + mp.obese * 0.018) * gutBand * Math.pow(absNx, 1.4) * (1 - Math.max(0, -nz) * 0.42));
 
     return out.set(x, y, z);
-  };
-
-  const strapSampleTmp = new THREE.Vector3();
-  const torsoPointInto = (out: THREE.Vector3, y: number, theta: number, pad: number): THREE.Vector3 => {
-    const cRad = sampleLatheProfileRadius(CHEST_PROFILE, y);
-    const aRad = sampleLatheProfileRadius(abdomenProfile, y + 0.22);
-    const baseR = THREE.MathUtils.lerp(aRad, cRad, THREE.MathUtils.smoothstep(y, -0.04, 0.05));
-    evaluateTorsoVertex(baseR * Math.sin(theta), y, baseR * Math.cos(theta), cachedMorph, strapSampleTmp);
-    const radLen = Math.hypot(strapSampleTmp.x, strapSampleTmp.z) || 1;
-    return out.set(
-      strapSampleTmp.x + (strapSampleTmp.x / radLen) * pad,
-      y,
-      strapSampleTmp.z + (strapSampleTmp.z / radLen) * pad
-    );
-  };
-
-  const placeStrapAttach = (mesh: THREE.Mesh, u: number, outOffset: number) => {
-    strapCurve.getPointAt(u, bucklePosTmp);
-    strapCurve.getTangentAt(u, buckleTangTmp).normalize();
-    buckleOutTmp.set(bucklePosTmp.x, 0.05, bucklePosTmp.z).normalize();
-    buckleSideTmp.crossVectors(buckleTangTmp, buckleOutTmp).normalize();
-    buckleRotMat.makeBasis(buckleSideTmp, buckleTangTmp, buckleOutTmp);
-    mesh.position.copy(bucklePosTmp).addScaledVector(buckleOutTmp, outOffset);
-    mesh.quaternion.setFromRotationMatrix(buckleRotMat);
-  };
-
-  const syncStrapToBag = (bagShiftX = 0, bagShiftY = 0, bagShiftZ = 0, bagRollDyn = 0) => {
-    bagPivot.updateMatrix();
-    strapCtrlPts[7].set(-0.195, 0.056, 0.078).applyMatrix4(bagPivot.matrix);
-    strapCtrlPts[8].set(0, 0.04, 0.104).applyMatrix4(bagPivot.matrix);
-    strapCtrlPts[9].set(0.195, 0.056, 0.078).applyMatrix4(bagPivot.matrix);
-
-    const strapPullX = bagShiftX * 0.34 - bagRollDyn * 0.022;
-    const strapPullY = bagShiftY * 0.38;
-    const strapPullZ = Math.min(0.02, bagShiftZ) * 0.32;
-    torsoPointInto(strapCtrlPts[0], 0.256 + strapPullY * 0.35, 0.56 * Math.PI, 0.014);
-    torsoPointInto(strapCtrlPts[1], 0.215 + strapPullY * 0.3, 0.26 * Math.PI, 0.009);
-    strapCtrlPts[1].x += strapPullX * 0.38;
-    torsoPointInto(strapCtrlPts[2], 0.145 + strapPullY * 0.28, 0.08 * Math.PI, 0.009);
-    strapCtrlPts[2].x += strapPullX * 0.62;
-    torsoPointInto(strapCtrlPts[3], 0.065 + strapPullY * 0.28, -0.14 * Math.PI, 0.009);
-    strapCtrlPts[3].x += strapPullX * 0.68;
-    torsoPointInto(strapCtrlPts[4], -0.015 + strapPullY * 0.38, -0.36 * Math.PI, 0.01);
-    torsoPointInto(strapCtrlPts[5], -0.075 + strapPullY * 0.58, -0.56 * Math.PI, 0.011);
-    torsoPointInto(strapCtrlPts[6], -0.095 + strapPullY * 0.78, -0.78 * Math.PI, 0.013);
-    strapCtrlPts[6].z += strapPullZ * 0.65;
-    torsoPointInto(strapCtrlPts[10], 0.165 + strapPullY * 0.58, 0.78 * Math.PI, 0.011);
-    strapCtrlPts[10].z += strapPullZ * 0.55;
-    torsoPointInto(strapCtrlPts[11], 0.238 + strapPullY * 0.35, 0.68 * Math.PI, 0.013);
-
-    updateClosedStrapGeometry(crossbodyStrap.geometry, strapCurve, 0.019, 0.0065, 56);
-    placeStrapAttach(strapBuckle, 0.125, 0.004);
-    placeStrapAttach(strapShoulderPad, 0.955, 0.001);
-  };
-
-  const getDuffelRestOffset = (out: THREE.Vector3) => {
-    out.set(-0.02, -0.05, baseBagZ);
-  };
-
-  const updateDuffelPhysics = (
-    pitch: number,
-    roll: number,
-    yaw: number,
-    bounceY: number,
-    swayX: number,
-    swayZ: number,
-    worldResolved = false
-  ) => {
-    if (!showDuffel) return;
-    const safeSwayZ = worldResolved
-      ? swayZ
-      : Math.min(0.008, swayZ) - (Math.abs(pitch) * 0.045 + Math.abs(yaw) * 0.038);
-    bagPivot.position.set(-0.02 + swayX, -0.05 + bounceY, baseBagZ + safeSwayZ);
-    bagPivot.rotation.set(pitch, yaw, 0.14 + roll, 'YXZ');
-    syncStrapToBag(swayX, bounceY, safeSwayZ, roll);
-  };
-
-  const rebuildDuffelStrap = (morph: TorsoMorphParams, bagZ: number) => {
-    cachedMorph = morph;
-    baseBagZ = bagZ;
-    if (!showDuffel) return;
-    bagPivot.position.set(-0.02, -0.05, baseBagZ);
-    bagPivot.rotation.set(0, 0, 0.14, 'YXZ');
-    syncStrapToBag(0, 0, 0, 0);
   };
 
   // Neck & Head + Shades + Cornrows + Cap
@@ -1111,11 +823,6 @@ export function createPlayerRig(
     morphTorsoPart(chestGeo, chestBaseLocalPos, 0, chestRadialSegs, CHEST_PROFILE.length);
     morphTorsoPart(abdomenGeo, abdomenBaseLocalPos, -0.22, abdomenRadialSegs, abdomenProfile.length);
 
-    torsoPointInto(morphTmp, -0.05, Math.PI, 0);
-    const backLowerZ = morphTmp.z;
-    torsoPointInto(morphTmp, 0.15, Math.PI, 0);
-    rebuildDuffelStrap(morphParams, Math.min(backLowerZ, morphTmp.z) - 0.096);
-
     const hipWScale = 1 - skinny * 0.1 + heavy * 0.36 + obese * 0.08 + fitPeak * 0.03;
     const hipDScale = 1 - skinny * 0.11 + heavy * 0.42 + obese * 0.12;
     const waistZShift = heavy * 0.016 + obese * 0.008;
@@ -1271,8 +978,6 @@ export function createPlayerRig(
     skeleton,
     skinnedMeshes,
     applyBodyStats,
-    getDuffelRestOffset,
-    updateDuffelPhysics,
     dispose,
   };
 }

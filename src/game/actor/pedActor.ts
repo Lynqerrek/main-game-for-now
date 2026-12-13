@@ -61,7 +61,6 @@ export interface PedActorConfig {
   style?: PlayerRigStyleOptions;
   muscle: number;
   fat: number;
-  hasDuffelBag: boolean;
   showOverheadHud: boolean;
   infiniteHealth?: boolean;
   infiniteStamina?: boolean;
@@ -104,7 +103,6 @@ export class PedActor {
   public readonly bravery: number;
   public combatSkill = 0.5;
   public combatSkillTier: NpcCombatSkillTier = 'SCRAPPER';
-  public readonly hasDuffelBag: boolean;
   public readonly showOverheadHud: boolean;
 
   private readonly explicitCombatSkill?: number;
@@ -235,7 +233,6 @@ export class PedActor {
     this.baseOutgoingDamageMult = cfg.outgoingDamageMult ?? 1.0;
     this.baseOutgoingBalanceMult = cfg.outgoingBalanceMult ?? 1.0;
 
-    this.hasDuffelBag = cfg.hasDuffelBag;
     this.showOverheadHud = cfg.showOverheadHud;
     this.physics = cfg.physics;
     this.ragdollEngine = cfg.ragdollEngine;
@@ -268,10 +265,7 @@ export class PedActor {
     this.movement.aimingRotation = this.spawnYaw;
     this.movement.initHealth(this.settings.muscle, this.settings.fat);
 
-    this.rig = createPlayerRig(cfg.textures, {
-      ...cfg.style,
-      showDuffel: cfg.hasDuffelBag,
-    });
+    this.rig = createPlayerRig(cfg.textures, cfg.style);
     this.rig.applyBodyStats(this.settings.muscle, this.settings.fat);
     this.rig.joints.root.position.copy(this.movement.pos);
     this.rig.joints.root.rotation.y = this.movement.currentRotation;
@@ -649,9 +643,6 @@ export class PedActor {
     const renderY = this.movement.getRenderY();
 
     if (this.movement.ragdollState.active) {
-      if (this.hasDuffelBag) {
-        this.physics.stepDuffelBag(this.rig, dt, undefined, 0, true);
-      }
       return;
     }
 
@@ -728,16 +719,6 @@ export class PedActor {
     aInput.hitReactionHigh = this.movement.hitReactionHigh;
 
     updatePlayerAnimation(this.rig.joints, this.animRuntime, aInput);
-
-    if (this.hasDuffelBag) {
-      this.physics.stepDuffelBag(
-        this.rig,
-        dt,
-        this.movement.vel,
-        this.movement.lastYawRate,
-        false
-      );
-    }
   }
 
   public reviveInPlace(): void {
@@ -813,9 +794,6 @@ export class PedActor {
     this.rig.joints.root.position.copy(this.movement.pos);
     this.rig.joints.root.rotation.set(0, this.movement.currentRotation, 0);
     this.animRuntime = createAnimRuntime();
-    if (this.hasDuffelBag) {
-      this.physics.resetDuffelBag();
-    }
 
     this.dummy.x = this.spawnPos.x;
     this.dummy.z = this.spawnPos.z;
@@ -847,6 +825,7 @@ export class PedActor {
     if (this.movement.exhaustedTimer > 0) return 'EXHAUSTED';
     if (this.combat.punchTimer > 0) return 'STRIKING';
     if (this.aiStatusLabel) return this.aiStatusLabel;
+    if (this.movement.crouching && !this.combat.attackModeActive) return 'CROUCHING';
     if (this.combat.attackModeActive) return 'GUARD / FIGHT';
     const baseTag = this.role === 'civilian_npc' ? 'PED' : 'CHILL';
     return `${baseTag} · ${this.combatSkillTier}`;

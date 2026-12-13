@@ -604,6 +604,14 @@ export class MovementEngine implements MovementRuntimeState {
     }
   }
 
+  public setCrouchWanted(wanted: boolean): void {
+    if (this.ragdollState.active || this.wasted) {
+      this.crouchWanted = false;
+      return;
+    }
+    this.crouchWanted = wanted;
+  }
+
   public queueManualRagdoll(playerRagdoll: ActiveHumanoidRagdoll): void {
     if (!this.ragdollState.active || playerRagdoll.mode === 'GET_UP') {
       this.manualRagdollQueued = true;
