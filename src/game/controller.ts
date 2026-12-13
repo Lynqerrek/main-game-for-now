@@ -1716,8 +1716,7 @@ export class SanAndreasController {
       if (
         !anyGroupActivity &&
         !this.playerActor.movement.wasted &&
-        (pCombat.attackModeActive ||
-          pCombat.punchTimer > 0 ||
+        (pCombat.punchTimer > 0 ||
           nowPerfSec - this.playerActor.lastHitTimestamp < 5.0 ||
           nowPerfSec - this.playerActor.lastKnockdownTimestamp < 5.0 ||
           this.worldTimeSec - this.playerReputation.lastPlayerAttackedTime < 6.0 ||

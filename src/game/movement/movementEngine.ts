@@ -532,6 +532,10 @@ export class MovementEngine implements MovementRuntimeState {
     );
   }
 
+  public holdSprint(): void {
+    this.sprintHeld = true;
+  }
+
   public releaseSprint(): void {
     this.sprintHeld = false;
   }

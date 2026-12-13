@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { PHYSICS_CONSTANTS } from '../physics';
 import {
   clearMovementIntent,
+  isActorFacingPoint,
   NpcBrainState,
   shortestAngleDiff,
   updateAimToward,
@@ -269,7 +270,14 @@ export class NpcBehaviorSystem {
           state.pathHitOut,
           0.04
         );
-        actor.combat.setAttackModeHeld(threat.combat.attackModeActive);
+        const threatTargetingMe =
+          threat.combat.punchTimer > 0 ||
+          threat.aiTargetActorId === actor.id ||
+          (threat.combat.attackModeActive &&
+            (threat.combat.lockedTargetDummy
+              ? threat.combat.lockedTargetDummy.id === actor.id
+              : isActorFacingPoint(threat, mv.pos.x, mv.pos.z, 0.88)));
+        actor.combat.setAttackModeHeld(threatTargetingMe);
         actor.intent.walkHeld = true;
         actor.intent.moveZ = cliff || (wall.hit && wall.dist < 0.55) ? 0 : -0.75;
         actor.intent.moveX = state.strafeSign * 0.28;

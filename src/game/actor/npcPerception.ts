@@ -632,12 +632,9 @@ export class NpcPerceptionSystem {
       }
     }
 
-    // 3. For Grove homies, also lock onto whoever CJ is currently fighting or struck recently
+    // 3. For Grove homies, also lock onto whoever CJ is currently attacking or struck recently (not merely holding guard)
     if (actor.groupId === 'player_grove' && !player.movement.wasted) {
-      if (
-        (player.combat.attackModeActive || player.combat.punchTimer > 0) &&
-        player.combat.lockedTargetDummy
-      ) {
+      if (player.combat.punchTimer > 0 && player.combat.lockedTargetDummy) {
         addHostile(findActorById(player.combat.lockedTargetDummy.id, allActors, actorById));
       }
       if (
@@ -782,6 +779,32 @@ export class NpcPerceptionSystem {
     const isBallas = actor.groupId === 'ballas_crew';
     if (!isPlayerGrove && !isBallas) return;
     if (actor.aiMood === 'COMBAT' || state.easeUpTimer > 0) return;
+
+    // If CJ is just holding guard (not punching), homies stay aware/on-guard toward CJ's target without starting a fight
+    if (
+      isPlayerGrove &&
+      !player.movement.wasted &&
+      player.combat.attackModeActive &&
+      player.combat.punchTimer <= 0 &&
+      actor.temperament !== 'timid' &&
+      player.movement.pos.distanceTo(actor.movement.pos) < 12.0
+    ) {
+      const locked = player.combat.lockedTargetDummy
+        ? findActorById(player.combat.lockedTargetDummy.id, allActors, shared?.actorById)
+        : null;
+      if (
+        locked &&
+        !locked.movement.wasted &&
+        locked.postKoPeaceTimer <= 0 &&
+        !isFriendlyActor(actor, locked) &&
+        locked.movement.pos.distanceTo(actor.movement.pos) < 12.0
+      ) {
+        state.threatActorId = locked.id;
+        state.waryTimer = Math.max(state.waryTimer, 1.2);
+        actor.aiStatusLabel = 'ON GUARD';
+      }
+    }
+
     if (shared && !shared.anyGroupActivity) return;
 
     const hostiles = this.collectCrewHostiles(
@@ -1067,7 +1090,9 @@ export class NpcPerceptionSystem {
       const guardingAtMe =
         d < 4.1 &&
         maybeGuard &&
-        isActorFacingPoint(other, mv.pos.x, mv.pos.z, 0.68);
+        (other.combat.lockedTargetDummy
+          ? other.combat.lockedTargetDummy.id === actor.id
+          : isActorFacingPoint(other, mv.pos.x, mv.pos.z, 0.88));
 
       let chargingAtMe = false;
       if (maybeCharge) {
@@ -1123,7 +1148,9 @@ export class NpcPerceptionSystem {
     const otherGuardingAtMe =
       bestProvokerDist < 4.1 &&
       (bestProvoker.combat.attackModeActive || bestProvoker.combat.punchTimer > 0) &&
-      isActorFacingPoint(bestProvoker, mv.pos.x, mv.pos.z, 0.68);
+      (bestProvoker.combat.lockedTargetDummy
+        ? bestProvoker.combat.lockedTargetDummy.id === actor.id
+        : isActorFacingPoint(bestProvoker, mv.pos.x, mv.pos.z, 0.88));
 
     const muscleDiff = (bestProvoker.settings.muscle - actor.settings.muscle) / 100;
     const fear = this.computeFearScore(bestProvoker, allActors, reputation);
@@ -1155,7 +1182,9 @@ export class NpcPerceptionSystem {
         }
       }
     } else if (actor.temperament === 'aggressive') {
-      const pressingFace = bestProvokerDist < 2.25 && otherGuardingAtMe;
+      const activeAggression =
+        bestProvoker.combat.punchTimer > 0 || bestProvoker.aiMood === 'COMBAT';
+      const pressingFace = bestProvokerDist < 2.25 && otherGuardingAtMe && activeAggression;
 
       if (pressingFace) {
         state.threatActorId = bestProvoker.id;
@@ -1176,6 +1205,14 @@ export class NpcPerceptionSystem {
         state.npcFrictionTimer = Math.max(0, state.npcFrictionTimer - dt * 1.2);
         if (state.confrontHostileTimer > 0) {
           state.confrontHostileTimer = Math.max(0, state.confrontHostileTimer - dt);
+        }
+        // Merely holding guard makes aggressive NPCs aware/wary, not angry/hostile
+        if (bestProvokerDist < 4.6 && otherGuardingAtMe) {
+          state.threatActorId = bestProvoker.id;
+          state.waryTimer = Math.max(state.waryTimer, 2.5);
+          if (!actor.aiStatusLabel || actor.aiStatusLabel === 'CONFRONTING') {
+            actor.aiStatusLabel = 'WARY';
+          }
         }
       }
     }

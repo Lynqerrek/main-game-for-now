@@ -209,7 +209,7 @@ export class NpcNavigationSystem {
     const span = Math.abs(ladder.topY - ladder.baseY);
     const awayFromEnds = mv.pos.y > ladder.baseY + 1.4 && mv.pos.y < ladder.topY - 1.4;
     if (!state.conservingStamina && mv.stamina >= 100 && span > 4.0 && awayFromEnds) {
-      mv.pressSprint(false, true);
+      mv.holdSprint();
     } else {
       mv.releaseSprint();
     }
@@ -761,7 +761,7 @@ export class NpcNavigationSystem {
     updateAimToward(state, navX, mv.pos.y + 1.4, navZ);
 
     if (canSprintNow && !wantCrouchNow && !mv.crouching) {
-      mv.pressSprint(false, false);
+      mv.holdSprint();
     } else {
       mv.releaseSprint();
     }
