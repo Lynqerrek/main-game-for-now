@@ -7,7 +7,7 @@ import {
 } from '../animation';
 import { CombatContext, CombatEngine } from '../combat';
 import { resetPlayerJointsToRest } from '../locomotion/animBaker';
-import { MovementEngine, MovementStepContext } from '../movement';
+import { MAX_STAMINA, MovementEngine, MovementStepContext } from '../movement';
 import { PHYSICS_CONSTANTS, PhysicsEngine } from '../physics';
 import { createPlayerRig, PlayerRig, PlayerRigStyleOptions } from '../playerModel';
 import { ActiveHumanoidRagdoll, RagdollEngine, RecoveryIkState } from '../ragdoll';
@@ -836,7 +836,7 @@ export class PedActor {
 
     const ragActive = this.movement.ragdollState.active;
     const mode = ragActive ? this.ragdoll.mode : 'CALM';
-    const staminaPct = Math.round((this.movement.stamina / 240) * 20) * 5;
+    const staminaPct = Math.round((this.movement.stamina / MAX_STAMINA) * 20) * 5;
     const actionTag = this.getHudActionTag();
     if (
       mode !== this.lastHudMode ||
@@ -876,7 +876,7 @@ export class PedActor {
     const ragActive = this.movement.ragdollState.active;
     const mode = ragActive ? this.ragdoll.mode : 'CALM';
     const hpCur = Math.max(0, Math.ceil(this.dummy.health));
-    const staminaPct = Math.round((this.movement.stamina / 240) * 20) * 5;
+    const staminaPct = Math.round((this.movement.stamina / MAX_STAMINA) * 20) * 5;
     const actionTag = this.getHudActionTag();
     if (
       !force &&
@@ -896,7 +896,7 @@ export class PedActor {
 
     const ctx = this.hpCtx;
     const hpRatio = THREE.MathUtils.clamp(this.dummy.health / Math.max(1, this.dummy.maxHealth), 0, 1);
-    const staminaRatio = THREE.MathUtils.clamp(this.movement.stamina / 240, 0, 1);
+    const staminaRatio = THREE.MathUtils.clamp(this.movement.stamina / MAX_STAMINA, 0, 1);
     const lastDmg = Math.max(0, Math.round(this.dummy.lastDamageDealt ?? 0));
     const totalDmg = Math.max(0, Math.round(this.dummy.totalDamageDealt ?? 0));
     const flash = THREE.MathUtils.clamp((this.dummy.damageFlashTimer ?? 0) / 1.4, 0, 1);

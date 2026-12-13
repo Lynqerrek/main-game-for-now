@@ -154,7 +154,7 @@ export class StaminaSprintController {
     dt: number
   ): void {
     const tapExtra = Math.max(0, state.sprintMeter / PLAYER_SPRINT_THRESHOLD - 1.0);
-    const drain = (31.25 + tapExtra * 16.25) * staminaDrainMult;
+    const drain = (15.625 + tapExtra * 8.125) * staminaDrainMult;
     state.stamina = Math.max(0, state.stamina - drain * dt);
     if (state.stamina <= 0.1) {
       state.exhaustedTimer = 2.4;
