@@ -15,7 +15,7 @@ import {
   WorldBoxCollider,
 } from '../types';
 
-export const MAX_STAMINA = 350.0;
+export const MAX_STAMINA = 230.0;
 export const JUMP_STAMINA_COST = 30.0;
 export const LADDER_JUMP_STAMINA_COST = 36.0;
 export const COMBAT_ROLL_STAMINA_COST = 18.0;
@@ -209,6 +209,10 @@ export interface MovementRuntimeState {
   climbRightHandWorld: THREE.Vector3;
   climbInDir: THREE.Vector3;
   climbLedgeTopY: number;
+
+  // Bench sitting state
+  sittingBenchId: string | null;
+  sittingSeatIdx: number;
 
   // Locomotion input state
   walkToggle: boolean;

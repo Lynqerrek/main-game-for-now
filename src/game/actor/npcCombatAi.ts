@@ -352,7 +352,7 @@ export class NpcCombatAiSystem {
       const rollChance = heavy
         ? THREE.MathUtils.lerp(0.14, 0.70, skill)
         : THREE.MathUtils.lerp(0.06, 0.45, skill);
-      const minRollStamina = heavy ? 34 : 70;
+      const minRollStamina = heavy ? 24 : 46;
 
       if (mv.stamina >= minRollStamina && Math.random() < rollChance) {
         const fwdX = Math.sin(targetYaw);
@@ -385,7 +385,7 @@ export class NpcCombatAiSystem {
         skill >= 0.45 &&
         distXZ <= 3.35 &&
         !state.conservingStamina &&
-        mv.stamina >= 120 &&
+        mv.stamina >= 80 &&
         state.rollCooldown <= 0 &&
         Math.random() < THREE.MathUtils.lerp(0.01, 0.08, skill)
       ) {
@@ -395,7 +395,7 @@ export class NpcCombatAiSystem {
         const rightZ = fwdX;
         const flankX = fwdX * 0.72 + rightX * state.strafeSign * 0.68;
         const flankZ = fwdZ * 0.72 + rightZ * state.strafeSign * 0.68;
-        if (this.tryTriggerCombatRoll(flankX, flankZ, targetYaw, 115)) {
+        if (this.tryTriggerCombatRoll(flankX, flankZ, targetYaw, 76)) {
           return;
         }
       }
@@ -412,8 +412,8 @@ export class NpcCombatAiSystem {
     actor.intent.refYaw = targetYaw;
     actor.intent.aimYaw = targetYaw;
 
-    const recoveringStamina = mv.exhaustedTimer > 0 || mv.stamina < 44;
-    const lowStaminaThreshold = THREE.MathUtils.lerp(68, 118, skill);
+    const recoveringStamina = mv.exhaustedTimer > 0 || mv.stamina < 30;
+    const lowStaminaThreshold = THREE.MathUtils.lerp(45, 78, skill);
     const lowStaminaMode = state.conservingStamina || mv.stamina < lowStaminaThreshold;
 
     const targetBlocking =
@@ -505,14 +505,14 @@ export class NpcCombatAiSystem {
       !incomingStrike &&
       !recoveringStamina &&
       !lowStaminaMode &&
-      mv.stamina >= 135 &&
+      mv.stamina >= 90 &&
       state.rollCooldown <= 0 &&
       distXZ > 1.75 &&
       distXZ <= 2.45 &&
       actor.combat.punchTimer <= 0 &&
       Math.random() < dt * THREE.MathUtils.lerp(0.14, targetBlocking ? 0.95 : 0.72, skill)
     ) {
-      if (this.tryTriggerCombatRoll(cRightX * state.strafeSign, cRightZ * state.strafeSign, targetYaw, 125)) {
+      if (this.tryTriggerCombatRoll(cRightX * state.strafeSign, cRightZ * state.strafeSign, targetYaw, 84)) {
         return;
       }
     }
@@ -540,7 +540,7 @@ export class NpcCombatAiSystem {
       const cCtx = actor.createCombatContext();
       state.counterWindowTimer = 0;
 
-      const canUseKick = !mv.crouching && !lowStaminaMode && mv.stamina >= 86;
+      const canUseKick = !mv.crouching && !lowStaminaMode && mv.stamina >= 58;
       const kickMidChance = THREE.MathUtils.lerp(0.12, 0.44, skill);
       const kickGuardBreakChance = THREE.MathUtils.lerp(0.22, 0.72, skill);
       const useKick =
@@ -575,7 +575,7 @@ export class NpcCombatAiSystem {
               ? THREE.MathUtils.lerp(0.45, 0.92, skill)
               : THREE.MathUtils.lerp(0.28, 0.84, skill);
           state.comboFollowupsLeft =
-            mv.stamina >= 110 && Math.random() < comboChance
+            mv.stamina >= 74 && Math.random() < comboChance
               ? skill >= 0.78 && Math.random() < 0.58
                 ? 2
                 : 1

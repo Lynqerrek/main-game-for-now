@@ -163,6 +163,11 @@ export interface CombatRuntimeState {
   combatImpactSide: 1 | -1;
   combatImpactDirWorld: THREE.Vector3;
   combatImpactStrength: number;
+  combatBlockSeq: number;
+  combatBlockTimer: number;
+  combatBlockDuration: number;
+  combatBlockSide: 1 | -1;
+  combatBlockHigh: boolean;
   lockedTargetDummy: FightingDummy | null;
   lockedTargetPart: HitBodyPart;
   lockedTargetWorld: THREE.Vector3;

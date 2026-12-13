@@ -14,6 +14,7 @@ import {
   solveAllBallJoints,
   solveAllConeTwistJoints,
   solveHingeJoint,
+  solveSelfCollisions,
 } from './xpbdSolver';
 
 export function refreshDynamicOffsetsFromRig(ctx: RagdollInternalContext): void {
@@ -278,6 +279,7 @@ export function snapshotLiveRigToBodies(ctx: RagdollInternalContext): void {
 
   for (let pass = 0; pass < 4; pass++) {
     solveStaticSnapshotContacts(ctx);
+    solveSelfCollisions(ctx);
     solveAllBallJoints(ctx);
     solveAllConeTwistJoints(ctx);
     solveHingeJoint(ctx, SEG.L_UPPER_ARM, SEG.L_FORE_ARM, -2.35, -0.05);
@@ -287,6 +289,7 @@ export function snapshotLiveRigToBodies(ctx: RagdollInternalContext): void {
   }
   solveStaticSnapshotContacts(ctx);
   solveAllBallJoints(ctx);
+  solveStaticSnapshotContacts(ctx);
 
   for (let i = 0; i < ctx.bodies.length; i++) {
     const b = ctx.bodies[i];

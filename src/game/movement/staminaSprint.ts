@@ -64,15 +64,15 @@ export class StaminaSprintController {
     state: MovementRuntimeState,
     settings: ControllerSettings
   ): number {
-    if (settings.infiniteStamina || state.stamina >= 100) {
+    if (settings.infiniteStamina || state.stamina >= 70) {
       return 1.0;
     }
-    const s = THREE.MathUtils.clamp(state.stamina, 0, 100);
-    if (s >= 10) {
-      const t = (100 - s) / 90;
+    const s = THREE.MathUtils.clamp(state.stamina, 0, 70);
+    if (s >= 7) {
+      const t = (70 - s) / 63;
       return 1.0 - 0.45 * Math.pow(t, 1.15);
     }
-    const lowT = (10 - s) / 10;
+    const lowT = (7 - s) / 7;
     return 0.55 - 0.35 * Math.pow(lowT, 1.25);
   }
 

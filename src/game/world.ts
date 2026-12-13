@@ -5,6 +5,7 @@ import {
   LadderVolume,
   SurfaceType,
   SwingingDoor,
+  WorldBench,
   WorldBoxCollider,
   WorldSweeper,
 } from './types';
@@ -16,6 +17,7 @@ export interface WorldEnvironment {
   doors: SwingingDoor[];
   dummies: FightingDummy[];
   sweepers: WorldSweeper[];
+  benches: WorldBench[];
   getBaseSurfaceAt: (x: number, z: number) => SurfaceType;
   dispose: () => void;
 }
@@ -29,6 +31,7 @@ export function createSanAndreasWorld(
   const doors: SwingingDoor[] = [];
   const dummies: FightingDummy[] = [];
   const sweepers: WorldSweeper[] = [];
+  const benches: WorldBench[] = [];
   const geometries: THREE.BufferGeometry[] = [];
   const geometrySet = new Set<THREE.BufferGeometry>();
   const sharedGeos = new Map<string, THREE.BufferGeometry>();
@@ -598,6 +601,98 @@ export function createSanAndreasWorld(
   buildSweeperMachine('sweeper_ankle_2', 15.8, 17.5, 0.022, 2.65, 0.34, -2.35);
   buildSweeperMachine('sweeper_high_3', 23.0, 17.5, 0.022, 2.65, 1.24, 2.45);
 
+  // 16. Sidewalk Wooden & Steel Sitting Benches (usable by player [E] & NPCs via dialogue order)
+  const addParkBench = (
+    id: string,
+    bx: number,
+    baseY: number,
+    bz: number,
+    facingYaw: number
+  ) => {
+    const benchW = 1.76;
+    const benchD = 0.54;
+    const seatH = 0.44;
+
+    const benchGroup = new THREE.Group();
+    benchGroup.position.set(bx, baseY, bz);
+    benchGroup.rotation.y = facingYaw;
+    group.add(benchGroup);
+
+    // Steel side frames / legs
+    for (const sx of [-0.74, 0.74]) {
+      addMesh(sharedGeo('bench_leg', () => new THREE.BoxGeometry(0.06, seatH - 0.02, 0.42)), steelMat, benchGroup, sx, (seatH - 0.02) * 0.5, 0);
+      addMesh(sharedGeo('bench_back_post', () => new THREE.BoxGeometry(0.05, 0.48, 0.05)), steelMat, benchGroup, sx, seatH + 0.22, -0.22, true, true, -0.14, 0, 0);
+      addMesh(sharedGeo('bench_armrest', () => new THREE.BoxGeometry(0.065, 0.045, 0.44)), steelMat, benchGroup, sx, seatH + 0.17, -0.02);
+      addMesh(sharedGeo('bench_arm_post', () => new THREE.BoxGeometry(0.045, 0.16, 0.045)), steelMat, benchGroup, sx, seatH + 0.08, 0.16);
+    }
+
+    // Wooden seat slats
+    const seatSlatGeo = sharedGeo('bench_seat_slat', () => new THREE.BoxGeometry(benchW, 0.045, 0.11));
+    for (const sz of [-0.14, 0.0, 0.14]) {
+      addMesh(seatSlatGeo, woodMat, benchGroup, 0, seatH - 0.015, sz);
+    }
+
+    // Wooden backrest slats
+    const backSlatGeo = sharedGeo('bench_back_slat', () => new THREE.BoxGeometry(benchW, 0.12, 0.045));
+    addMesh(backSlatGeo, woodMat, benchGroup, 0, seatH + 0.18, -0.21, true, true, -0.14, 0, 0);
+    addMesh(backSlatGeo, woodMat, benchGroup, 0, seatH + 0.34, -0.235, true, true, -0.14, 0, 0);
+
+    // World AABB colliders (seat base + angled backrest)
+    const sinY = Math.sin(facingYaw);
+    const cosY = Math.cos(facingYaw);
+    const toWorldXZ = (lx: number, lz: number): [number, number] => [
+      bx + lx * cosY + lz * sinY,
+      bz - lx * sinY + lz * cosY,
+    ];
+    const addLocalCol = (lxMin: number, lxMax: number, yMin: number, yMax: number, lzMin: number, lzMax: number, climbable: boolean) => {
+      const [wx1, wz1] = toWorldXZ(lxMin, lzMin);
+      const [wx2, wz2] = toWorldXZ(lxMax, lzMax);
+      addCol(
+        Math.min(wx1, wx2),
+        Math.max(wx1, wx2),
+        baseY + yMin,
+        baseY + yMax,
+        Math.min(wz1, wz2),
+        Math.max(wz1, wz2),
+        climbable,
+        'wood'
+      );
+    };
+
+    addLocalCol(-benchW * 0.5, benchW * 0.5, 0, seatH, -0.24, 0.20, true);
+    addLocalCol(-benchW * 0.5, benchW * 0.5, seatH, seatH + 0.44, -0.29, -0.18, false);
+
+    const seats = [-0.42, 0.42].map((lx) => {
+      const [worldX, worldZ] = toWorldXZ(lx, 0.05);
+      const [approachX, approachZ] = toWorldXZ(lx, 0.62);
+      return {
+        worldX,
+        worldZ,
+        approachX,
+        approachZ,
+        occupantId: null,
+      };
+    });
+
+    benches.push({
+      id,
+      x: bx,
+      baseY,
+      z: bz,
+      seatY: baseY + seatH,
+      facingYaw,
+      width: benchW,
+      depth: benchD,
+      seats,
+    });
+  };
+
+  addParkBench('bench_north_1', -14.5, 0.14, -10.6, 0);
+  addParkBench('bench_north_2', -6.5, 0.14, -10.6, 0);
+  addParkBench('bench_north_3', 12.5, 0.14, -10.6, 0);
+  addParkBench('bench_south_1', -17.5, 0.14, 10.6, Math.PI);
+  addParkBench('bench_south_2', 4.0, 0.14, 10.6, Math.PI);
+
   return {
     group,
     colliders,
@@ -605,6 +700,7 @@ export function createSanAndreasWorld(
     doors,
     dummies,
     sweepers,
+    benches,
     getBaseSurfaceAt,
     dispose: () => {
       dummies.forEach((d) => d.dispose());

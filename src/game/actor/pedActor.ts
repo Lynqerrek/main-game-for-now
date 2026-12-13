@@ -157,6 +157,7 @@ export class PedActor {
   public dialogueCooldown = 0;
   public socialFocusTimer = 0;
   public socialFocusTargetId: string | null = null;
+  public socialFocusPassiveOnly = false;
   public defusedAfterFightUntil = -999;
   public truceWatchTimer = 0;
   public postFightDefusesUsed = 0;
@@ -164,8 +165,17 @@ export class PedActor {
   public obeyTimer = 0;
   public obeyingPlayer = false;
   public obeyOrder: 'NONE' | 'STAND' | 'FOLLOW' | 'SIT' | 'HANDS_UP' = 'NONE';
+  public obeyMoveMode: 'NONE' | 'STAND' | 'FOLLOW' | 'SIT' = 'NONE';
+  public obeyHandsUp = false;
+  public obeyUnderThreat = false;
+  public unwatchedCaptiveTimer = 0;
+  public unwatchedEscapeThreshold = 3.2;
+  public sittingBenchId: string | null = null;
+  public sittingSeatIdx = -1;
   public ambientChatCooldown = 3 + Math.random() * 5;
   public combatTrashTalkCooldown = 2.0 + Math.random() * 2.5;
+  public scaredTalkCooldown = 0.8 + Math.random() * 1.4;
+  public lastThankedPlayerTime = -999;
   public losingDefuseAttempted = false;
   public bubbleText = '';
   public bubbleTone: ChatBubbleTone = 'neutral';
@@ -898,6 +908,10 @@ export class PedActor {
     aInput.doorBargeSide = this.movement.doorBargeSide;
     aInput.doorBargeStrength = this.movement.doorBargeStrength;
     aInput.combatGuard = this.combat.attackModeActive;
+    aInput.combatBlockSeq = this.combat.combatBlockSeq;
+    aInput.combatBlockProgress = this.combat.getBlockProgress();
+    aInput.combatBlockSide = this.combat.combatBlockSide;
+    aInput.combatBlockHigh = this.combat.combatBlockHigh;
     aInput.punchProgress = this.combat.getPunchProgress();
     aInput.punchType = this.combat.punchType;
     aInput.combatTargetWorld = this.combat.getCombatTargetWorld();
@@ -913,6 +927,21 @@ export class PedActor {
     aInput.hitDirLocalZ = this.movement.hitDirLocalZ;
     aInput.hitReactionStrength = this.movement.hitReactionStrength;
     aInput.hitReactionHigh = this.movement.hitReactionHigh;
+    const isSeatedOnBench = this.movement.sittingBenchId !== null;
+    const isObeySit =
+      isSeatedOnBench ||
+      (this.obeyingPlayer &&
+        (this.obeyMoveMode === 'SIT' || this.obeyOrder === 'SIT') &&
+        !this.movement.wasted);
+    const isObeyHandsUp =
+      this.obeyingPlayer &&
+      (this.obeyHandsUp || this.obeyOrder === 'HANDS_UP') &&
+      !this.movement.wasted &&
+      !this.combat.attackModeActive &&
+      this.combat.punchTimer <= 0;
+    aInput.sittingOnBench = isSeatedOnBench;
+    aInput.persistentSit = isObeySit;
+    aInput.persistentHandsUp = isObeyHandsUp;
     if (this.gestureTimer > 0 && this.gestureType !== 'NONE') {
       aInput.gestureType = this.gestureType;
       aInput.gestureProgress = THREE.MathUtils.clamp(
@@ -952,13 +981,22 @@ export class PedActor {
     this.aiMood = 'CALM';
     this.socialFocusTimer = 0;
     this.socialFocusTargetId = null;
+    this.socialFocusPassiveOnly = false;
     this.defusedAfterFightUntil = -999;
     this.truceWatchTimer = 0;
     this.obeyTimer = 0;
     this.obeyingPlayer = false;
     this.obeyOrder = 'NONE';
+    this.obeyMoveMode = 'NONE';
+    this.obeyHandsUp = false;
+    this.obeyUnderThreat = false;
+    this.unwatchedCaptiveTimer = 0;
+    this.sittingBenchId = null;
+    this.sittingSeatIdx = -1;
+    this.movement.releaseBenchSeat(false);
     this.losingDefuseAttempted = false;
     this.combatTrashTalkCooldown = 2.0 + Math.random() * 2.5;
+    this.scaredTalkCooldown = 0.8 + Math.random() * 1.4;
     this.postKoPeaceTimer = 18.0;
     this.hideWorldStamina();
     this.dummy.health = this.movement.maxHealth;
@@ -1025,6 +1063,7 @@ export class PedActor {
     this.dialogueCooldown = 0;
     this.socialFocusTimer = 0;
     this.socialFocusTargetId = null;
+    this.socialFocusPassiveOnly = false;
     this.defusedAfterFightUntil = -999;
     this.truceWatchTimer = 0;
     this.postFightDefusesUsed = 0;
@@ -1032,8 +1071,16 @@ export class PedActor {
     this.obeyTimer = 0;
     this.obeyingPlayer = false;
     this.obeyOrder = 'NONE';
+    this.obeyMoveMode = 'NONE';
+    this.obeyHandsUp = false;
+    this.obeyUnderThreat = false;
+    this.unwatchedCaptiveTimer = 0;
+    this.sittingBenchId = null;
+    this.sittingSeatIdx = -1;
     this.ambientChatCooldown = 3 + Math.random() * 5;
     this.combatTrashTalkCooldown = 2.0 + Math.random() * 2.5;
+    this.scaredTalkCooldown = 0.8 + Math.random() * 1.4;
+    this.lastThankedPlayerTime = -999;
     this.losingDefuseAttempted = false;
     this.bubbleText = '';
     this.bubbleTone = 'neutral';
@@ -1128,7 +1175,11 @@ export class PedActor {
       this.socialFocusTimer = Math.max(0, this.socialFocusTimer - dt);
       if (this.socialFocusTimer === 0) {
         this.socialFocusTargetId = null;
+        this.socialFocusPassiveOnly = false;
       }
+    }
+    if (this.scaredTalkCooldown > 0) {
+      this.scaredTalkCooldown = Math.max(0, this.scaredTalkCooldown - dt);
     }
     if (this.truceWatchTimer > 0) {
       this.truceWatchTimer = Math.max(0, this.truceWatchTimer - dt);
@@ -1194,8 +1245,8 @@ export class PedActor {
     const h = this.chatCanvas.height;
     ctx.clearRect(0, 0, w, h);
 
-    ctx.font = '600 20px "Plus Jakarta Sans", sans-serif';
-    const maxTextW = 472;
+    ctx.font = '600 17px "Plus Jakarta Sans", sans-serif';
+    const maxTextW = 390;
     const words = this.bubbleText.split(' ');
     const lines: string[] = [];
     let currentLine = '';
@@ -1211,32 +1262,32 @@ export class PedActor {
     if (currentLine) lines.push(currentLine);
     const clampedLines = lines.slice(0, 3);
 
-    ctx.font = '700 11px "Cinzel", "Oswald", serif';
-    const headerW = ctx.measureText(speakerLabel).width + 36;
+    ctx.font = '700 10px "Cinzel", "Oswald", serif';
+    const headerW = ctx.measureText(speakerLabel).width + 26;
 
-    ctx.font = '600 20px "Plus Jakarta Sans", sans-serif';
+    ctx.font = '600 17px "Plus Jakarta Sans", sans-serif';
     let maxLineW = headerW;
     for (let i = 0; i < clampedLines.length; i++) {
       maxLineW = Math.max(maxLineW, ctx.measureText(clampedLines[i]).width);
     }
 
-    const padX = 28;
-    const headerH = 22;
-    const lineH = 26;
-    const bottomPad = 14;
-    const boxW = Math.max(168, Math.min(w - 28, maxLineW + padX * 2));
-    const boxH = headerH + clampedLines.length * lineH + bottomPad + 8;
+    const padX = 20;
+    const headerH = 19;
+    const lineH = 22;
+    const bottomPad = 11;
+    const boxW = Math.max(138, Math.min(w - 36, maxLineW + padX * 2));
+    const boxH = headerH + clampedLines.length * lineH + bottomPad + 6;
     const boxX = (w - boxW) * 0.5;
-    const tailH = 13;
+    const tailH = 10;
     const boxY = Math.max(8, h - tailH - boxH - 10);
-    const notch = 8;
+    const notch = 7;
 
     const bgByTone: Record<ChatBubbleTone, string> = {
-      neutral: 'rgba(17, 15, 13, 0.95)',
-      friendly: 'rgba(17, 23, 18, 0.96)',
-      calm: 'rgba(15, 20, 26, 0.96)',
-      hostile: 'rgba(32, 12, 12, 0.97)',
-      scared: 'rgba(24, 19, 13, 0.96)',
+      neutral: 'rgba(17, 15, 13, 0.94)',
+      friendly: 'rgba(17, 23, 18, 0.95)',
+      calm: 'rgba(15, 20, 26, 0.95)',
+      hostile: 'rgba(32, 12, 12, 0.96)',
+      scared: 'rgba(24, 19, 13, 0.95)',
     };
     const borderByTone: Record<ChatBubbleTone, string> = {
       neutral: 'rgba(229, 213, 184, 0.62)',
@@ -1273,9 +1324,9 @@ export class PedActor {
       ctx.lineTo(x1, y1 - n);
       ctx.lineTo(x1 - n, y1);
       if (withTail) {
-        ctx.lineTo(w * 0.5 + 10, y1);
+        ctx.lineTo(w * 0.5 + 8, y1);
         ctx.lineTo(w * 0.5, y1 + tailH);
-        ctx.lineTo(w * 0.5 - 10, y1);
+        ctx.lineTo(w * 0.5 - 8, y1);
       }
       ctx.lineTo(x0 + n, y1);
       ctx.lineTo(x0, y1 - n);
@@ -1283,38 +1334,34 @@ export class PedActor {
       ctx.closePath();
     };
 
-    // Outer card + RDR2 ledger shadow
     ctx.save();
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.72)';
-    ctx.shadowBlur = 12;
-    ctx.shadowOffsetY = 4;
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.68)';
+    ctx.shadowBlur = 10;
+    ctx.shadowOffsetY = 3;
     drawChamferedCard(0, true);
     ctx.fillStyle = bgByTone[this.bubbleTone];
     ctx.fill();
     ctx.restore();
 
-    // Outer crisp brass/crimson ledger frame
     drawChamferedCard(0, true);
-    ctx.lineWidth = 2.2;
+    ctx.lineWidth = 2;
     ctx.strokeStyle = borderByTone[this.bubbleTone];
     ctx.stroke();
 
-    // Inner RDR2 fine ledger hairline
-    drawChamferedCard(5, false);
+    drawChamferedCard(4, false);
     ctx.lineWidth = 1;
     ctx.strokeStyle = 'rgba(229, 213, 184, 0.22)';
     ctx.stroke();
 
-    // Speaker header nameplate + horizontal ledger rule
-    const headerY = boxY + 18;
-    ctx.font = '700 11px "Cinzel", "Oswald", serif';
+    const headerY = boxY + 15;
+    ctx.font = '700 10px "Cinzel", "Oswald", serif';
     ctx.fillStyle = headerByTone[this.bubbleTone];
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(speakerLabel, w * 0.5, headerY);
 
-    const ruleY = boxY + 29;
-    const ruleHalf = Math.max(38, boxW * 0.5 - 18);
+    const ruleY = boxY + 25;
+    const ruleHalf = Math.max(32, boxW * 0.5 - 14);
     ctx.beginPath();
     ctx.moveTo(w * 0.5 - ruleHalf, ruleY);
     ctx.lineTo(w * 0.5 + ruleHalf, ruleY);
@@ -1322,12 +1369,11 @@ export class PedActor {
     ctx.strokeStyle = 'rgba(229, 213, 184, 0.22)';
     ctx.stroke();
 
-    // Main dialogue text
-    ctx.font = '600 20px "Plus Jakarta Sans", sans-serif';
+    ctx.font = '600 17px "Plus Jakarta Sans", sans-serif';
     ctx.fillStyle = textByTone[this.bubbleTone];
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const textStartY = ruleY + 18;
+    const textStartY = ruleY + 15;
     for (let i = 0; i < clampedLines.length; i++) {
       ctx.fillText(clampedLines[i], w * 0.5, textStartY + i * lineH);
     }
@@ -1442,85 +1488,8 @@ export class PedActor {
     tex.needsUpdate = true;
   }
 
-  private stepWorldStaminaSprite(dt: number, nowSec: number, cameraPos?: THREE.Vector3): void {
-    const sprite = this.staminaSprite;
-    const mat = this.staminaMat;
-    if (!sprite || !mat) return;
-
-    const mv = this.movement;
-    if (mv.wasted || this.intent.lookBehind) {
-      this.hideWorldStamina();
-      return;
-    }
-
-    const ratio = this.settings.infiniteStamina
-      ? 1
-      : THREE.MathUtils.clamp(mv.stamina / Math.max(1, MAX_STAMINA), 0, 1);
-    const activeUse =
-      mv.exhaustedTimer > 0 ||
-      mv.sprintHeld ||
-      mv.state === 'SPRINT' ||
-      mv.state === 'TAP_SPRINT' ||
-      mv.state === 'CLIMB' ||
-      mv.state === 'CLIMB_VAULT' ||
-      mv.state === 'LADDER_CLIMB' ||
-      mv.state === 'LAND_HARD' ||
-      (!this.settings.infiniteStamina && mv.stamina < MAX_STAMINA - 0.5);
-
-    if (activeUse) {
-      this.staminaWheelHoldTimer = 0.95;
-      this.staminaWheelFade = Math.min(1, this.staminaWheelFade + dt * 9);
-    } else if (this.staminaWheelHoldTimer > 0) {
-      this.staminaWheelHoldTimer = Math.max(0, this.staminaWheelHoldTimer - dt);
-      this.staminaWheelFade = Math.min(1, this.staminaWheelFade + dt * 6);
-    } else {
-      this.staminaWheelFade = Math.max(0, this.staminaWheelFade - dt * 3.4);
-    }
-
-    if (this.staminaWheelFade <= 0.01) {
-      sprite.visible = false;
-      return;
-    }
-
-    if (mv.ragdollState.active) {
-      this.ragdoll.getPelvisPosition(this.staminaAnchorTmp);
-      this.staminaAnchorTmp.y += 0.52;
-    } else {
-      this.staminaAnchorTmp.set(
-        mv.pos.x,
-        mv.pos.y + (mv.crouching ? 0.92 : 1.32),
-        mv.pos.z
-      );
-    }
-
-    // Place always on the right side of the player's body relative to camera view
-    let rightX = -Math.cos(mv.currentRotation);
-    let rightZ = Math.sin(mv.currentRotation);
-    if (cameraPos) {
-      const fwdX = this.staminaAnchorTmp.x - cameraPos.x;
-      const fwdZ = this.staminaAnchorTmp.z - cameraPos.z;
-      const len = Math.hypot(fwdX, fwdZ);
-      if (len > 0.05) {
-        rightX = -fwdZ / len;
-        rightZ = fwdX / len;
-      }
-    }
-
-    const targetX = this.staminaAnchorTmp.x + rightX * 0.58;
-    const targetY = this.staminaAnchorTmp.y + 0.06;
-    const targetZ = this.staminaAnchorTmp.z + rightZ * 0.58;
-    if (!sprite.visible) {
-      sprite.position.set(targetX, targetY, targetZ);
-    } else {
-      sprite.position.x = THREE.MathUtils.damp(sprite.position.x, targetX, 26, dt);
-      sprite.position.y = THREE.MathUtils.damp(sprite.position.y, targetY, 22, dt);
-      sprite.position.z = THREE.MathUtils.damp(sprite.position.z, targetZ, 26, dt);
-    }
-
-    const exhausted = !this.settings.infiniteStamina && mv.exhaustedTimer > 0;
-    this.drawWorldStaminaSprite(ratio, exhausted, activeUse, nowSec);
-    mat.opacity = this.staminaWheelFade;
-    sprite.visible = true;
+  private stepWorldStaminaSprite(_dt: number, _nowSec: number, _cameraPos?: THREE.Vector3): void {
+    this.hideWorldStamina();
   }
 
   private stepOverheadHud(dt: number, nowSec: number, cameraPos?: THREE.Vector3): void {
@@ -1528,12 +1497,10 @@ export class PedActor {
 
     if (this.hpSprite) {
       const mode = ragActive ? this.ragdoll.mode : 'CALM';
-      const staminaPct = Math.round((this.movement.stamina / MAX_STAMINA) * 100);
       const actionTag = this.getHudActionTag();
       if (
         mode !== this.lastHudMode ||
         Math.ceil(this.dummy.health) !== this.lastHudHealth ||
-        staminaPct !== this.lastHudStaminaPct ||
         actionTag !== this.lastHudActionTag ||
         this.movement.wasted !== this.lastHudWasted
       ) {
@@ -1565,14 +1532,13 @@ export class PedActor {
     if (this.chatSprite && this.chatMat) {
       if (this.bubbleTimer > 0 && this.bubbleText) {
         const aspect = 180 / 576;
-        let targetW = 1.68;
+        let targetW = 1.32;
         let distFade = 1;
         if (cameraPos) {
           const camDist = cameraPos.distanceTo(this.chatSprite.position);
-          // Scale proportionally with camera distance: compact up close, cleanly legible at mid/long range
-          targetW = THREE.MathUtils.clamp(0.42 + camDist * 0.31, 0.86, 3.15);
-          if (camDist > 15.5) {
-            distFade = THREE.MathUtils.clamp(1 - (camDist - 15.5) / 6.5, 0, 1);
+          targetW = THREE.MathUtils.clamp(0.64 + camDist * 0.18, 0.96, 1.88);
+          if (camDist > 13.5) {
+            distFade = THREE.MathUtils.clamp(1 - (camDist - 13.5) / 6.0, 0, 1);
           }
         }
         const targetH = targetW * aspect;
@@ -1587,7 +1553,7 @@ export class PedActor {
         if (this.hpSprite) {
           this.chatSprite.position.set(
             this.hpSprite.position.x,
-            this.hpSprite.position.y + 0.36 + targetH * 0.42,
+            this.hpSprite.position.y + 0.24 + targetH * 0.44,
             this.hpSprite.position.z
           );
         } else {
@@ -1595,7 +1561,7 @@ export class PedActor {
             (ragActive
               ? this.ragdoll.getGroundBaseY() + 1.15
               : this.movement.pos.y + (this.movement.crouching ? 1.48 : 2.08)) +
-            targetH * 0.25;
+            targetH * 0.22;
           this.chatSprite.position.x = THREE.MathUtils.damp(this.chatSprite.position.x, this.movement.pos.x, 14, dt);
           this.chatSprite.position.z = THREE.MathUtils.damp(this.chatSprite.position.z, this.movement.pos.z, 14, dt);
           this.chatSprite.position.y = THREE.MathUtils.damp(this.chatSprite.position.y, baseY, 14, dt);
@@ -1616,13 +1582,11 @@ export class PedActor {
     const ragActive = this.movement.ragdollState.active;
     const mode = ragActive ? this.ragdoll.mode : 'CALM';
     const hpCur = Math.max(0, Math.ceil(this.dummy.health));
-    const staminaPct = Math.round((this.movement.stamina / MAX_STAMINA) * 100);
     const actionTag = this.getHudActionTag();
     if (
       !force &&
       mode === this.lastHudMode &&
       hpCur === this.lastHudHealth &&
-      staminaPct === this.lastHudStaminaPct &&
       actionTag === this.lastHudActionTag &&
       this.movement.wasted === this.lastHudWasted
     ) {
@@ -1630,13 +1594,12 @@ export class PedActor {
     }
     this.lastHudMode = mode;
     this.lastHudHealth = hpCur;
-    this.lastHudStaminaPct = staminaPct;
+    this.lastHudStaminaPct = 0;
     this.lastHudActionTag = actionTag;
     this.lastHudWasted = this.movement.wasted;
 
     const ctx = this.hpCtx;
     const hpRatio = THREE.MathUtils.clamp(this.dummy.health / Math.max(1, this.dummy.maxHealth), 0, 1);
-    const staminaRatio = THREE.MathUtils.clamp(this.movement.stamina / MAX_STAMINA, 0, 1);
     const lastDmg = Math.max(0, Math.round(this.dummy.lastDamageDealt ?? 0));
     const totalDmg = Math.max(0, Math.round(this.dummy.totalDamageDealt ?? 0));
     const flash = THREE.MathUtils.clamp((this.dummy.damageFlashTimer ?? 0) / 1.4, 0, 1);
@@ -1708,7 +1671,7 @@ export class PedActor {
       ctx.fillRect(18, 32, Math.max(2, Math.round(252 * hpRatio)), 9);
     }
 
-    // Secondary meter: Ragdoll recovery when active, Stamina bar when upright
+    // Secondary meter: Ragdoll recovery when active, clean status tag otherwise (no stamina bar)
     ctx.font = '600 11px "JetBrains Mono", monospace';
     ctx.textAlign = 'left';
     ctx.fillStyle = isGettingUp
@@ -1719,31 +1682,19 @@ export class PedActor {
       ? '#7dd3fc'
       : '#a8a29e';
     ctx.fillText(ragActive ? 'RAGDOLL METER' : actionTag, 18, 55);
-    ctx.textAlign = 'right';
-    ctx.fillStyle = ragActive
-      ? isGettingUp
+    if (ragActive) {
+      ctx.textAlign = 'right';
+      ctx.fillStyle = isGettingUp
         ? vuln > 0.6
           ? '#fca5a5'
           : vuln > 0.25
           ? '#fde68a'
           : '#86efac'
-        : '#fbbf24'
-      : isExhausted
-      ? '#fbbf24'
-      : '#7dd3fc';
-    ctx.fillText(
-      ragActive
-        ? isGettingUp
-          ? `${vulnPct}%`
-          : '100%'
-        : `STM ${Math.round(staminaRatio * 100)}%`,
-      270,
-      55
-    );
+        : '#fbbf24';
+      ctx.fillText(isGettingUp ? `${vulnPct}%` : '100%', 270, 55);
 
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.84)';
-    ctx.fillRect(18, 59, 252, 7);
-    if (ragActive) {
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.84)';
+      ctx.fillRect(18, 59, 252, 7);
       const meterFill = isGettingUp ? vuln : 1;
       if (meterFill > 0.005) {
         ctx.fillStyle = isGettingUp
@@ -1755,13 +1706,6 @@ export class PedActor {
           : '#f59e0b';
         ctx.fillRect(18, 59, Math.max(2, Math.round(252 * meterFill)), 7);
       }
-    } else if (staminaRatio > 0.005) {
-      ctx.fillStyle = isExhausted
-        ? '#f59e0b'
-        : staminaRatio < 0.28
-        ? '#eab308'
-        : '#38bdf8';
-      ctx.fillRect(18, 59, Math.max(2, Math.round(252 * staminaRatio)), 7);
     }
 
     ctx.font = '700 14px "JetBrains Mono", monospace';

@@ -79,7 +79,75 @@ export function applyDialogueGestureOverlay(
     gestureStrength = 1,
     punchProgress = 0,
     doorBargeProgress = 0,
+    persistentSit = false,
+    sittingOnBench = false,
+    persistentHandsUp = false,
   } = input;
+
+  const canObeyOverlay =
+    punchProgress <= 0 &&
+    doorBargeProgress <= 0 &&
+    state !== 'RAGDOLL_FALL' &&
+    state !== 'LAND_HARD' &&
+    state !== 'WALL_SLAM';
+
+  const canSitPose =
+    canObeyOverlay &&
+    (state === 'IDLE' || state === 'IDLE_QUIRK' || state === 'CROUCH_IDLE');
+  anim.sitPoseBlend = THREE.MathUtils.damp(
+    anim.sitPoseBlend,
+    persistentSit && canSitPose ? 1 : 0,
+    9.0,
+    dt
+  );
+
+  const canHandsUpPose =
+    canObeyOverlay &&
+    anim.doorReachWeight < 0.15 &&
+    state !== 'CLIMB' &&
+    state !== 'CLIMB_VAULT' &&
+    state !== 'LADDER_CLIMB';
+  anim.handsUpPoseBlend = THREE.MathUtils.damp(
+    anim.handsUpPoseBlend,
+    persistentHandsUp && canHandsUpPose ? 1 : 0,
+    11.0,
+    dt
+  );
+
+  const sitW = anim.sitPoseBlend;
+  const handsW = anim.handsUpPoseBlend;
+  if (sitW > 0.004) {
+    if (sittingOnBench) {
+      TARGET.pelvisY -= 0.36 * sitW;
+      TARGET.spinePitch += 0.04 * sitW;
+      TARGET.chestPitch += 0.04 * sitW;
+      TARGET.headPitch += 0.06 * sitW;
+      TARGET.lHipX = THREE.MathUtils.lerp(TARGET.lHipX, -1.46, sitW);
+      TARGET.rHipX = THREE.MathUtils.lerp(TARGET.rHipX, -1.46, sitW);
+      TARGET.lKneeX = THREE.MathUtils.lerp(TARGET.lKneeX, 1.50, sitW);
+      TARGET.rKneeX = THREE.MathUtils.lerp(TARGET.rKneeX, 1.50, sitW);
+      TARGET.lFootX = THREE.MathUtils.lerp(TARGET.lFootX, -0.05, sitW);
+      TARGET.rFootX = THREE.MathUtils.lerp(TARGET.rFootX, -0.05, sitW);
+    } else {
+      TARGET.pelvisY -= 0.14 * sitW;
+      TARGET.spinePitch += 0.14 * sitW;
+      TARGET.chestPitch += 0.10 * sitW;
+      TARGET.headPitch += 0.14 * sitW;
+      TARGET.lHipX = THREE.MathUtils.lerp(TARGET.lHipX, -1.36, sitW * 0.68);
+      TARGET.rHipX = THREE.MathUtils.lerp(TARGET.rHipX, -1.36, sitW * 0.68);
+      TARGET.lKneeX = THREE.MathUtils.lerp(TARGET.lKneeX, 1.98, sitW * 0.68);
+      TARGET.rKneeX = THREE.MathUtils.lerp(TARGET.rKneeX, 1.98, sitW * 0.68);
+    }
+    const lapArmW = sitW * Math.max(0, 1 - handsW);
+    if (lapArmW > 0.004) {
+      TARGET.lShoulderX = THREE.MathUtils.lerp(TARGET.lShoulderX, -0.56, lapArmW);
+      TARGET.rShoulderX = THREE.MathUtils.lerp(TARGET.rShoulderX, -0.56, lapArmW);
+      TARGET.lShoulderZ = THREE.MathUtils.lerp(TARGET.lShoulderZ, -0.14, lapArmW);
+      TARGET.rShoulderZ = THREE.MathUtils.lerp(TARGET.rShoulderZ, 0.14, lapArmW);
+      TARGET.lElbowX = THREE.MathUtils.lerp(TARGET.lElbowX, -0.88, lapArmW);
+      TARGET.rElbowX = THREE.MathUtils.lerp(TARGET.rElbowX, -0.88, lapArmW);
+    }
+  }
 
   const canGesture =
     punchProgress <= 0 &&
@@ -109,7 +177,18 @@ export function applyDialogueGestureOverlay(
   if (anim.gestureBlend < 0.004) {
     anim.gestureBlend = 0;
     if (gestureType === 'NONE') anim.activeGesture = 'NONE';
-    return 0;
+    if (handsW > 0.004) {
+      const idleTremor = Math.sin(anim.idleTime * 2.1) * 0.035;
+      TARGET.lShoulderX = THREE.MathUtils.lerp(TARGET.lShoulderX, -2.96 + idleTremor, handsW);
+      TARGET.rShoulderX = THREE.MathUtils.lerp(TARGET.rShoulderX, -2.96 - idleTremor, handsW);
+      TARGET.lShoulderZ = THREE.MathUtils.lerp(TARGET.lShoulderZ, 0.14, handsW);
+      TARGET.rShoulderZ = THREE.MathUtils.lerp(TARGET.rShoulderZ, -0.14, handsW);
+      TARGET.lElbowX = THREE.MathUtils.lerp(TARGET.lElbowX, -0.14, handsW);
+      TARGET.rElbowX = THREE.MathUtils.lerp(TARGET.rElbowX, -0.14, handsW);
+      TARGET.lHandX = THREE.MathUtils.lerp(TARGET.lHandX, 0.08, handsW);
+      TARGET.rHandX = THREE.MathUtils.lerp(TARGET.rHandX, 0.08, handsW);
+    }
+    return Math.max(handsW, sitW * 0.5);
   }
 
   const w = anim.gestureBlend;
@@ -192,15 +271,17 @@ export function applyDialogueGestureOverlay(
     }
 
     case 'HANDS_UP': {
-      const tremor = Math.sin(phase * 3.0) * 0.05;
-      TARGET.lShoulderX = THREE.MathUtils.lerp(TARGET.lShoulderX, -1.45 + tremor, w);
-      TARGET.rShoulderX = THREE.MathUtils.lerp(TARGET.rShoulderX, -1.45 - tremor, w);
-      TARGET.lShoulderZ = THREE.MathUtils.lerp(TARGET.lShoulderZ, 0.36, w);
-      TARGET.rShoulderZ = THREE.MathUtils.lerp(TARGET.rShoulderZ, -0.36, w);
-      TARGET.lElbowX = THREE.MathUtils.lerp(TARGET.lElbowX, -1.15, w);
-      TARGET.rElbowX = THREE.MathUtils.lerp(TARGET.rElbowX, -1.15, w);
-      TARGET.chestPitch -= 0.09 * w;
-      TARGET.headPitch += 0.08 * w;
+      const tremor = Math.sin(phase * 3.0) * 0.04;
+      TARGET.lShoulderX = THREE.MathUtils.lerp(TARGET.lShoulderX, -2.96 + tremor, w);
+      TARGET.rShoulderX = THREE.MathUtils.lerp(TARGET.rShoulderX, -2.96 - tremor, w);
+      TARGET.lShoulderZ = THREE.MathUtils.lerp(TARGET.lShoulderZ, 0.14, w);
+      TARGET.rShoulderZ = THREE.MathUtils.lerp(TARGET.rShoulderZ, -0.14, w);
+      TARGET.lElbowX = THREE.MathUtils.lerp(TARGET.lElbowX, -0.14, w);
+      TARGET.rElbowX = THREE.MathUtils.lerp(TARGET.rElbowX, -0.14, w);
+      TARGET.lHandX = THREE.MathUtils.lerp(TARGET.lHandX, 0.08, w);
+      TARGET.rHandX = THREE.MathUtils.lerp(TARGET.rHandX, 0.08, w);
+      TARGET.chestPitch -= 0.06 * w;
+      TARGET.headPitch += 0.04 * w;
       break;
     }
 
@@ -249,6 +330,18 @@ export function applyDialogueGestureOverlay(
       break;
   }
 
-  return w;
+  if (handsW > 0.004) {
+    const idleTremor = Math.sin(anim.idleTime * 2.1) * 0.035;
+    TARGET.lShoulderX = THREE.MathUtils.lerp(TARGET.lShoulderX, -2.96 + idleTremor, handsW);
+    TARGET.rShoulderX = THREE.MathUtils.lerp(TARGET.rShoulderX, -2.96 - idleTremor, handsW);
+    TARGET.lShoulderZ = THREE.MathUtils.lerp(TARGET.lShoulderZ, 0.14, handsW);
+    TARGET.rShoulderZ = THREE.MathUtils.lerp(TARGET.rShoulderZ, -0.14, handsW);
+    TARGET.lElbowX = THREE.MathUtils.lerp(TARGET.lElbowX, -0.14, handsW);
+    TARGET.rElbowX = THREE.MathUtils.lerp(TARGET.rElbowX, -0.14, handsW);
+    TARGET.lHandX = THREE.MathUtils.lerp(TARGET.lHandX, 0.08, handsW);
+    TARGET.rHandX = THREE.MathUtils.lerp(TARGET.rHandX, 0.08, handsW);
+  }
+
+  return Math.max(w, handsW, sitW * 0.5);
 }
 

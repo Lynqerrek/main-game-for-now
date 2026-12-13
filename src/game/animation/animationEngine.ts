@@ -186,6 +186,9 @@ export function updatePlayerAnimation(
   if (gestureW > 0.004 && !combatCtx.hasActiveStrike) {
     combatCtx.guardW *= Math.max(0, 1 - gestureW * 1.15);
   }
+  if (input.sittingOnBench && anim.sitPoseBlend > 0.08) {
+    ctx.footIkMode = 'NONE';
+  }
 
   // GTA 5-style smooth cross-fade envelope between animation states (keep climb sway responsive!)
   let effLambda = ctx.blendLambda;
@@ -239,12 +242,36 @@ export function updatePlayerAnimation(
   joints.chest.rotation.y = THREE.MathUtils.damp(joints.chest.rotation.y, TARGET.chestYaw, effLambda, dt);
   joints.chest.rotation.z = THREE.MathUtils.damp(joints.chest.rotation.z, TARGET.chestRoll, effLambda, dt);
 
-  joints.neck.rotation.x = THREE.MathUtils.damp(joints.neck.rotation.x, 0, effLambda, dt);
-  joints.neck.rotation.y = THREE.MathUtils.damp(joints.neck.rotation.y, 0, effLambda, dt);
+  const lookAllowed =
+    state !== 'CLIMB' &&
+    state !== 'CLIMB_VAULT' &&
+    state !== 'LADDER_CLIMB' &&
+    state !== 'RAGDOLL_FALL' &&
+    state !== 'LAND_HARD' &&
+    state !== 'WALL_SLAM'
+      ? 1 - Math.min(1, combatCtx.guardW * 1.25)
+      : 0;
+  const neckLookYaw = anim.headLookYaw * 0.38 * lookAllowed;
+  const headLookYawRem = anim.headLookYaw * 0.62 * lookAllowed;
+  const neckLookPitch = anim.headLookPitch * 0.35 * lookAllowed;
+  const headLookPitchRem = anim.headLookPitch * 0.65 * lookAllowed;
+
+  joints.neck.rotation.x = THREE.MathUtils.damp(joints.neck.rotation.x, neckLookPitch, effLambda, dt);
+  joints.neck.rotation.y = THREE.MathUtils.damp(joints.neck.rotation.y, neckLookYaw, effLambda, dt);
   joints.neck.rotation.z = THREE.MathUtils.damp(joints.neck.rotation.z, 0, effLambda, dt);
 
-  joints.head.rotation.x = THREE.MathUtils.damp(joints.head.rotation.x, TARGET.headPitch, effLambda, dt);
-  joints.head.rotation.y = THREE.MathUtils.damp(joints.head.rotation.y, TARGET.headYaw, effLambda, dt);
+  joints.head.rotation.x = THREE.MathUtils.damp(
+    joints.head.rotation.x,
+    TARGET.headPitch + headLookPitchRem,
+    effLambda,
+    dt
+  );
+  joints.head.rotation.y = THREE.MathUtils.damp(
+    joints.head.rotation.y,
+    TARGET.headYaw + headLookYawRem,
+    effLambda,
+    dt
+  );
   joints.head.rotation.z = THREE.MathUtils.damp(joints.head.rotation.z, 0, effLambda, dt);
 
   dampRot(joints.leftShoulder.rotation, TARGET.lShoulderX, 0, TARGET.lShoulderZ, effLambda, dt);

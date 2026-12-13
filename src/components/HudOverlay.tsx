@@ -234,6 +234,10 @@ const KeymapPanel = React.memo<{
         <span className="text-[#b8ad9b]"> · Greet, Talk, Defuse, Antagonize, Threaten</span>
       </div>
       <div>
+        <span className="font-mono-tabular text-[#d4a34a]">E</span>
+        <span className="text-[#b8ad9b]"> · Sit / Stand on Bench</span>
+      </div>
+      <div>
         <span className="font-mono-tabular text-[#d4a34a]">G</span>
         <span className="text-[#b8ad9b]"> · Ragdoll / Stand Up</span>
       </div>
@@ -287,10 +291,13 @@ function getMoodTextColor(moodLabel: string): string {
   if (moodLabel === 'Hostile' || moodLabel === 'Fighting' || moodLabel === 'Brawl' || moodLabel === 'Betrayed') {
     return 'text-red-300';
   }
+  if (moodLabel.startsWith('Captive')) {
+    return 'text-amber-300';
+  }
   if (moodLabel === 'Confronting' || moodLabel === 'Downed' || moodLabel === 'Getting Up') {
     return 'text-amber-300';
   }
-  if (moodLabel === 'Following') {
+  if (moodLabel.startsWith('Following')) {
     return 'text-emerald-300';
   }
   if (
@@ -298,8 +305,8 @@ function getMoodTextColor(moodLabel: string): string {
     moodLabel === 'Cornered' ||
     moodLabel === 'Yielding' ||
     moodLabel === 'Obeying' ||
-    moodLabel === 'Sitting' ||
-    moodLabel === 'Hands Up'
+    moodLabel.startsWith('Sitting') ||
+    moodLabel.startsWith('Hands Up')
   ) {
     return 'text-sky-300';
   }
@@ -340,21 +347,22 @@ export const HudOverlay: React.FC<HudOverlayProps> = React.memo(({
     [settings.muscle, settings.fat]
   );
 
-  const staminaRatio = Math.max(
-    0,
-    Math.min(1, telemetry.stamina / Math.max(1, telemetry.maxStamina))
-  );
   const healthRatio = Math.max(0, Math.min(1, telemetry.health / Math.max(1, telemetry.maxHealth)));
+  const staminaRatio = settings.infiniteStamina
+    ? 1
+    : Math.max(0, Math.min(1, telemetry.stamina / Math.max(1, telemetry.maxStamina)));
   const sprintRatio = Math.max(0, Math.min(1, telemetry.sprintMeter / 10));
 
   const healthRingColor =
     telemetry.health <= 25 ? '#ef4444' : telemetry.health <= 55 ? '#d97706' : '#c93434';
   const staminaRingColor =
-    telemetry.state === 'EXHAUSTED' ||
-    telemetry.state === 'EXHAUSTED_WALK' ||
-    staminaRatio < 0.22
+    settings.infiniteStamina
+      ? '#60a5fa'
+      : staminaRatio <= 0.25
+      ? '#ef4444'
+      : staminaRatio <= 0.55
       ? '#d97706'
-      : '#e5d5b8';
+      : '#38bdf8';
   const sprintRingColor = telemetry.sprintMeter > 5.0 ? '#d4a34a' : '#b8ad9b';
 
   const dirSuffix =
@@ -511,12 +519,20 @@ export const HudOverlay: React.FC<HudOverlayProps> = React.memo(({
               label="Stamina"
               valueText={
                 settings.infiniteStamina
-                  ? 'Infinite'
+                  ? '∞'
                   : `${Math.round(telemetry.stamina)}/${telemetry.maxStamina}`
               }
-              ratio={settings.infiniteStamina ? 1 : staminaRatio}
+              ratio={staminaRatio}
               ringColor={staminaRingColor}
-              icon={<Zap className="h-3.5 w-3.5 text-[#e5d5b8]" />}
+              icon={
+                <Zap
+                  className={`h-3.5 w-3.5 ${
+                    !settings.infiniteStamina && staminaRatio <= 0.25
+                      ? 'text-red-400'
+                      : 'text-sky-300'
+                  }`}
+                />
+              }
             />
 
             <CoreRing
@@ -648,6 +664,16 @@ export const HudOverlay: React.FC<HudOverlayProps> = React.memo(({
       {contextLost && (
         <div className="pointer-events-auto mx-auto rounded-sm border border-[#d4a34a]/45 bg-[#11100f]/95 px-4 py-2 text-sm text-[#e5c17b]">
           Graphics context paused. Waiting for WebGL recovery.
+        </div>
+      )}
+
+      {/* Bench Interaction Prompt */}
+      {telemetry.benchPrompt && !telemetry.dialoguePrompt && !telemetry.wasted && !telemetry.previewClipId && (
+        <div className="pointer-events-none fixed bottom-28 left-1/2 z-20 -translate-x-1/2 rounded-sm border border-[#e5d5b8]/30 bg-[#100f0e]/92 px-3.5 py-1.5 text-xs font-medium text-[#f3ede0] shadow-xl flex items-center gap-2">
+          <span className="rounded-xs border border-[#d4a34a]/55 bg-black/50 px-1.5 py-0.5 font-mono-tabular text-[11px] font-semibold text-[#e5c17b]">
+            E
+          </span>
+          <span>{telemetry.benchPrompt.label}</span>
         </div>
       )}
 

@@ -9,6 +9,9 @@ export class GuardAndSlipController {
     if (state.predictiveGuardTimer > 0) {
       state.predictiveGuardTimer = Math.max(0, state.predictiveGuardTimer - dt);
     }
+    if (state.combatBlockTimer > 0) {
+      state.combatBlockTimer = Math.max(0, state.combatBlockTimer - dt);
+    }
     if (state.recentCombatActionTimer > 0) {
       state.recentCombatActionTimer = Math.max(0, state.recentCombatActionTimer - dt);
     }

@@ -610,6 +610,7 @@ export function solveXPBDConstraints(
   solveAllBallJoints(ctx);
   solveStaticContacts(ctx);
   solveAllBallJoints(ctx);
+  solveStaticContacts(ctx);
 }
 
 export function commitVelocities(ctx: RagdollInternalContext, dt: number): void {
@@ -757,9 +758,12 @@ export function commitVelocities(ctx: RagdollInternalContext, dt: number): void 
         b.angVel.multiplyScalar(0.58);
       }
     } else if (ctx.mode !== 'ACTIVE_STAND') {
-      // Allow free lever-arm whip & tripping dynamics on untouched limbs; only guard explosive depenetration from walls
-      if (anyColliderInStep && !b.touchedSweeper) {
-        const maxUp = Math.max(b.preVel.y + 0.35, 0.95);
+      // Allow free lever-arm whip & tripping dynamics on untouched limbs; guard explosive depenetration from ground/walls
+      if ((anyColliderInStep || anyGroundInStep) && !b.touchedSweeper) {
+        const maxUp =
+          ctx.mode === 'LIMP' && ctx.limpTimer < 0.08
+            ? Math.max(b.preVel.y + 0.14, 0.45)
+            : Math.max(b.preVel.y + 0.35, 0.95);
         if (b.vel.y > maxUp) {
           b.vel.y = maxUp;
         }

@@ -918,7 +918,7 @@ export function stepGetUpMode(
       const b = ctx.bodies[i];
       if (posAssist > 0.001) {
         ctx._vWorkA.copy(b.pos);
-        const xzAlpha = b.touchedCollider ? Math.min(0.22, posAssist * 0.25) : Math.min(1, posAssist);
+        const xzAlpha = b.touchedCollider ? 0 : Math.min(1, posAssist);
         const yAlpha = Math.min(1, posAssist);
         const tgt = ctx.getUpTargetPos[i];
         b.pos.x += (tgt.x - b.pos.x) * xzAlpha;
@@ -945,6 +945,7 @@ export function stepGetUpMode(
   solveHingeJoint(ctx, SEG.R_THIGH, SEG.R_SHIN, 0.05, 2.42);
   solveStaticSnapshotContacts(ctx);
   solveAllBallJoints(ctx);
+  solveStaticSnapshotContacts(ctx);
   for (let i = 0; i < SEG_COUNT; i++) {
     ctx.bodies[i].prevPos.copy(ctx.bodies[i].pos);
     ctx.bodies[i].prevQuat.copy(ctx.bodies[i].quat);

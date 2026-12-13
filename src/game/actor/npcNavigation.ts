@@ -146,7 +146,7 @@ export class NpcNavigationSystem {
       mv.ragdollState.active ||
       mv.landHardTimer > 0 ||
       mv.exhaustedTimer > 0 ||
-      mv.stamina < 135 ||
+      mv.stamina < 90 ||
       mv.pos.y > 3.2
     ) {
       return false;
@@ -208,7 +208,7 @@ export class NpcNavigationSystem {
 
     const span = Math.abs(ladder.topY - ladder.baseY);
     const awayFromEnds = mv.pos.y > ladder.baseY + 1.4 && mv.pos.y < ladder.topY - 1.4;
-    if (!state.conservingStamina && mv.stamina >= 100 && span > 4.0 && awayFromEnds) {
+    if (!state.conservingStamina && mv.stamina >= 68 && span > 4.0 && awayFromEnds) {
       mv.holdSprint();
     } else {
       mv.releaseSprint();
@@ -305,7 +305,7 @@ export class NpcNavigationSystem {
     const wantSprint =
       direction === 'up' &&
       !state.conservingStamina &&
-      mv.stamina >= 80 &&
+      mv.stamina >= 54 &&
       distXZ > 3.6 &&
       Math.abs(mv.pos.y - targetY) < 2.0;
     const allowClimbJump = direction === 'up' && distXZ > 1.8;
@@ -365,8 +365,8 @@ export class NpcNavigationSystem {
       const door = doors[i];
       if (pos.y < door.baseY - 0.5 || pos.y > door.baseY + door.height + 0.2) continue;
 
-      const midX = door.hingeX + door.closedDirX * (door.width * 0.58);
-      const midZ = door.hingeZ + door.closedDirZ * (door.width * 0.58);
+      const midX = door.hingeX + door.closedDirX * (door.width * 0.50);
+      const midZ = door.hingeZ + door.closedDirZ * (door.width * 0.50);
       const dnX = door.closedDirZ;
       const dnZ = -door.closedDirX;
 
@@ -379,9 +379,9 @@ export class NpcNavigationSystem {
       const goalRelZ = goalZ - midZ;
       const sGoal = goalRelX * dnX + goalRelZ * dnZ;
 
-      const crossesPlane = (sNpc > 0.10 && sGoal < -0.10) || (sNpc < -0.10 && sGoal > 0.10);
+      const crossesPlane = (sNpc > 0.08 && sGoal < -0.08) || (sNpc < -0.08 && sGoal > 0.08);
       const distToMid = Math.hypot(npcRelX, npcRelZ);
-      if (!crossesPlane && distToMid > 1.35) continue;
+      if (!crossesPlane && distToMid > 1.45) continue;
       if (distToMid > 7.5) continue;
 
       // Interpolate lateral coordinate along door plane at crossing
@@ -390,24 +390,25 @@ export class NpcNavigationSystem {
       const crossX = pos.x + (goalX - pos.x) * tCross;
       const crossZ = pos.z + (goalZ - pos.z) * tCross;
       const latCross = (crossX - midX) * door.closedDirX + (crossZ - midZ) * door.closedDirZ;
-      if (Math.abs(latCross) > door.width * 0.56 + 0.18 && distToMid > 1.25) continue;
-      if (!crossesPlane && Math.abs(latNpc) > door.width * 0.70) continue;
+      if (Math.abs(latCross) > door.width * 0.58 + 0.24 && distToMid > 1.25) continue;
+      if (!crossesPlane && Math.abs(latNpc) > door.width * 0.72) continue;
 
-      const side = sNpc >= 0 ? 1 : -1;
-      if (Math.abs(sNpc) > 0.30 && Math.abs(latNpc) > 0.20) {
+      const side = Math.abs(sGoal) > 0.25 ? (sGoal >= 0 ? -1 : 1) : (sNpc >= 0 ? 1 : -1);
+      const alignedWithDoor = Math.abs(latNpc) <= 0.34;
+      if (!alignedWithDoor && Math.abs(sNpc) > 0.20) {
         // Line up cleanly in front of door center before stepping through so posts never snag
         doorNavOut.active = true;
-        doorNavOut.x = midX + dnX * side * 0.85;
-        doorNavOut.z = midZ + dnZ * side * 0.85;
+        doorNavOut.x = midX + dnX * side * 0.92;
+        doorNavOut.z = midZ + dnZ * side * 0.92;
         doorNavOut.insideDoorway = false;
         return doorNavOut;
       }
 
-      if (Math.abs(sNpc) <= 0.95 && Math.abs(sGoal) > 0.20) {
+      if (Math.abs(sNpc) <= 1.15 && Math.abs(sGoal) > 0.15) {
         // Drive cleanly through the doorway center onto the opposite threshold at jog speed
         doorNavOut.active = true;
-        doorNavOut.x = midX - dnX * side * 1.12;
-        doorNavOut.z = midZ - dnZ * side * 1.12;
+        doorNavOut.x = midX - dnX * side * 1.25;
+        doorNavOut.z = midZ - dnZ * side * 1.25;
         doorNavOut.insideDoorway = true;
         return doorNavOut;
       }
@@ -423,7 +424,8 @@ export class NpcNavigationSystem {
     allowClimbJump: boolean,
     dt: number,
     forceWalk = false,
-    preferClimbOver = false
+    preferClimbOver = false,
+    forceCrouch = false
   ): void {
     const { state } = this;
     const mv = state.actor.movement;
@@ -452,6 +454,7 @@ export class NpcNavigationSystem {
       Math.min(1.0, Math.max(0.6, dist))
     );
     const wantCrouchNow =
+      forceCrouch ||
       duckForLowPath ||
       this.shouldDuckIncomingSweeper(mv.pos) ||
       this.hasLowCeilingHere();
@@ -472,7 +475,7 @@ export class NpcNavigationSystem {
       state.pathHitOut,
       0.06
     );
-    const centerHitValid = centerHit.hit && !(portal.insideDoorway && centerHit.dist > 0.36);
+    const centerHitValid = centerHit.hit && !portal.insideDoorway;
     const centerDist = centerHit.dist;
     const centerRelTop = centerHit.maxBoxY - mv.pos.y;
     const centerRelBot = centerHit.minBoxY - mv.pos.y;
@@ -742,20 +745,20 @@ export class NpcNavigationSystem {
       !edgeAhead &&
       !obstacleCloseSlowdown &&
       !state.conservingStamina &&
-      mv.stamina >= 76 &&
+      mv.stamina >= 50 &&
       mv.exhaustedTimer <= 0 &&
       mv.pos.y < 3.5;
 
     const shouldWalk =
       effectiveForceWalk ||
       edgeAhead ||
-      (state.conservingStamina && mv.stamina < 48);
+      (state.conservingStamina && mv.stamina < 32);
 
     const desiredYaw = Math.atan2(state.smoothSteerDirX, state.smoothSteerDirZ);
     state.actor.intent.refYaw = desiredYaw;
     state.actor.intent.moveX = 0;
     state.actor.intent.moveZ =
-      edgeAhead && dist > 1.2 ? 0.45 : obstacleCloseSlowdown ? 0.82 : portal.insideDoorway ? 0.95 : 1;
+      edgeAhead && dist > 1.2 ? 0.45 : obstacleCloseSlowdown ? 0.82 : portal.insideDoorway ? 1 : 1;
     state.actor.intent.walkHeld = shouldWalk;
     state.actor.intent.sprintHeld = canSprintNow;
     updateAimToward(state, navX, mv.pos.y + 1.4, navZ);

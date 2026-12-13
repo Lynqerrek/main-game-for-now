@@ -968,7 +968,12 @@ export class NpcPerceptionSystem {
   ): void {
     const { state } = this;
     const { actor } = state;
-    if (actor.aiMood === 'COMBAT' || state.easeUpTimer > 0 || actor.postKoPeaceTimer > 0) {
+    if (
+      actor.obeyingPlayer ||
+      actor.aiMood === 'COMBAT' ||
+      state.easeUpTimer > 0 ||
+      actor.postKoPeaceTimer > 0
+    ) {
       state.confrontTimer = 0;
       state.npcFrictionTimer = 0;
       return;
@@ -1199,7 +1204,6 @@ export class NpcPerceptionSystem {
       if (dSq > 30.25) continue;
 
       const maybeGuard =
-        other.combat.attackModeHeld ||
         other.combat.punchTimer > 0 ||
         (other.combat.attackModeActive && other.combat.predictiveGuardTimer <= 0);
       const maybeCharge = dSq < 7.5625 && other.movement.lastResolvedSpeed > 5.3;

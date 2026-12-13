@@ -198,6 +198,7 @@ export interface HudTelemetry {
   landRollKind?: RollKind | null;
   rollJumpPrimed?: boolean;
   dialoguePrompt?: DialoguePromptTelemetry | null;
+  benchPrompt?: { label: string; occupied: boolean } | null;
   crosshairTone?: 'neutral' | 'friendly' | 'hostile';
 }
 
@@ -345,5 +346,25 @@ export interface WorldSweeper {
   angularSpeed: number;
   pivot: THREE.Group;
   cooldown: number;
+}
+
+export interface BenchSeat {
+  worldX: number;
+  worldZ: number;
+  approachX: number;
+  approachZ: number;
+  occupantId: string | null;
+}
+
+export interface WorldBench {
+  id: string;
+  x: number;
+  baseY: number;
+  z: number;
+  seatY: number;
+  facingYaw: number;
+  width: number;
+  depth: number;
+  seats: BenchSeat[];
 }
 

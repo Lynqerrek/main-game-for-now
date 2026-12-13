@@ -1867,27 +1867,22 @@ export function findDialogueTarget(
   if (player.movement.wasted || player.movement.ragdollState.active) return null;
 
   const pPos = player.movement.pos;
-  const maxDist = 5.4;
-
-  const locked = player.combat.lockedTargetDummy;
-  if (locked) {
-    for (let i = 0; i < npcActors.length; i++) {
-      const npc = npcActors[i];
-      if (npc.id !== locked.id) continue;
-      if (npc.movement.wasted) break;
-      const d = pPos.distanceTo(npc.movement.pos);
-      if (d <= maxDist) {
-        return { npc, dist: d };
-      }
-      break;
-    }
-  }
+  const maxDist = 5.6;
 
   const fwdX = Math.sin(player.movement.currentRotation);
   const fwdZ = Math.cos(player.movement.currentRotation);
   const camLen = Math.hypot(camDir.x, camDir.z);
   const cX = camLen > 1e-4 ? camDir.x / camLen : fwdX;
   const cZ = camLen > 1e-4 ? camDir.z / camLen : fwdZ;
+
+  const hasValidRay = player.intent.aimOrigin.lengthSq() > 0 && camDir.lengthSq() > 0.25;
+  const rayOrigX = hasValidRay ? player.intent.aimOrigin.x : pPos.x;
+  const rayOrigY = hasValidRay ? player.intent.aimOrigin.y : pPos.y + 1.55;
+  const rayOrigZ = hasValidRay ? player.intent.aimOrigin.z : pPos.z;
+  const rayLen = camDir.length();
+  const rDx = rayLen > 1e-4 ? camDir.x / rayLen : cX;
+  const rDy = rayLen > 1e-4 ? camDir.y / rayLen : 0;
+  const rDz = rayLen > 1e-4 ? camDir.z / rayLen : cZ;
 
   let bestNpc: PedActor | null = null;
   let bestDist = maxDist;
@@ -1899,7 +1894,7 @@ export function findDialogueTarget(
     const dx = npc.movement.pos.x - pPos.x;
     const dy = Math.abs(npc.movement.pos.y - pPos.y);
     const dz = npc.movement.pos.z - pPos.z;
-    if (dy > 2.2) continue;
+    if (dy > 2.5) continue;
     const d = Math.hypot(dx, dz);
     if (d > maxDist || d < 0.05) continue;
 
@@ -1907,9 +1902,29 @@ export function findDialogueTarget(
     const nz = dz / d;
     const camDot = nx * cX + nz * cZ;
     const bodyDot = nx * fwdX + nz * fwdZ;
-    if (camDot < 0.28 && bodyDot < 0.35 && d > 1.85) continue;
 
-    const score = (maxDist - d) * 1.4 + camDot * 3.2 + bodyDot * 1.1;
+    // 3D look-ray precision against NPC upper torso/head so aiming at a specific NPC in a crowd selects them accurately
+    const targetMidY =
+      npc.movement.pos.y +
+      (npc.movement.ragdollState.active ? 0.35 : npc.movement.crouching ? 0.85 : 1.32);
+    const rx = npc.movement.pos.x - rayOrigX;
+    const ry = targetMidY - rayOrigY;
+    const rz = npc.movement.pos.z - rayOrigZ;
+    const rayDist = Math.hypot(rx, ry, rz);
+    const rayDot =
+      rayDist > 1e-4 ? (rx * rDx + ry * rDy + rz * rDz) / rayDist : camDot;
+    const rayProj = rayDist * rayDot;
+    const perpMiss = rayProj >= 0 ? Math.sqrt(Math.max(0, rayDist * rayDist - rayProj * rayProj)) : rayDist;
+
+    const lookingAtNpc = (rayDot >= 0.88 && perpMiss <= 1.15) || (camDot >= 0.72 && d < 2.2);
+    const touchingFront = d < 0.92 && (camDot >= 0.38 || bodyDot >= 0.55);
+    if (!lookingAtNpc && !touchingFront) continue;
+
+    const score =
+      rayDot * 18.0 -
+      perpMiss * 4.5 +
+      camDot * 2.2 +
+      (maxDist - d) * 0.35;
     if (score > bestScore) {
       bestScore = score;
       bestNpc = npc;
@@ -1948,10 +1963,12 @@ export function buildDialoguePrompt(
 
   const isObeying =
     target.obeyingPlayer ||
-    target.aiStatusLabel === 'OBEYING' ||
-    target.aiStatusLabel === 'FOLLOWING' ||
-    target.aiStatusLabel === 'SITTING' ||
-    target.aiStatusLabel === 'HANDS UP';
+    target.obeyMoveMode !== 'NONE' ||
+    target.obeyHandsUp ||
+    target.aiStatusLabel.startsWith('OBEYING') ||
+    target.aiStatusLabel.startsWith('FOLLOWING') ||
+    target.aiStatusLabel.startsWith('SITTING') ||
+    target.aiStatusLabel.startsWith('HANDS UP');
   const isScaredOrYielding =
     target.aiMood === 'SCARED' ||
     target.aiMood === 'CORNERED' ||
@@ -2006,33 +2023,53 @@ export function buildDialoguePrompt(
       { slot: 4, action: 'THREATEN', label: 'Threaten', keyHint: '4', disabled: onCooldown },
     ];
   } else if (isObeying) {
-    moodLabel =
-      target.obeyOrder === 'FOLLOW'
+    const isFollowing = target.obeyMoveMode === 'FOLLOW' || target.obeyOrder === 'FOLLOW';
+    const isSitting = target.obeyMoveMode === 'SIT' || target.obeyOrder === 'SIT';
+    const hasHandsUp = target.obeyHandsUp || target.obeyOrder === 'HANDS_UP';
+    const nearestBench = !isSitting
+      ? target.movement.findNearestFreeBenchForPoint(
+          target.movement.pos.x,
+          target.movement.pos.y,
+          target.movement.pos.z,
+          9.5
+        )
+      : null;
+    const baseMoodLabel =
+      isFollowing && hasHandsUp
+        ? 'Following · Hands Up'
+        : isSitting && hasHandsUp
+        ? 'Sitting · Hands Up'
+        : isFollowing
         ? 'Following'
-        : target.obeyOrder === 'SIT'
+        : isSitting
         ? 'Sitting'
-        : target.obeyOrder === 'HANDS_UP'
+        : hasHandsUp
         ? 'Hands Up'
         : 'Obeying';
+    moodLabel = target.obeyUnderThreat
+      ? baseMoodLabel === 'Obeying'
+        ? 'Captive'
+        : `Captive · ${baseMoodLabel}`
+      : baseMoodLabel;
     options = [
       {
         slot: 1,
         action: 'ORDER_FOLLOW',
-        label: target.obeyOrder === 'FOLLOW' ? 'Stay Put' : 'Follow Me',
+        label: isFollowing ? 'Stay Put' : 'Follow Me',
         keyHint: '1',
         disabled: onCooldown,
       },
       {
         slot: 2,
         action: 'ORDER_SIT',
-        label: target.obeyOrder === 'SIT' ? 'Stand Up' : 'Sit Down',
+        label: isSitting ? 'Stand Up' : nearestBench ? 'Sit on Bench' : 'Sit Down',
         keyHint: '2',
         disabled: onCooldown,
       },
       {
         slot: 3,
         action: 'ORDER_HANDS_UP',
-        label: target.obeyOrder === 'HANDS_UP' ? 'Hands Down' : 'Hands Up',
+        label: hasHandsUp ? 'Hands Down' : 'Hands Up',
         keyHint: '3',
         disabled: onCooldown,
       },
@@ -2236,6 +2273,7 @@ function triggerNearbyGroupReactions(
       extras++;
       other.socialFocusTimer = 3.2;
       other.socialFocusTargetId = player.id;
+      other.socialFocusPassiveOnly = false;
       const isHomie = Boolean(other.groupId && other.groupId === player.groupId);
       other.queueReply(
         0.72 + extras * 0.36,
@@ -2256,6 +2294,7 @@ function triggerNearbyGroupReactions(
         extras++;
         other.socialFocusTimer = 3.4;
         other.socialFocusTargetId = player.id;
+        other.socialFocusPassiveOnly = false;
         onApplyBrainOutcome(
           other,
           { nextMood: 'CONFRONTING', duration: 4.5, statusLabel: 'CONFRONTING' },
@@ -2312,16 +2351,17 @@ export function executePlayerDialogueAction(
   if (!isRagdolled && target.aiMood !== 'SCARED' && target.aiMood !== 'CORNERED') {
     target.socialFocusTimer = 3.8;
     target.socialFocusTargetId = player.id;
+    target.socialFocusPassiveOnly = false;
   }
 
   let spokenEntry: PlayerDialogueEntry;
   if (isRagdolled && PLAYER_RAGDOLL_LINES[action]?.length) {
     spokenEntry = pickEntry(PLAYER_RAGDOLL_LINES[action]!);
-  } else if (action === 'ORDER_FOLLOW' && target.obeyOrder === 'FOLLOW') {
+  } else if (action === 'ORDER_FOLLOW' && (target.obeyMoveMode === 'FOLLOW' || target.obeyOrder === 'FOLLOW')) {
     spokenEntry = pickEntry(PLAYER_ORDER_TOGGLE_LINES.stay);
-  } else if (action === 'ORDER_SIT' && target.obeyOrder === 'SIT') {
+  } else if (action === 'ORDER_SIT' && (target.obeyMoveMode === 'SIT' || target.obeyOrder === 'SIT')) {
     spokenEntry = pickEntry(PLAYER_ORDER_TOGGLE_LINES.stand);
-  } else if (action === 'ORDER_HANDS_UP' && target.obeyOrder === 'HANDS_UP') {
+  } else if (action === 'ORDER_HANDS_UP' && (target.obeyHandsUp || target.obeyOrder === 'HANDS_UP')) {
     spokenEntry = pickEntry(PLAYER_ORDER_TOGGLE_LINES.handsDown);
   } else if (action === 'DEFUSE' && targetFightingOther && !isFriendlyGroup) {
     const useAllyIntervention = target.groupId !== 'ballas_crew' && target.dialogueRapport >= -10;
@@ -2394,7 +2434,14 @@ export function executePlayerDialogueAction(
       clearReputationLinksForTarget(reputation, target.id);
       target.obeyingPlayer = false;
       target.obeyOrder = 'NONE';
+      target.obeyMoveMode = 'NONE';
+      target.obeyHandsUp = false;
+      target.obeyUnderThreat = false;
+      target.unwatchedCaptiveTimer = 0;
       target.obeyTimer = 0;
+      target.sittingBenchId = null;
+      target.sittingSeatIdx = -1;
+      target.movement.releaseBenchSeat(true);
       target.movement.setCrouchWanted(false);
       target.dialogueFear = Math.max(0, target.dialogueFear - 30);
       target.dialogueIrritation = Math.max(0, target.dialogueIrritation - 22);
@@ -2425,8 +2472,13 @@ export function executePlayerDialogueAction(
     target.combat.setAttackModeHeld(false);
 
     if (action === 'ORDER_FOLLOW') {
-      const nextFollow = target.obeyOrder !== 'FOLLOW';
-      target.obeyOrder = nextFollow ? 'FOLLOW' : 'STAND';
+      const nextFollow = target.obeyMoveMode !== 'FOLLOW';
+      target.obeyMoveMode = nextFollow ? 'FOLLOW' : 'STAND';
+      if (nextFollow) {
+        target.sittingBenchId = null;
+        target.sittingSeatIdx = -1;
+        target.movement.releaseBenchSeat(true);
+      }
       target.movement.setCrouchWanted(false);
       const replyText = getCueReply(
         p,
@@ -2434,30 +2486,83 @@ export function executePlayerDialogueAction(
         nextFollow ? 'order_follow' : 'order_stay',
         isTense
       );
-      target.queueReply(0.32, replyText, 'scared', nextFollow ? 'NOD' : 'CALM_PALMS', 2.5);
+      target.queueReply(
+        0.32,
+        replyText,
+        'scared',
+        target.obeyHandsUp ? 'NONE' : nextFollow ? 'NOD' : 'CALM_PALMS',
+        2.5
+      );
     } else if (action === 'ORDER_SIT') {
-      const nextSit = target.obeyOrder !== 'SIT';
-      target.obeyOrder = nextSit ? 'SIT' : 'STAND';
-      target.movement.setCrouchWanted(nextSit);
+      const nextSit = target.obeyMoveMode !== 'SIT';
+      target.obeyMoveMode = nextSit ? 'SIT' : 'STAND';
+      if (nextSit) {
+        const benchMatch = target.movement.findNearestFreeBenchForPoint(
+          target.movement.pos.x,
+          target.movement.pos.y,
+          target.movement.pos.z,
+          9.5
+        );
+        if (benchMatch) {
+          target.movement.releaseBenchSeat(true);
+          benchMatch.seat.occupantId = target.id;
+          target.sittingBenchId = benchMatch.bench.id;
+          target.sittingSeatIdx = benchMatch.seatIdx;
+          target.movement.setCrouchWanted(false);
+        } else {
+          target.sittingBenchId = null;
+          target.sittingSeatIdx = -1;
+          target.movement.releaseBenchSeat(true);
+          target.movement.setCrouchWanted(true);
+        }
+      } else {
+        target.sittingBenchId = null;
+        target.sittingSeatIdx = -1;
+        target.movement.releaseBenchSeat(true);
+        target.movement.setCrouchWanted(false);
+      }
       const replyText = getCueReply(
         p,
         'ORDER_SIT',
         nextSit ? 'order_sit' : 'order_stand',
         isTense
       );
-      target.queueReply(0.32, replyText, 'scared', nextSit ? 'SIT_DOWN' : 'NOD', 2.5);
+      target.queueReply(
+        0.32,
+        replyText,
+        'scared',
+        target.obeyHandsUp ? 'NONE' : nextSit ? 'SIT_DOWN' : 'NOD',
+        2.5
+      );
     } else {
-      const nextHandsUp = target.obeyOrder !== 'HANDS_UP';
-      target.obeyOrder = nextHandsUp ? 'HANDS_UP' : 'STAND';
-      target.movement.setCrouchWanted(false);
+      const nextHandsUp = !target.obeyHandsUp;
+      target.obeyHandsUp = nextHandsUp;
+      if (target.obeyMoveMode === 'NONE') {
+        target.obeyMoveMode = 'STAND';
+      }
       const replyText = getCueReply(
         p,
         'ORDER_HANDS_UP',
         nextHandsUp ? 'order_hands_up' : 'order_hands_down',
         isTense
       );
-      target.queueReply(0.32, replyText, 'scared', nextHandsUp ? 'HANDS_UP' : 'CALM_PALMS', 2.5);
+      target.queueReply(
+        0.32,
+        replyText,
+        'scared',
+        nextHandsUp ? 'NONE' : 'CALM_PALMS',
+        2.5
+      );
     }
+
+    target.obeyOrder =
+      target.obeyMoveMode === 'FOLLOW'
+        ? 'FOLLOW'
+        : target.obeyMoveMode === 'SIT'
+        ? 'SIT'
+        : target.obeyHandsUp
+        ? 'HANDS_UP'
+        : 'STAND';
 
     onApplyBrainOutcome(
       target,
@@ -2591,6 +2696,7 @@ export function executePlayerDialogueAction(
 
   if (action === 'BREAK_UP_FIGHT') {
     const participants = fightParticipants.length > 0 ? fightParticipants : [target];
+    let anyBrokenUp = false;
     for (let i = 0; i < participants.length; i++) {
       const f = participants[i];
       const fp = f.personality;
@@ -2600,8 +2706,10 @@ export function executePlayerDialogueAction(
 
       f.socialFocusTimer = 3.2;
       f.socialFocusTargetId = player.id;
+      f.socialFocusPassiveOnly = false;
 
       if (listens) {
+        anyBrokenUp = true;
         clearReputationLinksForTarget(reputation, f.id);
         f.dialogueIrritation = Math.max(0, f.dialogueIrritation - 50);
         f.losingDefuseAttempted = false;
@@ -2634,6 +2742,30 @@ export function executePlayerDialogueAction(
           fp === 'proud' ? 'CHEST_THUMP' : 'THREATEN_FINGER',
           2.55
         );
+      }
+    }
+
+    if (anyBrokenUp) {
+      for (let i = 0; i < allNpcs.length; i++) {
+        const bystander = allNpcs[i];
+        if (bystander.movement.wasted || bystander.movement.ragdollState.active) continue;
+        const wasScaredVictim =
+          (bystander.aiMood === 'SCARED' || bystander.aiMood === 'CORNERED') &&
+          participants.some((pt) => pt.id === bystander.aiTargetActorId);
+        if (!wasScaredVictim) continue;
+        if (worldTime - bystander.lastThankedPlayerTime < 8.0) continue;
+        bystander.lastThankedPlayerTime = worldTime;
+        bystander.dialogueRapport = THREE.MathUtils.clamp(bystander.dialogueRapport + 22, -100, 100);
+        bystander.dialogueFear = Math.max(0, bystander.dialogueFear - 38);
+        bystander.socialFocusTimer = 3.2;
+        bystander.socialFocusTargetId = player.id;
+        bystander.socialFocusPassiveOnly = false;
+        onApplyBrainOutcome(
+          bystander,
+          { nextMood: 'CALM', duration: 7.0, statusLabel: 'GRATEFUL', standDownTargetId: '*' },
+          player
+        );
+        bystander.queueReply(0.65, 'Thank you for breaking that up!', 'friendly', 'WAVE', 2.6);
       }
     }
     return;
@@ -2818,16 +2950,18 @@ export function executePlayerDialogueAction(
 
   if (action === 'DISMISS_NPC') {
     const isYielding =
+      target.obeyingPlayer ||
       target.aiMood === 'SCARED' ||
       target.aiMood === 'CORNERED' ||
       target.aiStatusLabel === 'OBEYING' ||
       target.aiStatusLabel === 'TRYING TO DEFUSE';
-    const dismissChance =
-      isYielding || p === 'nervous' || p === 'friendly'
-        ? 0.94
-        : p === 'stoic'
-        ? 0.65
-        : 0.48;
+    const dismissChance = target.obeyingPlayer
+      ? 1.0
+      : isYielding || p === 'nervous' || p === 'friendly'
+      ? 0.94
+      : p === 'stoic'
+      ? 0.65
+      : 0.48;
     if (Math.random() >= dismissChance) {
       target.dialogueIrritation = THREE.MathUtils.clamp(target.dialogueIrritation + 18, 0, 100);
       target.queueReply(
@@ -2850,7 +2984,14 @@ export function executePlayerDialogueAction(
     target.dialogueFear = Math.max(0, target.dialogueFear - 30);
     target.obeyingPlayer = false;
     target.obeyOrder = 'NONE';
+    target.obeyMoveMode = 'NONE';
+    target.obeyHandsUp = false;
+    target.obeyUnderThreat = false;
+    target.unwatchedCaptiveTimer = 0;
     target.obeyTimer = 0;
+    target.sittingBenchId = null;
+    target.sittingSeatIdx = -1;
+    target.movement.releaseBenchSeat(true);
     target.movement.setCrouchWanted(false);
     target.combat.setAttackModeHeld(false);
     outcome = {
@@ -3003,7 +3144,13 @@ export function executePlayerDialogueAction(
         thTone = 'scared';
       } else if (shouldObey) {
         th.obeyingPlayer = true;
-        th.obeyOrder = 'STAND';
+        th.obeyOrder = 'HANDS_UP';
+        th.obeyMoveMode = 'STAND';
+        th.obeyHandsUp = true;
+        th.obeyUnderThreat = true;
+        th.unwatchedCaptiveTimer = 0;
+        th.unwatchedEscapeThreshold =
+          tp === 'proud' ? 2.1 : tp === 'grumpy' ? 2.5 : tp === 'stoic' ? 3.2 : 3.8;
         th.obeyTimer = 999;
         thOutcome = {
           nextMood: 'WARY',
@@ -3011,7 +3158,7 @@ export function executePlayerDialogueAction(
           statusLabel: 'OBEYING',
           standDownTargetId: th.id,
         };
-        thGesture = 'HANDS_UP';
+        thGesture = 'NONE';
         thTone = 'scared';
       } else if (tp === 'proud' || tp === 'grumpy') {
         if (
@@ -3135,6 +3282,7 @@ export function stepAutonomousNpcSocialAndCombat(
       w.ambientChatCooldown = 8.5 + Math.random() * 8.0;
       w.socialFocusTimer = 2.6;
       w.socialFocusTargetId = nearestFighter.id;
+      w.socialFocusPassiveOnly = false;
 
       if (w.personality === 'nervous') {
         w.say(pickDialogueLine(WITNESS_PANIC_LINES), 'scared', 2.4);

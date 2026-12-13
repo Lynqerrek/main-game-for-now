@@ -161,6 +161,10 @@ export class PhysicsEngine {
     );
   }
 
+  public resolveStandClearance(pos: THREE.Vector3, height: number): void {
+    this.collisions.resolveStandClearance(this.world, pos, height);
+  }
+
   public stepDoors(dt: number): void {
     this.doors.stepDoors(this.world, dt, this.worldTime);
   }

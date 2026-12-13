@@ -3,6 +3,7 @@ import {
   LadderVolume,
   SurfaceType,
   SwingingDoor,
+  WorldBench,
   WorldBoxCollider,
   WorldSweeper,
 } from '../types';
@@ -30,6 +31,7 @@ export interface PhysicsWorldData {
   dummies: FightingDummy[];
   ladders?: LadderVolume[];
   sweepers?: WorldSweeper[];
+  benches?: WorldBench[];
   getBaseSurfaceAt: (x: number, z: number) => SurfaceType;
 }
 

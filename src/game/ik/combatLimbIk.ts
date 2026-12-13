@@ -987,6 +987,10 @@ export function applyCombatArmSpringIK(
     verticalSpeed,
     yawRate,
     dt,
+    combatBlockSeq = 0,
+    combatBlockProgress = 0,
+    combatBlockSide = 1,
+    combatBlockHigh = true,
     punchType = 'RIGHT_CROSS',
     combatTargetWorld = null,
     combatStrikeId = 0,
@@ -1075,6 +1079,51 @@ export function applyCombatArmSpringIK(
   _armGuardWork.rPoleX = THREE.MathUtils.lerp(-0.30, -0.22, leadT);
   _armGuardWork.rPoleY = THREE.MathUtils.lerp(-0.84, -0.94, leadT);
   _armGuardWork.rPoleZ = THREE.MathUtils.lerp(0.24, 0.16, leadT);
+
+  if (!hasActiveStrike && combatBlockProgress > 0 && combatBlockProgress < 1) {
+    const blkSnap = Math.sin(Math.min(1, combatBlockProgress / 0.15) * (Math.PI * 0.5));
+    const blkRel = 1 - THREE.MathUtils.smoothstep(combatBlockProgress, 0.44, 1.0);
+    const blkEnv = blkSnap * blkRel;
+    const isLeftCover = combatBlockSide === 1;
+    const coverU = combatBlockHigh ? 0.252 : 0.068;
+    const coverPoleY = combatBlockHigh ? -0.34 : -0.68;
+
+    if (isLeftCover) {
+      _armGuardWork.lx = THREE.MathUtils.lerp(_armGuardWork.lx, -0.045, blkEnv);
+      _armGuardWork.ly = THREE.MathUtils.lerp(_armGuardWork.ly, coverU, blkEnv);
+      _armGuardWork.lz = THREE.MathUtils.lerp(_armGuardWork.lz, 0.355, blkEnv);
+      _armGuardWork.lHandPitch = THREE.MathUtils.lerp(_armGuardWork.lHandPitch, -0.18, blkEnv);
+      _armGuardWork.lHandYaw = THREE.MathUtils.lerp(_armGuardWork.lHandYaw, -1.08, blkEnv);
+      _armGuardWork.lHandRoll = THREE.MathUtils.lerp(_armGuardWork.lHandRoll, 0.42, blkEnv);
+      _armGuardWork.lPoleX = THREE.MathUtils.lerp(_armGuardWork.lPoleX, 0.38, blkEnv);
+      _armGuardWork.lPoleY = THREE.MathUtils.lerp(_armGuardWork.lPoleY, coverPoleY, blkEnv);
+      _armGuardWork.lPoleZ = THREE.MathUtils.lerp(_armGuardWork.lPoleZ, 0.40, blkEnv);
+
+      _armGuardWork.rx = THREE.MathUtils.lerp(_armGuardWork.rx, -0.035, blkEnv);
+      _armGuardWork.ry = THREE.MathUtils.lerp(_armGuardWork.ry, 0.218, blkEnv);
+      _armGuardWork.rz = THREE.MathUtils.lerp(_armGuardWork.rz, 0.312, blkEnv);
+      _armGuardWork.rPoleX = THREE.MathUtils.lerp(_armGuardWork.rPoleX, -0.26, blkEnv);
+      _armGuardWork.rPoleY = THREE.MathUtils.lerp(_armGuardWork.rPoleY, -0.82, blkEnv);
+      _armGuardWork.rPoleZ = THREE.MathUtils.lerp(_armGuardWork.rPoleZ, 0.28, blkEnv);
+    } else {
+      _armGuardWork.rx = THREE.MathUtils.lerp(_armGuardWork.rx, 0.045, blkEnv);
+      _armGuardWork.ry = THREE.MathUtils.lerp(_armGuardWork.ry, coverU, blkEnv);
+      _armGuardWork.rz = THREE.MathUtils.lerp(_armGuardWork.rz, 0.355, blkEnv);
+      _armGuardWork.rHandPitch = THREE.MathUtils.lerp(_armGuardWork.rHandPitch, -0.18, blkEnv);
+      _armGuardWork.rHandYaw = THREE.MathUtils.lerp(_armGuardWork.rHandYaw, 1.08, blkEnv);
+      _armGuardWork.rHandRoll = THREE.MathUtils.lerp(_armGuardWork.rHandRoll, -0.42, blkEnv);
+      _armGuardWork.rPoleX = THREE.MathUtils.lerp(_armGuardWork.rPoleX, -0.38, blkEnv);
+      _armGuardWork.rPoleY = THREE.MathUtils.lerp(_armGuardWork.rPoleY, coverPoleY, blkEnv);
+      _armGuardWork.rPoleZ = THREE.MathUtils.lerp(_armGuardWork.rPoleZ, 0.40, blkEnv);
+
+      _armGuardWork.lx = THREE.MathUtils.lerp(_armGuardWork.lx, 0.035, blkEnv);
+      _armGuardWork.ly = THREE.MathUtils.lerp(_armGuardWork.ly, 0.218, blkEnv);
+      _armGuardWork.lz = THREE.MathUtils.lerp(_armGuardWork.lz, 0.312, blkEnv);
+      _armGuardWork.lPoleX = THREE.MathUtils.lerp(_armGuardWork.lPoleX, 0.26, blkEnv);
+      _armGuardWork.lPoleY = THREE.MathUtils.lerp(_armGuardWork.lPoleY, -0.82, blkEnv);
+      _armGuardWork.lPoleZ = THREE.MathUtils.lerp(_armGuardWork.lPoleZ, 0.28, blkEnv);
+    }
+  }
 
   // Resolve soft-locked target position in character-local (_combatAnchorWorld) coordinates
   let hasLockCoords = false;
@@ -1697,6 +1746,21 @@ export function applyCombatArmSpringIK(
       anim.combatTorsoPitchVel -= 1.35 * impStr;
       anim.combatTorsoYawVel -= combatImpactSide * 1.55 * impStr;
     }
+  }
+
+  if (combatBlockSeq > 0 && combatBlockSeq !== anim.lastCombatBlockSeq) {
+    anim.lastCombatBlockSeq = combatBlockSeq;
+    const isLeftCover = combatBlockSide === 1;
+    if (isLeftCover) {
+      anim.lArmSpringVel.x -= 0.72;
+      anim.lArmSpringVel.y += combatBlockHigh ? 0.95 : -0.45;
+      anim.lArmSpringVel.z += 0.85;
+    } else {
+      anim.rArmSpringVel.x += 0.72;
+      anim.rArmSpringVel.y += combatBlockHigh ? 0.95 : -0.45;
+      anim.rArmSpringVel.z += 0.85;
+    }
+    anim.combatTorsoYawVel += combatBlockSide * 1.35;
   }
 
   const kGuard = 280;

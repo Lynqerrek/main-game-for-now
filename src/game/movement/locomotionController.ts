@@ -1158,25 +1158,38 @@ export class LocomotionController {
       14
     );
 
-    // 12. Head Look IK
+    // 12. Standalone Head & Neck Look IK (NPCs track aimYaw/aimPitch from side angles cleanly without snapping torso)
     let targetHeadLook = 0;
+    let targetHeadPitch = 0;
+    const isNpcActor = Boolean(state.selfDummy && state.selfDummy.id !== 'player_cj');
     if (
       state.landHardTimer <= 0 &&
-      !isSprintingActive &&
       !ctx.intent.lookBehind &&
       !combat.attackModeActive &&
-      combat.punchTimer <= 0
+      combat.punchTimer <= 0 &&
+      (!isSprintingActive || isNpcActor)
     ) {
       const angle = shortestAngleDiff(state.currentRotation, ctx.intent.aimYaw);
       const absA = Math.abs(angle);
-      if (absA > THREE.MathUtils.degToRad(30) && absA < THREE.MathUtils.degToRad(150)) {
-        targetHeadLook = angle;
+      if (isNpcActor) {
+        if (absA > 0.025 && absA < THREE.MathUtils.degToRad(130)) {
+          targetHeadLook = THREE.MathUtils.clamp(angle, -1.18, 1.18);
+        }
+        targetHeadPitch = THREE.MathUtils.clamp(ctx.intent.aimPitch, -0.45, 0.45);
+      } else if (!isSprintingActive && absA > THREE.MathUtils.degToRad(16) && absA < THREE.MathUtils.degToRad(145)) {
+        targetHeadLook = THREE.MathUtils.clamp(angle, -1.05, 1.05);
       }
     }
     ctx.animRuntime.headLookYaw = THREE.MathUtils.damp(
       ctx.animRuntime.headLookYaw,
       targetHeadLook,
-      8,
+      9,
+      dt
+    );
+    ctx.animRuntime.headLookPitch = THREE.MathUtils.damp(
+      ctx.animRuntime.headLookPitch,
+      targetHeadPitch,
+      9,
       dt
     );
 

@@ -220,6 +220,9 @@ export function evaluateCombatOverlayPose(
     rollJumpPrimed = false,
     doorBargeProgress = 0,
     combatGuard = false,
+    combatBlockProgress = 0,
+    combatBlockSide = 1,
+    combatBlockHigh = true,
     punchProgress = 0,
     punchType = 'RIGHT_CROSS',
     combatTargetWorld = null,
@@ -472,6 +475,28 @@ export function evaluateCombatOverlayPose(
         combatTargetWorld.z - joints.root.position.z
       );
       targetReachLean = THREE.MathUtils.clamp((horizDistToTarget - 0.50) / 0.56, 0, 1) * 0.18;
+    }
+
+    if (!hasActiveStrike && combatBlockProgress > 0 && combatBlockProgress < 1) {
+      const blkSnap = Math.sin(Math.min(1, combatBlockProgress / 0.16) * (Math.PI * 0.5));
+      const blkRel = 1 - THREE.MathUtils.smoothstep(combatBlockProgress, 0.44, 1.0);
+      const blkEnv = blkSnap * blkRel;
+      const bSide = combatBlockSide;
+      if (!isCrouchCombat) {
+        TARGET.pelvisY -= 0.028 * blkEnv * guardW;
+      }
+      guardSpinePitch += (combatBlockHigh ? 0.115 : 0.155) * blkEnv;
+      guardChestPitch += (combatBlockHigh ? 0.075 : 0.105) * blkEnv;
+      guardHeadPitch += 0.14 * blkEnv;
+      _combatPoseWork.guardPelvisYaw += bSide * 0.14 * blkEnv;
+      _combatPoseWork.guardChestYaw += bSide * 0.34 * blkEnv;
+      _combatPoseWork.guardChestRoll -= bSide * 0.14 * blkEnv;
+      _combatPoseWork.guardHeadYaw -= bSide * 0.22 * blkEnv;
+      if (ctx.footIkMode === 'STAND' && !isCrouchCombat) {
+        _combatPoseWork.lStepZ -= 0.045 * blkEnv;
+        _combatPoseWork.rStepZ -= 0.045 * blkEnv;
+      }
+      ctx.blendLambda = Math.max(ctx.blendLambda, 34);
     }
 
     if (hasActiveStrike) {

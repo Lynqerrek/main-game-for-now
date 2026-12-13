@@ -54,6 +54,7 @@ export interface AnimRuntimeState {
   climbRelTop: number;
   turnLean: number;
   headLookYaw: number;
+  headLookPitch: number;
   smoothSpeed: number;
   smoothMoveFwd: number;
   smoothMoveLeft: number;
@@ -193,6 +194,9 @@ export interface AnimRuntimeState {
   hitFlinchHigh: boolean;
   gestureBlend: number;
   activeGesture: GestureType;
+  sitPoseBlend: number;
+  handsUpPoseBlend: number;
+  lastCombatBlockSeq: number;
 }
 
 export interface AnimPoseInput {
@@ -227,6 +231,10 @@ export interface AnimPoseInput {
   doorBargeSide?: 1 | -1;
   doorBargeStrength?: number;
   combatGuard?: boolean;
+  combatBlockSeq?: number;
+  combatBlockProgress?: number;
+  combatBlockSide?: 1 | -1;
+  combatBlockHigh?: boolean;
   punchProgress?: number;
   punchType?: PunchStrikeType;
   combatTargetWorld?: THREE.Vector3 | null;
@@ -245,6 +253,9 @@ export interface AnimPoseInput {
   gestureType?: GestureType;
   gestureProgress?: number;
   gestureStrength?: number;
+  persistentSit?: boolean;
+  sittingOnBench?: boolean;
+  persistentHandsUp?: boolean;
   forceMoveFwd?: number;
   forceMoveLeft?: number;
   forceSpeed?: number;
@@ -480,6 +491,7 @@ export function createAnimRuntime(): AnimRuntimeState {
     climbRelTop: 0,
     turnLean: 0,
     headLookYaw: 0,
+    headLookPitch: 0,
     smoothSpeed: 0,
     smoothMoveFwd: 1,
     smoothMoveLeft: 0,
@@ -613,5 +625,8 @@ export function createAnimRuntime(): AnimRuntimeState {
     hitFlinchHigh: true,
     gestureBlend: 0,
     activeGesture: 'NONE',
+    sitPoseBlend: 0,
+    handsUpPoseBlend: 0,
+    lastCombatBlockSeq: 0,
   };
 }

@@ -86,6 +86,17 @@ export class RagdollBridgeController {
           state.crouching = false;
           state.crouchWanted = false;
         }
+        physics.resolveStandClearance(state.pos, state.crouching ? CROUCH_HEIGHT : STAND_HEIGHT);
+        const recoveredFloor = physics.getFloorHeightUnder(
+          state.pos.x,
+          state.pos.z,
+          state.pos.y,
+          STEP_UP_MAX_AIR,
+          undefined,
+          state.selfDummy
+        );
+        state.pos.y = recoveredFloor.y;
+        state.airborneStartY = recoveredFloor.y;
         const nextState: MovementState = state.crouching ? 'CROUCH_IDLE' : 'IDLE';
         state.state = nextState;
         ctx.playerRig.joints.root.position.copy(state.pos);
@@ -143,6 +154,8 @@ export class RagdollBridgeController {
     state.ladderClimbSpeed = 0;
     state.climbFromAir = false;
     state.landHardDuration = 0.72;
+    state.sittingBenchId = null;
+    state.sittingSeatIdx = -1;
   }
 
   public startFallRagdoll(

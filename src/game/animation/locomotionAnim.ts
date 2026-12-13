@@ -116,7 +116,7 @@ export function evaluateLocomotionStatePose(
       TARGET.chestPitch = 0.016 - muscleFactor * 0.042 + breath * 0.013;
       TARGET.chestYaw = 0.045;
       TARGET.chestRoll = 0.01 - sway * 0.012;
-      TARGET.headYaw = 0.03 + anim.headLookYaw * 0.58;
+      TARGET.headYaw = 0.03;
       TARGET.headPitch = breath * 0.014;
 
       TARGET.lShoulderX = 0.025 + breathLag * 0.016;
@@ -264,8 +264,7 @@ export function evaluateLocomotionStatePose(
         sTorso * 0.03 * amp - dirLeft * 0.042 * strafeDom;
 
       const wHeadPitch = THREE.MathUtils.lerp(-0.012, 0.04, backMix);
-      const wHeadYaw =
-        backMix * 0.16 + anim.headLookYaw * THREE.MathUtils.lerp(0.5, 0.35, backMix);
+      const wHeadYaw = backMix * 0.16;
 
       // Fallback FK leg targets (Foot Kinetics IK overrides hips/knees/ankles with exact 2-bone IK)
       const wLHipX = -c * 0.38 * amp * fwdSwingSign;
@@ -324,7 +323,7 @@ export function evaluateLocomotionStatePose(
       TARGET.chestYaw = L(wChestYaw, rChestYaw, runMix);
       TARGET.chestRoll = L(wChestRoll, rChestRoll, runMix);
       TARGET.headPitch = L(wHeadPitch, rHeadPitch, runMix) - stairLean * 0.65;
-      TARGET.headYaw = L(wHeadYaw, anim.headLookYaw * 0.35, runMix);
+      TARGET.headYaw = L(wHeadYaw, 0, runMix);
 
       const footOutBias = L(0.055, 0.03, runMix);
       TARGET.lHipX = L(wLHipX, rLHipX, runMix);
@@ -540,7 +539,7 @@ export function evaluateLocomotionStatePose(
       TARGET.chestPitch = 0.24;
       TARGET.chestYaw = 0.16;
       TARGET.headPitch = -0.62;
-      TARGET.headYaw = anim.headLookYaw * 0.35 - 0.08;
+      TARGET.headYaw = -0.08;
       TARGET.lHipX = -1.26;
       TARGET.lHipZ = 0.1;
       TARGET.lKneeX = 2.18;
@@ -612,8 +611,7 @@ export function evaluateLocomotionStatePose(
       TARGET.chestRoll = s * 0.03 - dirLeft * 0.055 * strafeDom;
 
       TARGET.headPitch = THREE.MathUtils.lerp(-0.62, -0.45, backMix);
-      TARGET.headYaw =
-        backMix * 0.18 + anim.headLookYaw * THREE.MathUtils.lerp(0.35, 0.25, backMix);
+      TARGET.headYaw = backMix * 0.18;
 
       // Fallback FK crouch targets (Foot Kinetics IK overrides legs & ankles precisely)
       TARGET.lHipX = -1.22 - c * 0.34 * fwdSwingSign;

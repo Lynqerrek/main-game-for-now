@@ -326,11 +326,14 @@ export function updateAimToward(
   const selfPos = state.actor.movement.pos;
   const dx = worldX - selfPos.x;
   const dz = worldZ - selfPos.z;
-  const yaw = Math.hypot(dx, dz) > 1e-4 ? Math.atan2(dx, dz) : state.actor.movement.currentRotation;
+  const horiz = Math.hypot(dx, dz);
+  const yaw = horiz > 1e-4 ? Math.atan2(dx, dz) : state.actor.movement.currentRotation;
+  const eyeY = selfPos.y + (state.actor.movement.crouching ? 1.05 : 1.54);
+  const pitch = THREE.MathUtils.clamp(-Math.atan2(worldY - eyeY, Math.max(0.25, horiz)), -0.48, 0.48);
   const { intent } = state.actor;
   intent.aimYaw = yaw;
-  intent.aimPitch = 0;
-  intent.aimOrigin.set(selfPos.x, selfPos.y + 1.55, selfPos.z);
+  intent.aimPitch = pitch;
+  intent.aimOrigin.set(selfPos.x, eyeY, selfPos.z);
   state.aimTargetPos.set(worldX, worldY, worldZ);
   intent.aimDir.subVectors(state.aimTargetPos, intent.aimOrigin);
   if (intent.aimDir.lengthSq() < 1e-6) {

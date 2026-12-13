@@ -259,8 +259,8 @@ export class DoorPhysicsSolver {
         const handMinDist = (opts.crouching ? 0.52 : 0.62) + door.thickness * 0.5;
         const faceDot = -(fwdX * normX * sideSign + fwdZ * normZ * sideSign);
 
-        if (faceDot > -0.05 && absPerp < handMinDist && absPerp > 0.06) {
-          const pen = Math.min(handMinDist - absPerp, 0.12);
+        if (faceDot > -0.25 && absPerp < handMinDist && absPerp > 0.02) {
+          const pen = Math.min(handMinDist - absPerp, 0.14);
           const pushAlongNorm = -sideSign;
           const rHand = THREE.MathUtils.clamp(
             proj * 0.55 + door.width * 0.72 * 0.45,
@@ -269,7 +269,7 @@ export class DoorPhysicsSolver {
           );
           const leverage = Math.max(0.32, rHand);
           const prevAngle = door.angle;
-          const swingStep = (pushAlongNorm * pen * 1.05) / leverage;
+          const swingStep = (pushAlongNorm * pen * 1.45) / leverage;
           const nextAngle = THREE.MathUtils.clamp(
             prevAngle + swingStep,
             door.minAngle,
@@ -281,15 +281,15 @@ export class DoorPhysicsSolver {
 
           const inwardSpeed = -(vel.x * normX * sideSign + vel.z * normZ * sideSign);
           if (inwardSpeed > 0.02) {
-            const targetAngVel = (pushAlongNorm * Math.max(inwardSpeed * 1.45, 2.0)) / leverage;
+            const targetAngVel = (pushAlongNorm * Math.max(inwardSpeed * 1.75, 2.6)) / leverage;
             if (pushAlongNorm > 0) {
               door.angularVel = Math.max(door.angularVel, targetAngVel);
             } else {
               door.angularVel = Math.min(door.angularVel, targetAngVel);
             }
             if (Math.abs(actualStep) > 1e-5) {
-              vel.x += normX * sideSign * inwardSpeed * 0.03;
-              vel.z += normZ * sideSign * inwardSpeed * 0.03;
+              vel.x += normX * sideSign * inwardSpeed * 0.02;
+              vel.z += normZ * sideSign * inwardSpeed * 0.02;
             }
           }
 

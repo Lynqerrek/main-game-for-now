@@ -11,6 +11,23 @@ import {
 import { NpcNavigationSystem } from './npcNavigation';
 import { PedActor } from './pedActor';
 
+const SCARED_FLEE_LINES = [
+  'Leave me alone!',
+  'Get away from me!',
+  "I don't want trouble!",
+  'Stop chasing me!',
+  'Back off, stay away!',
+  'Somebody help!',
+];
+
+const SCARED_CORNERED_LINES = [
+  'Please, leave me alone!',
+  "Don't hit me!",
+  'Stay back!',
+  "I'm not fighting you!",
+  'Get off me, please!',
+];
+
 /**
  * Handles non-combat NPC behavioral states:
  * - Scared / Cornered flight, vaulting, and ladder escape
@@ -25,6 +42,17 @@ export class NpcBehaviorSystem {
   constructor(state: NpcBrainState, nav: NpcNavigationSystem) {
     this.state = state;
     this.nav = nav;
+  }
+
+  private maybeSpeakScaredLine(cornered: boolean): void {
+    const { actor } = this.state;
+    if (actor.scaredTalkCooldown > 0 || actor.bubbleTimer > 0.12) return;
+    const pool = cornered ? SCARED_CORNERED_LINES : SCARED_FLEE_LINES;
+    const line = pool[Math.floor(Math.random() * pool.length)];
+    actor.say(line, 'scared', 2.25);
+    actor.scaredTalkCooldown = cornered
+      ? 2.4 + Math.random() * 1.6
+      : 2.9 + Math.random() * 2.1;
   }
 
   public updateScaredBehavior(dt: number, threat: PedActor): void {
@@ -85,6 +113,7 @@ export class NpcBehaviorSystem {
         // Climb/vault straight over the fence or crate blocking escape instead of getting cornered
         actor.aiMood = 'SCARED';
         actor.aiStatusLabel = 'VAULTING AWAY';
+        this.maybeSpeakScaredLine(false);
         actor.combat.setAttackModeHeld(false);
         const vaultX = THREE.MathUtils.clamp(mv.pos.x + nx * 2.4, -34, 34);
         const vaultZ = THREE.MathUtils.clamp(mv.pos.z + nz * 2.4, -34, 34);
@@ -123,16 +152,21 @@ export class NpcBehaviorSystem {
       if (altClear >= 1.35) {
         actor.aiMood = 'SCARED';
         actor.aiStatusLabel = 'FLEEING';
+        this.maybeSpeakScaredLine(false);
         actor.combat.setAttackModeHeld(false);
         const escX = THREE.MathUtils.clamp(mv.pos.x + altX * 7.5, -34, 34);
         const escZ = THREE.MathUtils.clamp(mv.pos.z + altZ * 7.5, -34, 34);
         nav.steerToward(escX, escZ, true, true, dt, false, true);
+        if (dist < 8.5) {
+          updateAimToward(state, threat.movement.pos.x, threat.movement.pos.y + 1.48, threat.movement.pos.z);
+        }
         return;
       }
 
       // Truly cornered: face threat defensively, crouch low, and slip laterally
       actor.aiMood = 'CORNERED';
       actor.aiStatusLabel = 'CORNERED';
+      this.maybeSpeakScaredLine(true);
       mv.releaseSprint();
       actor.combat.setAttackModeHeld(true);
       const wantCounterKick =
@@ -162,6 +196,7 @@ export class NpcBehaviorSystem {
 
     actor.aiMood = 'SCARED';
     actor.combat.setAttackModeHeld(false);
+    this.maybeSpeakScaredLine(false);
 
     if (state.escapeClimbTimer > 0 && state.escapeClimbLadderIndex < 0) {
       const toClimbDist = Math.hypot(
@@ -199,6 +234,9 @@ export class NpcBehaviorSystem {
     const runTargetX = THREE.MathUtils.clamp(mv.pos.x + nx * 9.5, -34, 34);
     const runTargetZ = THREE.MathUtils.clamp(mv.pos.z + nz * 9.5, -34, 34);
     nav.steerToward(runTargetX, runTargetZ, dist < 14.0, true, dt, false, true);
+    if (dist < 8.5) {
+      updateAimToward(state, threat.movement.pos.x, threat.movement.pos.y + 1.48, threat.movement.pos.z);
+    }
   }
 
   public updateConfrontBehavior(dt: number, threat: PedActor): void {
@@ -258,15 +296,40 @@ export class NpcBehaviorSystem {
     const isObeying =
       actor.obeyingPlayer ||
       actor.obeyTimer > 0 ||
-      actor.aiStatusLabel === 'OBEYING' ||
-      actor.aiStatusLabel === 'FOLLOWING' ||
-      actor.aiStatusLabel === 'SITTING' ||
-      actor.aiStatusLabel === 'HANDS UP';
+      actor.obeyMoveMode !== 'NONE' ||
+      actor.obeyHandsUp;
 
     if (isObeying) {
       actor.combat.setAttackModeHeld(false);
-      if (actor.obeyOrder === 'FOLLOW') {
-        nav.syncTacticalCrouch(false);
+      const moveMode =
+        actor.obeyMoveMode !== 'NONE'
+          ? actor.obeyMoveMode
+          : actor.obeyOrder === 'FOLLOW'
+          ? 'FOLLOW'
+          : actor.obeyOrder === 'SIT'
+          ? 'SIT'
+          : 'STAND';
+
+      if (moveMode !== 'SIT' && mv.sittingBenchId !== null) {
+        mv.releaseBenchSeat(true);
+      }
+
+      if (moveMode === 'FOLLOW') {
+        const dyFollow = threat.movement.pos.y - mv.pos.y;
+        if (Math.abs(dyFollow) > 1.75) {
+          const ladder = nav.findNearestLadder(mv.pos.x, mv.pos.z);
+          if (ladder) {
+            const ladderDist = Math.hypot(ladder.rungX - mv.pos.x, ladder.rungZ - mv.pos.z);
+            const ladderHelps =
+              dyFollow > 0
+                ? mv.pos.y < ladder.topY - 0.8 && threat.movement.pos.y >= ladder.topY - 1.5
+                : mv.pos.y > ladder.baseY + 0.8 && threat.movement.pos.y <= ladder.baseY + 1.5;
+            if (ladderDist < 15.0 && ladderHelps && nav.tryMountLadderNear(ladder, dyFollow > 0 ? 'up' : 'down', dt)) {
+              return;
+            }
+          }
+        }
+
         const pYaw = threat.movement.currentRotation;
         const sideSign = actor.id.charCodeAt(actor.id.length - 1) % 2 === 0 ? 1 : -1;
         const followX = threat.movement.pos.x - Math.sin(pYaw) * 2.15 - Math.cos(pYaw) * sideSign * 0.85;
@@ -274,33 +337,108 @@ export class NpcBehaviorSystem {
         const fdx = followX - mv.pos.x;
         const fdz = followZ - mv.pos.z;
         const fDist = Math.hypot(fdx, fdz);
-        if (fDist > 1.25 && distXZ > 1.85) {
-          nav.steerToward(followX, followZ, distXZ > 7.5, false, dt, distXZ < 3.4);
+        const mirrorCrouch = threat.movement.crouching && distXZ < 6.0;
+
+        if (fDist > 1.25 && (distXZ > 1.85 || Math.abs(dyFollow) > 1.15)) {
+          const wantSprint = distXZ > 5.8 || (threat.movement.sprintHeld && distXZ > 3.2);
+          nav.steerToward(
+            followX,
+            followZ,
+            wantSprint,
+            true,
+            dt,
+            distXZ < 2.9,
+            true,
+            mirrorCrouch
+          );
+          updateAimToward(state, threat.movement.pos.x, threat.movement.pos.y + (threat.movement.crouching ? 1.0 : 1.48), threat.movement.pos.z);
           return;
         }
         clearMovementIntent(actor);
+        mv.setCrouchWanted(mirrorCrouch);
         if (distXZ > 1e-3) {
           const targetYaw = Math.atan2(dx, dz);
           const diff = shortestAngleDiff(mv.currentRotation, targetYaw);
-          mv.currentRotation += diff * Math.min(1, dt * 6.5);
+          if (Math.abs(diff) > 0.72) {
+            mv.currentRotation += diff * Math.min(1, dt * 3.5);
+          }
           actor.intent.refYaw = mv.currentRotation;
-          updateAimToward(state, threat.movement.pos.x, threat.movement.pos.y + 1.35, threat.movement.pos.z);
+          updateAimToward(state, threat.movement.pos.x, threat.movement.pos.y + (threat.movement.crouching ? 1.0 : 1.48), threat.movement.pos.z);
         }
         return;
       }
 
-      if (actor.obeyOrder === 'SIT') {
+      if (moveMode === 'SIT') {
+        const benches = state.physics.world.benches;
+        const targetBench =
+          actor.sittingBenchId && benches
+            ? benches.find((b) => b.id === actor.sittingBenchId)
+            : undefined;
+        const targetSeat =
+          targetBench && actor.sittingSeatIdx >= 0
+            ? targetBench.seats[actor.sittingSeatIdx]
+            : undefined;
+        const seatAvailable =
+          Boolean(targetBench && targetSeat) &&
+          (targetSeat!.occupantId === null || targetSeat!.occupantId === actor.id);
+
+        if (targetBench && targetSeat && seatAvailable) {
+          if (mv.sittingBenchId !== targetBench.id) {
+            mv.setCrouchWanted(false);
+            const distApp = Math.hypot(
+              targetSeat.approachX - mv.pos.x,
+              targetSeat.approachZ - mv.pos.z
+            );
+            const distSeat = Math.hypot(
+              targetSeat.worldX - mv.pos.x,
+              targetSeat.worldZ - mv.pos.z
+            );
+            if (
+              (distApp <= 0.44 || distSeat <= 0.72) &&
+              Math.abs(mv.pos.y - targetBench.baseY) <= 0.45
+            ) {
+              mv.sitOnBenchSeat(targetBench.id, actor.sittingSeatIdx);
+              clearMovementIntent(actor);
+            } else {
+              nav.steerToward(
+                targetSeat.approachX,
+                targetSeat.approachZ,
+                false,
+                false,
+                dt,
+                true
+              );
+            }
+          } else {
+            clearMovementIntent(actor);
+            mv.setCrouchWanted(false);
+          }
+          if (distXZ > 1e-3) {
+            updateAimToward(
+              state,
+              threat.movement.pos.x,
+              threat.movement.pos.y + 1.42,
+              threat.movement.pos.z
+            );
+          }
+          return;
+        }
+
+        if (mv.sittingBenchId !== null) {
+          mv.releaseBenchSeat(true);
+        }
+        actor.sittingBenchId = null;
+        actor.sittingSeatIdx = -1;
         clearMovementIntent(actor);
         mv.setCrouchWanted(true);
         if (distXZ > 1e-3) {
           const targetYaw = Math.atan2(dx, dz);
           const diff = shortestAngleDiff(mv.currentRotation, targetYaw);
-          mv.currentRotation += diff * Math.min(1, dt * 5.0);
+          if (Math.abs(diff) > 0.68) {
+            mv.currentRotation += diff * Math.min(1, dt * 3.8);
+          }
           actor.intent.refYaw = mv.currentRotation;
-          updateAimToward(state, threat.movement.pos.x, threat.movement.pos.y + 1.15, threat.movement.pos.z);
-        }
-        if (actor.gestureType !== 'SIT_DOWN' || actor.gestureTimer <= 0.16) {
-          actor.triggerGesture('SIT_DOWN', 1.35, 0.96);
+          updateAimToward(state, threat.movement.pos.x, threat.movement.pos.y + 1.42, threat.movement.pos.z);
         }
         return;
       }
@@ -309,17 +447,13 @@ export class NpcBehaviorSystem {
       if (distXZ > 1e-3) {
         const targetYaw = Math.atan2(dx, dz);
         const diff = shortestAngleDiff(mv.currentRotation, targetYaw);
-        mv.currentRotation += diff * Math.min(1, dt * 7.5);
+        if (Math.abs(diff) > 0.65) {
+          mv.currentRotation += diff * Math.min(1, dt * 4.2);
+        }
         actor.intent.refYaw = mv.currentRotation;
-        updateAimToward(state, threat.movement.pos.x, threat.movement.pos.y + 1.35, threat.movement.pos.z);
+        updateAimToward(state, threat.movement.pos.x, threat.movement.pos.y + 1.48, threat.movement.pos.z);
       }
-      if (
-        (actor.gestureType !== 'HANDS_UP' && actor.gestureType !== 'CALM_PALMS') ||
-        actor.gestureTimer <= 0.14
-      ) {
-        actor.triggerGesture('HANDS_UP', 1.35, 0.94);
-      }
-      if (distXZ < 2.3 && distXZ > 1e-3) {
+      if (distXZ < 2.15 && distXZ > 1e-3) {
         const backX = -dx / distXZ;
         const backZ = -dz / distXZ;
         const cliff = mv.grounded && nav.isCliffAhead(mv.pos, backX, backZ, 0.9);
@@ -352,13 +486,16 @@ export class NpcBehaviorSystem {
     if (distXZ < watchRange && distXZ > 1e-3) {
       const targetYaw = Math.atan2(dx, dz);
       const diff = shortestAngleDiff(mv.currentRotation, targetYaw);
-      const turnRate = isPostFightWatching ? 10.5 : 6.0;
-      mv.currentRotation += diff * Math.min(1, dt * turnRate);
+      if (isPostFightWatching) {
+        mv.currentRotation += diff * Math.min(1, dt * 9.0);
+      } else if (Math.abs(diff) > 0.62) {
+        mv.currentRotation += diff * Math.min(1, dt * 2.8);
+      }
       actor.intent.refYaw = mv.currentRotation;
       updateAimToward(
         state,
         threat.movement.pos.x,
-        threat.movement.pos.y + 1.35,
+        threat.movement.pos.y + 1.46,
         threat.movement.pos.z
       );
 
@@ -518,9 +655,13 @@ export class NpcBehaviorSystem {
     const { state, nav } = this;
     const { actor } = state;
     const mv = actor.movement;
+    if (mv.sittingBenchId !== null) {
+      mv.releaseBenchSeat(true);
+    }
     mv.releaseSprint();
     actor.combat.setAttackModeHeld(false);
 
+    let hasHeadLookOverride = false;
     if (actor.socialFocusTimer > 0) {
       const focusTarget =
         (actor.socialFocusTargetId && allActors
@@ -531,22 +672,32 @@ export class NpcBehaviorSystem {
         const fDz = focusTarget.movement.pos.z - mv.pos.z;
         const fDist = Math.hypot(fDx, fDz);
         if (fDist < 7.2 && fDist > 1e-3) {
-          nav.syncTacticalCrouch(false);
-          clearMovementIntent(actor);
-          const desiredYaw = Math.atan2(fDx, fDz);
-          const diff = shortestAngleDiff(mv.currentRotation, desiredYaw);
-          mv.currentRotation += diff * Math.min(1, dt * 6.5);
-          actor.intent.refYaw = mv.currentRotation;
-          actor.intent.aimYaw = mv.currentRotation;
+          hasHeadLookOverride = true;
           updateAimToward(
             state,
             focusTarget.movement.pos.x,
-            focusTarget.movement.pos.y + 1.38,
+            focusTarget.movement.pos.y + (focusTarget.movement.crouching ? 1.05 : 1.50),
             focusTarget.movement.pos.z
           );
-          return;
+          if (!actor.socialFocusPassiveOnly) {
+            nav.syncTacticalCrouch(false);
+            clearMovementIntent(actor);
+            const desiredYaw = Math.atan2(fDx, fDz);
+            const diff = shortestAngleDiff(mv.currentRotation, desiredYaw);
+            // Turn body gradually only when off-angle so head turns naturally first
+            if (Math.abs(diff) > 0.72) {
+              mv.currentRotation += diff * Math.min(1, dt * 3.6);
+            }
+            actor.intent.refYaw = mv.currentRotation;
+            return;
+          }
         }
       }
+    }
+
+    if (!hasHeadLookOverride) {
+      actor.intent.aimYaw = mv.currentRotation;
+      actor.intent.aimPitch = 0;
     }
 
     if (!state.roamInitialized) {

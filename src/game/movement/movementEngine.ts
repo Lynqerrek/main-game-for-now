@@ -7,6 +7,7 @@ import { DoorReachInfo, LadderPoseInfo } from '../animation';
 import { PlayerRig } from '../playerModel';
 import { ActiveHumanoidRagdoll, PlayerRagdollState, RagdollEngine } from '../ragdoll';
 import {
+  BenchSeat,
   ClimbMode,
   ControllerSettings,
   FightingDummy,
@@ -20,6 +21,7 @@ import {
   StrikeHitResult,
   SurfaceType,
   VaultTier,
+  WorldBench,
 } from '../types';
 import { ClimbController } from './climbController';
 import { DoorInteractionController } from './doorInteraction';
@@ -176,6 +178,10 @@ export class MovementEngine implements MovementRuntimeState {
   public climbRightHandWorld = new THREE.Vector3();
   public climbInDir = new THREE.Vector3();
   public climbLedgeTopY = 0;
+
+  // Bench sitting state
+  public sittingBenchId: string | null = null;
+  public sittingSeatIdx = -1;
 
   // Locomotion input state
   public walkToggle = false;
@@ -390,6 +396,7 @@ export class MovementEngine implements MovementRuntimeState {
     this.spaceMountQueued = false;
     this.sprintRollQueued = false;
     this.manualRagdollQueued = false;
+    this.releaseBenchSeat(false);
     this.idleQuirkTimer = 0;
     this.nextQuirkAt = 10.0;
     this.lastMoveFwd = 1;
@@ -723,6 +730,163 @@ export class MovementEngine implements MovementRuntimeState {
     return this.doorInteraction.computeDoorReachPose(this, this.physics, this.combat);
   }
 
+  private getBenchOccupantId(): string {
+    return this.selfDummy?.id ?? 'player_cj';
+  }
+
+  public getSittingSeat(): { bench: WorldBench; seat: BenchSeat } | null {
+    if (!this.sittingBenchId || this.sittingSeatIdx < 0) return null;
+    const benches = this.physics.world.benches;
+    if (!benches) return null;
+    for (let i = 0; i < benches.length; i++) {
+      const bench = benches[i];
+      if (bench.id === this.sittingBenchId) {
+        const seat = bench.seats[this.sittingSeatIdx];
+        if (seat) return { bench, seat };
+        return null;
+      }
+    }
+    return null;
+  }
+
+  public findNearestFreeBenchForPoint(
+    x: number,
+    y: number,
+    z: number,
+    maxDist = 1.65
+  ): { bench: WorldBench; seatIdx: number; seat: BenchSeat; dist: number } | null {
+    const benches = this.physics.world.benches;
+    if (!benches || benches.length === 0) return null;
+    const occupantId = this.getBenchOccupantId();
+    let best: { bench: WorldBench; seatIdx: number; seat: BenchSeat; dist: number } | null = null;
+    for (let i = 0; i < benches.length; i++) {
+      const bench = benches[i];
+      if (Math.abs(y - bench.baseY) > 0.75) continue;
+      for (let s = 0; s < bench.seats.length; s++) {
+        const seat = bench.seats[s];
+        if (seat.occupantId !== null && seat.occupantId !== occupantId) continue;
+        const dist = Math.min(
+          Math.hypot(x - seat.worldX, z - seat.worldZ),
+          Math.hypot(x - seat.approachX, z - seat.approachZ)
+        );
+        if (dist <= maxDist && (!best || dist < best.dist)) {
+          best = { bench, seatIdx: s, seat, dist };
+        }
+      }
+    }
+    return best;
+  }
+
+  public findNearestFreeBenchSeat(
+    maxDist = 1.65
+  ): { bench: WorldBench; seatIdx: number; seat: BenchSeat; dist: number } | null {
+    return this.findNearestFreeBenchForPoint(this.pos.x, this.pos.y, this.pos.z, maxDist);
+  }
+
+  public sitOnBenchSeat(benchId: string, seatIdx: number): boolean {
+    const benches = this.physics.world.benches;
+    if (!benches) return false;
+    const bench = benches.find((b) => b.id === benchId);
+    const seat = bench?.seats[seatIdx];
+    if (!bench || !seat) return false;
+    const occupantId = this.getBenchOccupantId();
+    if (seat.occupantId !== null && seat.occupantId !== occupantId) return false;
+
+    if (this.sittingBenchId && (this.sittingBenchId !== benchId || this.sittingSeatIdx !== seatIdx)) {
+      this.releaseBenchSeat(false);
+    }
+
+    seat.occupantId = occupantId;
+    this.sittingBenchId = bench.id;
+    this.sittingSeatIdx = seatIdx;
+    this.crouchWanted = false;
+    this.crouching = false;
+    this.jumpQueued = false;
+    this.spaceMountQueued = false;
+    this.jumpLaunchPending = false;
+    this.sprintRollQueued = false;
+    this.rollJumpQueued = false;
+    this.landHardTimer = 0;
+    this.landStepTimer = 0;
+    this.combat.cancel();
+    this.combat.setAttackModeHeld(false);
+    this.pos.set(seat.worldX, bench.baseY, seat.worldZ);
+    this.vel.set(0, 0, 0);
+    this.grounded = true;
+    this.currentSurface = 'concrete';
+    this.currentRotation = bench.facingYaw;
+    this.aimingRotation = bench.facingYaw;
+    this.state = 'IDLE';
+    return true;
+  }
+
+  public releaseBenchSeat(moveToApproach = true): void {
+    const active = this.getSittingSeat();
+    const occupantId = this.getBenchOccupantId();
+    if (active) {
+      if (active.seat.occupantId === occupantId || active.seat.occupantId !== null) {
+        if (active.seat.occupantId === occupantId) {
+          active.seat.occupantId = null;
+        }
+      }
+      if (moveToApproach && !this.ragdollState.active) {
+        this.pos.set(active.seat.approachX, active.bench.baseY, active.seat.approachZ);
+        this.physics.resolveStandClearance(this.pos, PHYSICS_CONSTANTS.STAND_HEIGHT);
+        const floor = this.physics.getFloorHeightUnder(
+          this.pos.x,
+          this.pos.z,
+          this.pos.y + 0.25,
+          0.35,
+          undefined,
+          this.selfDummy
+        );
+        this.pos.y = Math.max(active.bench.baseY, floor.y);
+        this.vel.set(0, 0, 0);
+        this.grounded = true;
+      }
+    } else if (this.physics.world.benches) {
+      for (const b of this.physics.world.benches) {
+        for (const s of b.seats) {
+          if (s.occupantId === occupantId) s.occupantId = null;
+        }
+      }
+    }
+    this.sittingBenchId = null;
+    this.sittingSeatIdx = -1;
+  }
+
+  public tryToggleBenchSit(): boolean {
+    if (
+      this.wasted ||
+      this.ragdollState.active ||
+      this.activeLadder ||
+      this.climbTimer > 0 ||
+      this.wallSlamTimer > 0 ||
+      !this.grounded
+    ) {
+      return false;
+    }
+    if (this.sittingBenchId !== null) {
+      this.releaseBenchSeat(true);
+      return true;
+    }
+    const candidate = this.findNearestFreeBenchSeat(1.65);
+    if (!candidate) return false;
+    return this.sitOnBenchSeat(candidate.bench.id, candidate.seatIdx);
+  }
+
+  private nudgeSeatedActorForHit(): boolean {
+    if (this.sittingBenchId === null) return false;
+    const active = this.getSittingSeat();
+    if (active) {
+      this.pos.x = THREE.MathUtils.lerp(active.seat.worldX, active.seat.approachX, 0.78);
+      this.pos.z = THREE.MathUtils.lerp(active.seat.worldZ, active.seat.approachZ, 0.78);
+      this.pos.y = active.bench.baseY;
+    }
+    this.releaseBenchSeat(false);
+    return true;
+  }
+
   public applyIncomingStrikeHit(
     hit: StrikeHitPayload,
     actorRagdoll: ActiveHumanoidRagdoll,
@@ -789,21 +953,24 @@ export class MovementEngine implements MovementRuntimeState {
       hit.strikeType === 'LOW_LEG_KICK' || hit.strikeType === 'LEFT_LOW_LEG_KICK';
     const isStomp = hit.strikeType === 'STOMP' || hit.strikeType === 'LEFT_STOMP';
 
-    // Guard blocks all frontal/flanking strikes (punches, roundhouses, push kicks, knees) and checks low sweeps
-    const minFacingDot = this.combat.predictiveGuardTimer > 0 ? -0.62 : -0.22;
+    const wasSitting = this.sittingBenchId !== null;
+    // Guard blocks all frontal/flanking strikes; predictive guard reliably intercepts the first incoming strike and holds guard
+    const isPredictiveWindow = this.combat.predictiveGuardTimer > 0;
+    const minFacingDot = isPredictiveWindow ? -0.95 : -0.22;
     const canBlock =
+      !wasSitting &&
       this.combat.attackModeActive &&
       this.combat.punchTimer <= 0.04 &&
       this.grounded &&
       !this.wasted &&
       this.climbTimer <= 0 &&
       !this.activeLadder &&
-      this.stamina > 1.5 &&
+      (isPredictiveWindow || this.stamina > 1.5) &&
       facingAttackerDot > minFacingDot &&
       !isStomp;
 
     if (canBlock) {
-      const checkedLowSweep = isLowSweep && this.stamina < 16;
+      const checkedLowSweep = isLowSweep && !isPredictiveWindow && this.stamina < 16;
       const chipDmg =
         this.infiniteHealth || !checkedLowSweep
           ? 0
@@ -814,16 +981,33 @@ export class MovementEngine implements MovementRuntimeState {
         this.recentDamageTimer = 0.65;
       }
       if (!settings.infiniteStamina) {
-        this.stamina = Math.max(0, this.stamina - hit.damage * 0.42);
-        if (this.stamina <= 0.1) {
+        const stamCost = isPredictiveWindow ? hit.damage * 0.28 : hit.damage * 0.42;
+        this.stamina = Math.max(0, this.stamina - stamCost);
+        if (this.stamina <= 0.1 && !isPredictiveWindow) {
           this.exhaustedTimer = 2.0;
         }
       }
-      this.combat.recentCombatActionTimer = Math.max(this.combat.recentCombatActionTimer, 6.0);
+      if (isPredictiveWindow && facingAttackerDot < 0.72) {
+        const attackerYaw = Math.atan2(-impNx, -impNz);
+        const rawDiff = attackerYaw - this.currentRotation;
+        const turnDiff = Math.atan2(Math.sin(rawDiff), Math.cos(rawDiff));
+        this.currentRotation += turnDiff * 0.65;
+      }
+      const leftX = Math.cos(this.currentRotation);
+      const leftZ = -Math.sin(this.currentRotation);
+      const sideDot = -hit.impWorldX * leftX - hit.impWorldZ * leftZ;
+      const blockSide: 1 | -1 = sideDot >= 0 ? 1 : -1;
+      const isHighBlock =
+        hit.isHigh ||
+        hit.hitBodyPart === 'HEAD' ||
+        hit.hitBodyPart === 'L_ARM' ||
+        hit.hitBodyPart === 'R_ARM';
+      this.combat.triggerBlockDeflect(blockSide, isHighBlock, isPredictiveWindow ? 1.5 : 0.65);
+
       this.vel.x += impNx * 0.42;
       this.vel.z += impNz * 0.42;
       this.combat.combatImpactSeq++;
-      this.combat.combatImpactSide = -1;
+      this.combat.combatImpactSide = blockSide;
       this.combat.combatImpactDirWorld.set(hit.impWorldX, hit.impWorldY, hit.impWorldZ).normalize();
       this.combat.combatImpactStrength = THREE.MathUtils.clamp(hit.strength * 0.16, 0.35, 1.05);
       onSpawnImpactFx(hit.contactX, hit.contactY, hit.contactZ, 0.72);
@@ -868,6 +1052,9 @@ export class MovementEngine implements MovementRuntimeState {
     }
 
     // Unblocked strike
+    if (wasSitting) {
+      this.nudgeSeatedActorForHit();
+    }
     this.combat.recentCombatActionTimer = Math.max(this.combat.recentCombatActionTimer, 6.0);
     let dealtDamage = 0;
     if (!this.infiniteHealth && !this.wasted) {
@@ -939,6 +1126,7 @@ export class MovementEngine implements MovementRuntimeState {
 
     const shouldKnockdown =
       this.wasted ||
+      wasSitting ||
       wasOnLadder !== null ||
       this.climbTimer > 0 ||
       hit.isAirborneStrike ||
@@ -956,6 +1144,11 @@ export class MovementEngine implements MovementRuntimeState {
       let fallVx = this.vel.x + impNx * (nearEdgeDrop ? 3.0 : 2.2);
       let fallVy = isLowSweep ? 0.65 : nearEdgeDrop ? 1.1 : 0.45;
       let fallVz = this.vel.z + impNz * (nearEdgeDrop ? 3.0 : 2.2);
+      if (wasSitting || this.crouching) {
+        fallVy = Math.min(fallVy, 0.16);
+        fallVx *= 0.72;
+        fallVz *= 0.72;
+      }
 
       if (wasOnLadder) {
         // Push victim cleanly outward away from ladder rungs and prevent immediate re-grab
@@ -1055,6 +1248,7 @@ export class MovementEngine implements MovementRuntimeState {
     this.vel.x += nx * Math.min(4.2, strength * 0.62);
     this.vel.z += nz * Math.min(4.2, strength * 0.62);
 
+    const wasSitting = this.nudgeSeatedActorForHit();
     const wasOnLadder = this.activeLadder;
     const behindFloor = this.physics.getFloorHeightUnder(
       this.pos.x + nx * 0.58,
@@ -1067,6 +1261,7 @@ export class MovementEngine implements MovementRuntimeState {
     const nearEdgeDrop = this.grounded && this.pos.y - behindFloor.y >= 0.60;
 
     if (
+      wasSitting ||
       wasOnLadder !== null ||
       this.climbTimer > 0 ||
       (nearEdgeDrop && strength >= 2.2) ||
@@ -1081,6 +1276,11 @@ export class MovementEngine implements MovementRuntimeState {
       let fallVx = this.vel.x + nx * (nearEdgeDrop ? 2.9 : 2.1);
       let fallVy = nearEdgeDrop ? 1.05 : 0.55;
       let fallVz = this.vel.z + nz * (nearEdgeDrop ? 2.9 : 2.1);
+      if (wasSitting || this.crouching) {
+        fallVy = Math.min(fallVy, 0.16);
+        fallVx *= 0.72;
+        fallVz *= 0.72;
+      }
 
       if (wasOnLadder) {
         this.pos.x += wasOnLadder.outX * 0.18;
@@ -1245,6 +1445,82 @@ export class MovementEngine implements MovementRuntimeState {
     // 0b. Active Precision Ladder Climbing (smooth mount + climb + smooth deck step-off)
     if (this.ladder.stepActiveLadder(this, this.combat, dt, ctx)) {
       return;
+    }
+
+    // 0c. Active Bench Sitting
+    const activeBenchSeat = this.getSittingSeat();
+    if (this.sittingBenchId !== null && !activeBenchSeat) {
+      this.releaseBenchSeat(false);
+    } else if (activeBenchSeat) {
+      const { bench, seat } = activeBenchSeat;
+      const hasMoveInput =
+        Math.abs(ctx.intent.moveX) > 0.14 || Math.abs(ctx.intent.moveZ) > 0.14;
+      const shouldStand =
+        this.wasted ||
+        this.jumpQueued ||
+        this.spaceMountQueued ||
+        this.crouchWanted ||
+        this.hitStaggerTimer > 0 ||
+        this.combat.punchTimer > 0 ||
+        hasMoveInput;
+      if (shouldStand) {
+        this.jumpQueued = false;
+        this.spaceMountQueued = false;
+        this.crouchWanted = false;
+        this.crouching = false;
+        this.releaseBenchSeat(true);
+      } else {
+        this.pos.set(seat.worldX, bench.baseY, seat.worldZ);
+        this.vel.set(0, 0, 0);
+        this.grounded = true;
+        this.crouching = false;
+        this.currentSurface = 'concrete';
+        this.moveBlendRatio = 0;
+        this.sprintMeter = 0;
+        this.lastResolvedSpeed = 0;
+        this.airborneTime = 0;
+        this.jumpedIntoAir = false;
+        this.visualStepOffsetY = 0;
+        const yawDelta = Math.atan2(
+          Math.sin(bench.facingYaw - this.currentRotation),
+          Math.cos(bench.facingYaw - this.currentRotation)
+        );
+        this.currentRotation = THREE.MathUtils.damp(
+          this.currentRotation,
+          this.currentRotation + yawDelta,
+          14,
+          dt
+        );
+        this.aimingRotation = this.currentRotation;
+        const lookDiff = Math.atan2(
+          Math.sin(ctx.intent.aimYaw - this.currentRotation),
+          Math.cos(ctx.intent.aimYaw - this.currentRotation)
+        );
+        ctx.animRuntime.headLookYaw = THREE.MathUtils.damp(
+          ctx.animRuntime.headLookYaw,
+          THREE.MathUtils.clamp(lookDiff, -1.05, 1.05),
+          10,
+          dt
+        );
+        ctx.animRuntime.headLookPitch = THREE.MathUtils.damp(
+          ctx.animRuntime.headLookPitch,
+          THREE.MathUtils.clamp(ctx.intent.aimPitch, -0.55, 0.55),
+          10,
+          dt
+        );
+        const phys = getPhysiqueModifiers(ctx.settings.muscle, ctx.settings.fat);
+        this.staminaSprint.stepSprintAndStamina(this, this.combat, {
+          hasMoveInput: false,
+          blockedAgainstWall: false,
+          movingBackward: false,
+          staminaDrainMult: phys.staminaDrainMult,
+          infiniteStamina: ctx.settings.infiniteStamina,
+          timeStep,
+          dt,
+        });
+        this.state = 'IDLE';
+        return;
+      }
     }
 
     // 1. Directional input & wall-slide contact

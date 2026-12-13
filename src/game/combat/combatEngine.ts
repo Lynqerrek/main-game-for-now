@@ -61,6 +61,11 @@ export class CombatEngine implements CombatRuntimeState {
   public combatImpactSide: 1 | -1 = -1;
   public combatImpactDirWorld = new THREE.Vector3();
   public combatImpactStrength = 0;
+  public combatBlockSeq = 0;
+  public combatBlockTimer = 0;
+  public combatBlockDuration = 0.40;
+  public combatBlockSide: 1 | -1 = 1;
+  public combatBlockHigh = true;
   public lockedTargetDummy: FightingDummy | null = null;
   public predictiveThreatDummy: FightingDummy | null = null;
   public lockedTargetPart: HitBodyPart = 'HEAD';
@@ -122,6 +127,7 @@ export class CombatEngine implements CombatRuntimeState {
   public cancel(): void {
     this.attackModeActive = false;
     this.predictiveGuardTimer = 0;
+    this.combatBlockTimer = 0;
     this.punchedWhileHeld = false;
     this.punchTimer = 0;
     this.punchQueued = false;
@@ -284,6 +290,27 @@ export class CombatEngine implements CombatRuntimeState {
       currentRotation,
       crouching
     );
+  }
+
+  public triggerBlockDeflect(side: 1 | -1, isHigh: boolean, extendHoldSec = 1.45): void {
+    this.combatBlockSeq++;
+    this.combatBlockSide = side;
+    this.combatBlockHigh = isHigh;
+    this.combatBlockDuration = 0.40;
+    this.combatBlockTimer = this.combatBlockDuration;
+    this.predictiveGuardTimer = Math.max(this.predictiveGuardTimer, extendHoldSec);
+    this.recentCombatActionTimer = Math.max(this.recentCombatActionTimer, 6.0);
+    this.attackModeActive = true;
+  }
+
+  public getBlockProgress(): number {
+    return this.combatBlockTimer > 0
+      ? THREE.MathUtils.clamp(
+          1 - this.combatBlockTimer / Math.max(0.01, this.combatBlockDuration),
+          0,
+          1
+        )
+      : 0;
   }
 
   public getPunchProgress(): number {

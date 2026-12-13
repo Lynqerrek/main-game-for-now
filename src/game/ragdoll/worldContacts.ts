@@ -733,7 +733,7 @@ function applyWorldPushToPoint(
 ): void {
   // Generalized inverse mass along normal n = (nx, ny, nz) with firm rotational response for limbs
   const effInvInertia = Math.min(b.invInertia, 18.0);
-  const clampedPen = Math.min(pen, 0.55);
+  const clampedPen = Math.min(pen, 0.85);
   const cx = r.y * nz - r.z * ny;
   const cy = r.z * nx - r.x * nz;
   const cz = r.x * ny - r.y * nx;
@@ -870,27 +870,25 @@ function solveProbeWorldContact(
         }
       }
 
-      // Thin-wall side consistency: prevent fast limbs from popping to the back side of thin walls/fences
+      // Swept wall side consistency: prevent segments from popping through or getting embedded inside walls/boxes of any thickness
       if (!box.isStairStep && Math.abs(ny) < 0.30) {
-        const sizeX = box.maxX - box.minX;
-        const sizeZ = box.maxZ - box.minZ;
-        if (sizeX <= 0.42 && prevWz >= box.minZ - 0.08 && prevWz <= box.maxZ + 0.08) {
-          const midX = 0.5 * (box.minX + box.maxX);
-          const prevSide = prevWx - midX;
-          if (Math.abs(prevSide) > sizeX * 0.5 && (wx - midX) * prevSide < 0) {
-            nx = prevSide >= 0 ? 1 : -1;
+        const prevInZ = prevWz >= box.minZ - rad && prevWz <= box.maxZ + rad;
+        const prevInX = prevWx >= box.minX - rad && prevWx <= box.maxX + rad;
+        if (prevInZ && (prevWx <= box.minX || prevWx >= box.maxX)) {
+          const fromLeft = prevWx <= box.minX;
+          if ((fromLeft && wx > box.minX) || (!fromLeft && wx < box.maxX)) {
+            nx = fromLeft ? -1 : 1;
             ny = 0;
             nz = 0;
-            pen = rad + (nx > 0 ? Math.max(0, box.maxX - wx) : Math.max(0, wx - box.minX));
+            pen = rad + (fromLeft ? Math.max(0, wx - box.minX) : Math.max(0, box.maxX - wx));
           }
-        } else if (sizeZ <= 0.42 && prevWx >= box.minX - 0.08 && prevWx <= box.maxX + 0.08) {
-          const midZ = 0.5 * (box.minZ + box.maxZ);
-          const prevSide = prevWz - midZ;
-          if (Math.abs(prevSide) > sizeZ * 0.5 && (wz - midZ) * prevSide < 0) {
+        } else if (prevInX && (prevWz <= box.minZ || prevWz >= box.maxZ)) {
+          const fromFront = prevWz <= box.minZ;
+          if ((fromFront && wz > box.minZ) || (!fromFront && wz < box.maxZ)) {
             nx = 0;
             ny = 0;
-            nz = prevSide >= 0 ? 1 : -1;
-            pen = rad + (nz > 0 ? Math.max(0, box.maxZ - wz) : Math.max(0, wz - box.minZ));
+            nz = fromFront ? -1 : 1;
+            pen = rad + (fromFront ? Math.max(0, wz - box.minZ) : Math.max(0, box.maxZ - wz));
           }
         }
       }

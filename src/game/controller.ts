@@ -110,6 +110,8 @@ function areTelemetryEqual(a: HudTelemetry, b: HudTelemetry): boolean {
     a.ragdollMode === b.ragdollMode &&
     a.ragdollVulnerability === b.ragdollVulnerability &&
     a.crosshairTone === b.crosshairTone &&
+    a.benchPrompt?.label === b.benchPrompt?.label &&
+    a.benchPrompt?.occupied === b.benchPrompt?.occupied &&
     areDialoguePromptsEqual(a.dialoguePrompt, b.dialoguePrompt)
   );
 }
@@ -1040,6 +1042,7 @@ export class SanAndreasController {
             this.playerActor.combatTrashTalkCooldown = 4.4;
           }
         }
+        this.rewardPlayerForHelpingNpcs(victim, wastedNow || knockdown);
       }
     }
 
@@ -1054,6 +1057,86 @@ export class SanAndreasController {
       }
     }
   };
+
+  private rewardPlayerForHelpingNpcs(aggressor: PedActor, helpedFromKnockOrKo: boolean): void {
+    const THANK_LINES_CALM = [
+      'Appreciate you stepping in!',
+      'Hey, thanks for having my back!',
+      'Good looking out—seriously!',
+      'You saved me a headache, thank you!',
+    ];
+    const THANK_LINES_SCARED = [
+      'Thank you!! Thought I was done for!',
+      'Oh man, thank you for stopping them!',
+      'Thanks for helping me out!',
+      'You saved my life, thank you!',
+    ];
+
+    for (let i = 0; i < this.npcActors.length; i++) {
+      const other = this.npcActors[i];
+      if (other === aggressor || other.movement.wasted || other.movement.ragdollState.active) {
+        continue;
+      }
+      if (other.aiMood === 'COMBAT' && other.aiTargetActorId === this.playerActor.id) {
+        continue;
+      }
+      if (other.groupId && other.groupId === aggressor.groupId) {
+        continue;
+      }
+      if (this.worldTimeSec - other.lastThankedPlayerTime < 8.5) {
+        continue;
+      }
+
+      const dAgg = other.movement.pos.distanceTo(aggressor.movement.pos);
+      const dPly = other.movement.pos.distanceTo(this.playerActor.movement.pos);
+      if (dAgg > 11.5 && dPly > 11.5) continue;
+
+      const aggressorTargetingOther =
+        aggressor.aiTargetActorId === other.id &&
+        (aggressor.aiMood === 'COMBAT' || aggressor.aiMood === 'CONFRONTING');
+      const otherWasHitByAggressor = other.lastAttackerDummyId === aggressor.id;
+      const otherScaredOfAggressor =
+        (other.aiMood === 'SCARED' || other.aiMood === 'CORNERED') &&
+        other.aiTargetActorId === aggressor.id;
+
+      if (!aggressorTargetingOther && !otherWasHitByAggressor && !otherScaredOfAggressor) {
+        continue;
+      }
+
+      other.lastThankedPlayerTime = this.worldTimeSec;
+      other.dialogueRapport = THREE.MathUtils.clamp(other.dialogueRapport + 22, -100, 100);
+      other.dialogueFear = Math.max(0, other.dialogueFear - 38);
+      other.dialogueIrritation = Math.max(0, other.dialogueIrritation - 25);
+      other.socialFocusTimer = 3.4;
+      other.socialFocusTargetId = this.playerActor.id;
+      other.socialFocusPassiveOnly = false;
+
+      if (otherScaredOfAggressor && (helpedFromKnockOrKo || aggressor.movement.wasted || aggressor.movement.ragdollState.active)) {
+        for (let b = 0; b < this.npcBrains.length; b++) {
+          if (this.npcBrains[b].actor === other) {
+            this.npcBrains[b].applySocialDialogueOutcome(
+              {
+                nextMood: 'CALM',
+                duration: 7.5,
+                statusLabel: 'GRATEFUL',
+                standDownTargetId: aggressor.id,
+              },
+              this.playerActor,
+              this.worldTimeSec
+            );
+            break;
+          }
+        }
+      }
+
+      const line = pickDialogueLine(otherScaredOfAggressor ? THANK_LINES_SCARED : THANK_LINES_CALM);
+      const gesture = other.personality === 'friendly' ? 'WAVE' : 'NOD';
+      if (other.bubbleTimer <= 0 || otherScaredOfAggressor) {
+        other.queueReply(0.24, line, 'friendly', gesture, 2.75);
+      }
+      break;
+    }
+  }
 
   private handleNpcImpulseReceived = (
     victim: PedActor,
@@ -1133,6 +1216,7 @@ export class SanAndreasController {
           if (!victimAttackedFirst) {
             this.recordConflictInstigator(this.playerActor.id, victim.id, true);
           }
+          this.rewardPlayerForHelpingNpcs(victim, knockdown);
         }
       }
     }
@@ -1354,6 +1438,12 @@ export class SanAndreasController {
         }
       }
 
+      if (e.code === 'KeyE' && !wasPressed) {
+        if (!this.previewClipSpec && !this.currentDialoguePrompt) {
+          this.playerActor.movement.tryToggleBenchSit();
+        }
+      }
+
       if (
         !wasPressed &&
         this.playerActor.combat.attackModeHeld &&
@@ -1477,10 +1567,13 @@ export class SanAndreasController {
 
     this.currentDialogueTarget = found.npc;
     if (
-      found.dist <= 4.5 &&
+      found.dist <= 4.8 &&
       !found.npc.movement.ragdollState.active &&
       found.npc.aiMood === 'CALM'
     ) {
+      if (found.npc.socialFocusTimer <= 0.05) {
+        found.npc.socialFocusPassiveOnly = true;
+      }
       found.npc.socialFocusTimer = Math.max(found.npc.socialFocusTimer, 0.38);
       found.npc.socialFocusTargetId = this.playerActor.id;
     }
@@ -1549,6 +1642,13 @@ export class SanAndreasController {
         door.prevAngle = 0;
         door.angularVel = 0;
         door.pivot.rotation.y = 0;
+      }
+    }
+    if (this.world?.benches) {
+      for (const bench of this.world.benches) {
+        for (const seat of bench.seats) {
+          seat.occupantId = null;
+        }
       }
     }
     if (this.world?.sweepers) {
@@ -1792,7 +1892,7 @@ export class SanAndreasController {
         (npc.combat.attackModeActive || npc.movement.lastResolvedSpeed > 1.1);
 
       if (swingingAtPlayer || hostileInStrikeZone || confrontingRush) {
-        const timerNeeded = swingingAtPlayer ? 0.58 : 0.48;
+        const timerNeeded = swingingAtPlayer ? 0.72 : 0.56;
         if (timerNeeded > maxGuardTimer) maxGuardTimer = timerNeeded;
         const priorityScore = d - (swingingAtPlayer ? 1.4 : 0);
         if (priorityScore < bestScore) {
@@ -1948,6 +2048,7 @@ export class SanAndreasController {
             ragdollMode: null,
             ragdollVulnerability: 0,
             dialoguePrompt: null,
+            benchPrompt: null,
             crosshairTone: 'neutral',
           };
         } else {
@@ -1988,6 +2089,7 @@ export class SanAndreasController {
           t.ragdollMode = null;
           t.ragdollVulnerability = 0;
           t.dialoguePrompt = null;
+          t.benchPrompt = null;
           t.crosshairTone = 'neutral';
         }
         this.emitTelemetryIfChanged(this.telemetrySnap);
@@ -2136,6 +2238,14 @@ export class SanAndreasController {
             crosshairTone = 'friendly';
           }
         }
+        const benchPrompt =
+          !mv.wasted && !mv.ragdollState.active && !this.currentDialoguePrompt
+            ? mv.sittingBenchId !== null
+              ? { label: 'Stand Up', occupied: true }
+              : mv.findNearestFreeBenchSeat(1.65)
+              ? { label: 'Sit on Bench', occupied: false }
+              : null
+            : null;
         if (!this.telemetrySnap) {
           this.telemetrySnap = {
             state: mv.state,
@@ -2174,6 +2284,7 @@ export class SanAndreasController {
             ragdollMode: ragMode,
             ragdollVulnerability: ragVuln,
             dialoguePrompt: this.currentDialoguePrompt,
+            benchPrompt,
             crosshairTone,
           };
         } else {
@@ -2214,6 +2325,7 @@ export class SanAndreasController {
           t.ragdollMode = ragMode;
           t.ragdollVulnerability = ragVuln;
           t.dialoguePrompt = this.currentDialoguePrompt;
+          t.benchPrompt = benchPrompt;
           t.crosshairTone = crosshairTone;
         }
         this.emitTelemetryIfChanged(this.telemetrySnap);

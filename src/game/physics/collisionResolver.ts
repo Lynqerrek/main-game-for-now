@@ -347,4 +347,104 @@ export class CollisionResolver {
       if (!passChanged) break;
     }
   }
+
+  public resolveStandClearance(
+    world: PhysicsWorldData,
+    pos: THREE.Vector3,
+    height: number
+  ): void {
+    const radius = PHYSICS_CONSTANTS.PLAYER_RADIUS + 0.03;
+    const rSq = radius * radius;
+    const colliders = world.colliders;
+    const grid = getColliderGrid(colliders);
+    const buf = this.getHorizBuf(colliders.length);
+
+    for (let pass = 0; pass < 4; pass++) {
+      let changed = false;
+      const qPad = radius + 0.45;
+      const count = grid.collectAabb(
+        pos.x - qPad,
+        pos.x + qPad,
+        pos.z - qPad,
+        pos.z + qPad,
+        buf,
+        true
+      );
+      for (let k = 0; k < count; k++) {
+        const box = colliders[buf[k]];
+        if (box.maxY <= pos.y + 0.14 || box.minY >= pos.y + height) {
+          continue;
+        }
+        const closestX = THREE.MathUtils.clamp(pos.x, box.minX, box.maxX);
+        const closestZ = THREE.MathUtils.clamp(pos.z, box.minZ, box.maxZ);
+        const dx = pos.x - closestX;
+        const dz = pos.z - closestZ;
+        const distSq = dx * dx + dz * dz;
+        if (distSq < rSq) {
+          changed = true;
+          if (distSq > 1e-6) {
+            const dist = Math.sqrt(distSq);
+            const overlap = radius - dist;
+            pos.x += (dx / dist) * overlap;
+            pos.z += (dz / dist) * overlap;
+          } else {
+            const penLeft = Math.abs(pos.x - box.minX);
+            const penRight = Math.abs(box.maxX - pos.x);
+            const penFront = Math.abs(pos.z - box.minZ);
+            const penBack = Math.abs(box.maxZ - pos.z);
+            const minPen = Math.min(penLeft, penRight, penFront, penBack);
+            if (minPen === penLeft) {
+              pos.x = box.minX - radius;
+            } else if (minPen === penRight) {
+              pos.x = box.maxX + radius;
+            } else if (minPen === penFront) {
+              pos.z = box.minZ - radius;
+            } else {
+              pos.z = box.maxZ + radius;
+            }
+          }
+        }
+      }
+
+      for (let d = 0; d < world.doors.length; d++) {
+        const door = world.doors[d];
+        if (pos.y >= door.baseY + door.height || pos.y + height <= door.baseY + 0.05) {
+          continue;
+        }
+        const ca = Math.cos(-door.angle);
+        const sa = Math.sin(-door.angle);
+        const ux = door.closedDirX * ca - door.closedDirZ * sa;
+        const uz = door.closedDirX * sa + door.closedDirZ * ca;
+        const nx = -uz;
+        const nz = ux;
+        const rx = pos.x - door.hingeX;
+        const rz = pos.z - door.hingeZ;
+        const proj = rx * ux + rz * uz;
+        const perp = rx * nx + rz * nz;
+        const halfThick = door.thickness * 0.5 + radius;
+        const clampedProj = THREE.MathUtils.clamp(proj, 0, door.width);
+        const alongDiff = proj - clampedProj;
+        const distSq = alongDiff * alongDiff + perp * perp;
+        if (distSq < halfThick * halfThick) {
+          changed = true;
+          if (Math.abs(alongDiff) <= 1e-4) {
+            const sign = perp >= 0 ? 1 : -1;
+            const push = halfThick - Math.abs(perp);
+            pos.x += nx * sign * push;
+            pos.z += nz * sign * push;
+          } else {
+            const dist = Math.sqrt(distSq);
+            const overlap = halfThick - dist;
+            const px = (alongDiff * ux + perp * nx) / dist;
+            const pz = (alongDiff * uz + perp * nz) / dist;
+            pos.x += px * overlap;
+            pos.z += pz * overlap;
+          }
+        }
+      }
+
+      if (!changed) break;
+    }
+  }
 }
+
