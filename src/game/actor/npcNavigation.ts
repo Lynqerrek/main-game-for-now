@@ -390,7 +390,8 @@ export class NpcNavigationSystem {
       const crossX = pos.x + (goalX - pos.x) * tCross;
       const crossZ = pos.z + (goalZ - pos.z) * tCross;
       const latCross = (crossX - midX) * door.closedDirX + (crossZ - midZ) * door.closedDirZ;
-      if (Math.abs(latCross) > door.width * 0.95 + 1.15 && distToMid > 1.45) continue;
+      if (Math.abs(latCross) > door.width * 0.56 + 0.18 && distToMid > 1.25) continue;
+      if (!crossesPlane && Math.abs(latNpc) > door.width * 0.70) continue;
 
       const side = sNpc >= 0 ? 1 : -1;
       if (Math.abs(sNpc) > 0.30 && Math.abs(latNpc) > 0.20) {

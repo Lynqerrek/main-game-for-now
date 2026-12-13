@@ -128,61 +128,54 @@ export class NpcCombatAiSystem {
 
     const radialAwaySpeed =
       distXZ > 1e-3 ? (tMv.vel.x * dx + tMv.vel.z * dz) / distXZ : 0;
-    const targetRunningAway = distXZ > 9.0 && radialAwaySpeed > 3.2;
+    const targetRunningAway = distXZ > 10.5 && radialAwaySpeed > 3.0;
     const playerDist = player.movement.pos.distanceTo(mv.pos);
     const isHelpingPlayer =
-      actor.aiStatusLabel === 'HELPING YOU' || actor.aiStatusLabel === 'BACKING YOU';
+      actor.aiStatusLabel === 'HELPING YOU' ||
+      actor.aiStatusLabel === 'BACKING YOU' ||
+      actor.aiStatusLabel === 'BACKING CJ';
+
+    if (distXZ <= 11.5 || realExchange) {
+      state.aggroTimer = Math.max(state.aggroTimer, 10.0);
+    } else if (!targetRunningAway && distXZ <= 19.0) {
+      state.aggroTimer = Math.max(state.aggroTimer, 6.0);
+    }
+
+    const hasReachableLadder =
+      dy > 2.4
+        ? Boolean(nav.findNearestLadder(tMv.pos.x, tMv.pos.z))
+        : dy < -2.2 && mv.pos.y > 2.6
+        ? Boolean(nav.findNearestLadder(mv.pos.x, mv.pos.z))
+        : false;
 
     const targetUnreachableNow =
-      (Math.abs(dy) > 2.8 && !mv.activeLadder) ||
-      distXZ > 12.5 ||
+      (Math.abs(dy) > 3.2 && !mv.activeLadder && !hasReachableLadder) ||
+      distXZ > 15.0 ||
       targetRunningAway ||
-      (target.aiMood === 'SCARED' && distXZ > 6.2);
+      (target.aiMood === 'SCARED' && distXZ > 7.0);
     if (targetUnreachableNow) {
       state.unreachableTimer +=
-        dt * (distXZ > 13.0 || targetRunningAway ? 2.4 : 1.0);
+        dt * (distXZ > 16.0 || targetRunningAway ? 1.35 : 0.95);
     } else {
       state.unreachableTimer = Math.max(0, state.unreachableTimer - dt * 1.5);
     }
 
-    const cjStillFightingTarget =
-      isHelpingPlayer &&
-      playerDist < 12.5 &&
-      !player.movement.wasted &&
-      !target.movement.wasted &&
-      ((target.aiMood === 'COMBAT' && target.aiTargetActorId === player.id) ||
-        (player.combat.lockedTargetDummy?.id === target.id &&
-          (player.combat.attackModeActive || player.combat.punchTimer > 0)) ||
-        (nowPerf - target.lastHitTimestamp < 4.0 && target.lastAttackerDummyId === player.id));
-
-    // Disengage cleanly if target fled, player ran away, stalemate, or brawl ran too long
-    const selfHpRatio = mv.health / Math.max(1, mv.maxHealth);
-    const targetHpRatio = tMv.health / Math.max(1, tMv.maxHealth);
+    // Disengage cleanly if target fled or ran far away (never quit randomly during close combat)
     const opponentFleeing =
-      (target.aiMood === 'SCARED' || target.aiMood === 'CORNERED') && distXZ > 5.0;
+      (target.aiMood === 'SCARED' || target.aiMood === 'CORNERED') && distXZ > 6.5;
     const playerLeftHelpFight =
-      isHelpingPlayer && (player.movement.wasted || playerDist > 14.5);
-    const hardLeash = distXZ > 17.5;
-    const stalemate = !cjStillFightingTarget && state.noExchangeTimer >= 4.4;
-    const unreachable = state.unreachableTimer >= 1.8 || hardLeash;
-    const decidedOrTired =
-      !cjStillFightingTarget &&
-      state.combatElapsedTimer >= 9.2 &&
-      (actor.temperament !== 'aggressive' ||
-        selfHpRatio < 0.40 ||
-        targetHpRatio < 0.25 ||
-        mv.exhaustedTimer > 0 ||
-        tMv.exhaustedTimer > 0);
-    const prolongedBrawl = !cjStillFightingTarget && state.combatElapsedTimer >= 13.0;
+      isHelpingPlayer &&
+      actor.groupId !== 'player_grove' &&
+      (player.movement.wasted || playerDist > 16.0);
+    const hardLeash = actor.groupId === 'player_grove' ? distXZ > 72.0 : distXZ > 24.0;
+    const stalemate =
+      actor.groupId !== 'player_grove' &&
+      distXZ > 9.5 &&
+      state.noExchangeTimer >= 14.0;
+    const unreachable =
+      (actor.groupId !== 'player_grove' && state.unreachableTimer >= 2.5) || hardLeash;
 
-    if (
-      playerLeftHelpFight ||
-      opponentFleeing ||
-      stalemate ||
-      unreachable ||
-      decidedOrTired ||
-      prolongedBrawl
-    ) {
+    if (playerLeftHelpFight || opponentFleeing || stalemate || unreachable) {
       perception.enterEaseUp(
         tMv.pos.x,
         tMv.pos.z,

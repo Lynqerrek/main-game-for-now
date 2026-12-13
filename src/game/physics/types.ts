@@ -15,7 +15,7 @@ export const PHYSICS_CONSTANTS = {
   STEP_UP_MAX_GROUNDED: 0.33,
   STEP_DOWN_MAX_GROUNDED: 0.34,
   STEP_UP_MAX_AIR: 0.02,
-  FALL_SAFE_SPEED: 10.5,
+  FALL_SAFE_SPEED: 9.2,
   // Exact gta-reversed gravity & tuned athletic jump impulse (airtime = 2 * 6.5 / 20 = 0.65s -> exact meter set distances)
   GRAVITY: 20.0, // CPhysical::ApplyGravity: 0.008f * 50 * 50 = 20.0 m/s^2
   TERMINAL_FALL_SPEED: -55.0,

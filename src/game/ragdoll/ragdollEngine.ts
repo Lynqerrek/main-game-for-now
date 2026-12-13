@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { PHYSICS_CONSTANTS } from '../physics';
 import { PlayerJoints } from '../playerModel';
 import { FightingDummy, SurfaceType, WorldBoxCollider } from '../types';
 import { ActiveHumanoidRagdoll } from './activeHumanoidRagdoll';
@@ -319,7 +320,7 @@ export class RagdollEngine {
     rotationRef.surface = ragFloor.surface;
     const pelClearance = this.pelvisTmp.y - ragFloor.y;
     const isLimp = actorRagdoll.mode === 'LIMP';
-    const ragClearanceGrounded = actorRagdoll.isGrounded() && pelClearance <= 0.65;
+    const ragClearanceGrounded = actorRagdoll.isGrounded() && pelClearance <= 0.78;
     const ragIsAirborne = isLimp && !actorRagdoll.isGrounded() && pelClearance > 0.65;
 
     if (ragState.impactDamageCooldown > 0) {
@@ -329,7 +330,7 @@ export class RagdollEngine {
       ragState.impactFxCooldown = Math.max(0, ragState.impactFxCooldown - dt);
     }
 
-    if (isLimp && (ragIsAirborne || vel.y < -3.5)) {
+    if (isLimp && (ragIsAirborne || vel.y < -2.8)) {
       ragState.airborneSinceImpactTime += dt;
       ragState.peakDownSpeed = Math.max(ragState.peakDownSpeed, -vel.y);
     } else if (!isLimp) {
@@ -341,7 +342,7 @@ export class RagdollEngine {
     const groundedDownSpeed = isLimp && ragClearanceGrounded ? ragState.peakDownSpeed : 0;
     const totalImpactSpeed = isLimp ? Math.max(peakSlap, groundedDownSpeed) : 0;
 
-    if (isLimp && totalImpactSpeed > 10.5 && ragState.impactDamageCooldown <= 0) {
+    if (isLimp && totalImpactSpeed > PHYSICS_CONSTANTS.FALL_SAFE_SPEED && ragState.impactDamageCooldown <= 0) {
       callbacks.onFallDamage(totalImpactSpeed, ragFloor.surface);
       ragState.impactDamageCooldown = 0.28;
       ragState.lastImpactFloorY = ragFloor.y;

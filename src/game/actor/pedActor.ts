@@ -618,12 +618,31 @@ export class PedActor {
     if (this.postKoPeaceTimer > 0) {
       this.postKoPeaceTimer = Math.max(0, this.postKoPeaceTimer - dt);
     }
+    const prevHealth = this.movement.health;
+    const prevWasted = this.movement.wasted;
+    const prevDamageSeq = this.damageReceivedSeq;
+
     const mInput = this.movementStepInput;
     mInput.intent = this.intent;
     mInput.settings = this.settings;
     mInput.animRuntime = this.animRuntime;
 
     this.movement.step(dt, nowSec, mInput);
+
+    // Sync fall / kinetic collision damage onto dummy & overhead HUD
+    if (this.movement.health < prevHealth && this.damageReceivedSeq === prevDamageSeq) {
+      const envDmg = Math.max(1, Math.round(prevHealth - this.movement.health));
+      this.dummy.lastDamageDealt = envDmg;
+      this.dummy.totalDamageDealt = (this.dummy.totalDamageDealt ?? 0) + envDmg;
+      this.dummy.lastHitBodyPart = undefined;
+      this.dummy.damageFlashTimer = 1.4;
+    }
+    if (!prevWasted && this.movement.wasted && this.damageReceivedSeq === prevDamageSeq) {
+      this.timesKnockedOut++;
+      this.postKoPeaceTimer = 18.0;
+      this.lastAttackerDummyId = null;
+      this.aiTargetActorId = null;
+    }
 
     // Sync dummy bounds cleanly for other actors, sweepers, and combat targeting
     this.dummy.x = this.movement.pos.x;
@@ -736,6 +755,8 @@ export class PedActor {
     this.movement.wasted = false;
     this.movement.wastedTimer = 0;
     this.movement.health = this.movement.maxHealth;
+    this.movement.stamina = MAX_STAMINA;
+    this.movement.exhaustedTimer = 0;
     this.movement.recentDamage = 0;
     this.movement.recentDamageTimer = 0;
     this.lastAttackerDummyId = null;
@@ -846,7 +867,7 @@ export class PedActor {
 
     const ragActive = this.movement.ragdollState.active;
     const mode = ragActive ? this.ragdoll.mode : 'CALM';
-    const staminaPct = Math.round((this.movement.stamina / MAX_STAMINA) * 20) * 5;
+    const staminaPct = Math.round((this.movement.stamina / MAX_STAMINA) * 100);
     const actionTag = this.getHudActionTag();
     if (
       mode !== this.lastHudMode ||
@@ -886,7 +907,7 @@ export class PedActor {
     const ragActive = this.movement.ragdollState.active;
     const mode = ragActive ? this.ragdoll.mode : 'CALM';
     const hpCur = Math.max(0, Math.ceil(this.dummy.health));
-    const staminaPct = Math.round((this.movement.stamina / MAX_STAMINA) * 20) * 5;
+    const staminaPct = Math.round((this.movement.stamina / MAX_STAMINA) * 100);
     const actionTag = this.getHudActionTag();
     if (
       !force &&

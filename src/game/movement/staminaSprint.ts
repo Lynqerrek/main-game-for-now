@@ -180,7 +180,7 @@ export class StaminaSprintController {
     if (isLadderSprintActive && !infiniteStamina) {
       this.applySprintStaminaDrain(state, staminaDrainMult, dt);
     } else {
-      const regen = climbDir === 0 ? 14.0 : 7.5;
+      const regen = (climbDir === 0 ? 14.0 : 7.5) * 1.75;
       state.stamina = Math.min(MAX_STAMINA, state.stamina + regen * dt);
     }
   }
@@ -195,7 +195,7 @@ export class StaminaSprintController {
     if (impactSpeed <= FALL_SAFE_SPEED || state.wasted) return;
     const phys = getPhysiqueModifiers(settings.muscle, settings.fat);
     const vSafeSq = FALL_SAFE_SPEED * FALL_SAFE_SPEED;
-    const vLethalSq = 21.8 * 21.8;
+    const vLethalSq = 21.0 * 21.0;
     const energyRatio = Math.max(0, (impactSpeed * impactSpeed - vSafeSq) / (vLethalSq - vSafeSq));
     const surfaceMult = surface === 'grass' ? 0.82 : surface === 'wood' ? 0.9 : 1.0;
     const baseDmg = Math.pow(energyRatio, 1.12) * 100.0 * surfaceMult;
@@ -301,13 +301,13 @@ export class StaminaSprintController {
         state.lastResolvedSpeed >= 1.25 &&
         state.moveBlendRatio > 1.25;
       const regen =
-        state.exhaustedTimer > 0
+        (state.exhaustedTimer > 0
           ? 24.0
           : hasMoveInput && !blockedAgainstWall && state.lastResolvedSpeed > 0.2
           ? movingFastEnoughToSlowRegen
             ? 7.5
             : 14.0
-          : 28.0;
+          : 28.0) * 1.75;
       state.stamina = Math.min(MAX_STAMINA, state.stamina + regen * dt);
     }
 

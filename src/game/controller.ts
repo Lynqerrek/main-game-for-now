@@ -253,7 +253,7 @@ export class SanAndreasController {
       id: 'player_cj',
       title: 'CJ',
       role: 'player',
-      groupId: 'player',
+      groupId: 'player_grove',
       spawnPos: new THREE.Vector3(10, 0.022, 0),
       spawnYaw: -Math.PI / 2,
       muscle: this.settings.muscle,
@@ -368,6 +368,99 @@ export class SanAndreasController {
     this.npcActors.push(ballasFriendNpc);
     this.allActors.push(ballasFriendNpc);
     this.npcBrains.push(new NpcAiBrain(ballasFriendNpc, this.physics));
+
+    // 2b. Grove Street Homies (green gang wear; back CJ up when CJ fights or gets attacked)
+    const groveHomie1 = new PedActor({
+      id: 'npc_homie_1',
+      title: 'GROVE HOMIE',
+      role: 'fighter_npc',
+      groupId: 'player_grove',
+      temperament: 'aggressive',
+      bravery: 0.92,
+      playerAffinity: 1.0,
+      combatSkillRange: [0.34, 0.94],
+      spawnPos: new THREE.Vector3(7.5, 0.14, 7.2),
+      spawnYaw: 0,
+      style: {
+        skinColor: 0x9b6b4c,
+        headTint: 0xedd6c6,
+        shirtColor: 0x2e6f31,
+        jeansColor: 0x22262e,
+        waistbandColor: 0x4ea84f,
+        shoeColor: 0x1e4620,
+        shoeLaceColor: 0xf5f5f4,
+        capColor: 0x1e4d20,
+        capBrimUnderColor: 0x143316,
+        showCap: true,
+        showShades: false,
+        hairStyle: 'cornrows',
+        topStyle: 'gang_tee',
+        hideWaistband: false,
+      },
+      muscle: 68,
+      fat: 22,
+      showOverheadHud: true,
+      infiniteHealth: false,
+      infiniteStamina: false,
+      outgoingDamageMult: 0.34,
+      outgoingBalanceMult: 0.60,
+      textures: this.textures,
+      physics: this.physics,
+      ragdollEngine: this.ragdollEngine,
+      scene: this.scene,
+      onSpawnImpactFx: this.spawnFloorImpact,
+      onCameraImpactVel: NOOP_CAMERA_VEL,
+      onStrikeReceived: this.handleNpcStrikeReceived,
+      onImpulseReceived: this.handleNpcImpulseReceived,
+    });
+    this.npcActors.push(groveHomie1);
+    this.allActors.push(groveHomie1);
+    this.npcBrains.push(new NpcAiBrain(groveHomie1, this.physics));
+
+    const groveHomie2 = new PedActor({
+      id: 'npc_homie_2',
+      title: 'OG HOMIE',
+      role: 'fighter_npc',
+      groupId: 'player_grove',
+      temperament: 'balanced',
+      bravery: 0.84,
+      playerAffinity: 1.0,
+      combatSkillRange: [0.30, 0.90],
+      spawnPos: new THREE.Vector3(11.8, 0.14, 7.4),
+      spawnYaw: -Math.PI / 2,
+      style: {
+        skinColor: 0x89583c,
+        headTint: 0xe3c7b4,
+        shirtColor: 0x3b853e,
+        jeansColor: 0x252b34,
+        waistbandColor: 0x7ce07d,
+        shoeColor: 0x234f26,
+        shoeLaceColor: 0xf5f5f4,
+        showCap: false,
+        showShades: true,
+        hairStyle: 'cornrows',
+        topStyle: 'gang_tee',
+        hideWaistband: false,
+      },
+      muscle: 54,
+      fat: 28,
+      showOverheadHud: true,
+      infiniteHealth: false,
+      infiniteStamina: false,
+      outgoingDamageMult: 0.30,
+      outgoingBalanceMult: 0.56,
+      textures: this.textures,
+      physics: this.physics,
+      ragdollEngine: this.ragdollEngine,
+      scene: this.scene,
+      onSpawnImpactFx: this.spawnFloorImpact,
+      onCameraImpactVel: NOOP_CAMERA_VEL,
+      onStrikeReceived: this.handleNpcStrikeReceived,
+      onImpulseReceived: this.handleNpcImpulseReceived,
+    });
+    this.npcActors.push(groveHomie2);
+    this.allActors.push(groveHomie2);
+    this.npcBrains.push(new NpcAiBrain(groveHomie2, this.physics));
 
     // 3. Sidewalk Pedestrians (distinct civilian looks, sidewalk spawns, dynamic who-started-it affinities)
     const sidewalkPeds: Array<{
