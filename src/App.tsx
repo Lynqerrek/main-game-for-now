@@ -101,7 +101,7 @@ export default function App() {
       <div
         ref={canvasMountRef}
         className="h-full w-full cursor-crosshair"
-        aria-label="San Andreas 3D Movement Viewport"
+        aria-label="URA 3D Movement Viewport"
       />
 
       <HudOverlay

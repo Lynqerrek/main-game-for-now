@@ -85,7 +85,8 @@ export interface PedActorConfig {
     victim: PedActor,
     attackerDummy: FightingDummy | undefined,
     knockdown: boolean,
-    wastedNow: boolean
+    wastedNow: boolean,
+    blocked?: boolean
   ) => void;
   onImpulseReceived?: (
     victim: PedActor,
@@ -154,6 +155,11 @@ export class PedActor {
   public dialogueThreatenCount = 0;
   public dialogueDefuseCount = 0;
   public dialogueCooldown = 0;
+  public socialFocusTimer = 0;
+  public socialFocusTargetId: string | null = null;
+  public defusedAfterFightUntil = -999;
+  public betrayedTruceUntil = -999;
+  public obeyTimer = 0;
   public ambientChatCooldown = 3 + Math.random() * 5;
   public combatTrashTalkCooldown = 2.0 + Math.random() * 2.5;
   public losingDefuseAttempted = false;
@@ -579,7 +585,8 @@ export class PedActor {
           this,
           hit.attackerDummy ?? undefined,
           res.knockdown,
-          newlyWasted
+          newlyWasted,
+          res.blocked
         );
         if (newlyWasted) {
           this.lastAttackerDummyId = null;
@@ -859,6 +866,10 @@ export class PedActor {
     this.lastImpulseStrength = 0;
     this.aiTargetActorId = null;
     this.aiMood = 'CALM';
+    this.socialFocusTimer = 0;
+    this.socialFocusTargetId = null;
+    this.defusedAfterFightUntil = -999;
+    this.obeyTimer = 0;
     this.losingDefuseAttempted = false;
     this.combatTrashTalkCooldown = 2.0 + Math.random() * 2.5;
     this.postKoPeaceTimer = 18.0;
@@ -924,6 +935,11 @@ export class PedActor {
     this.dialogueThreatenCount = 0;
     this.dialogueDefuseCount = 0;
     this.dialogueCooldown = 0;
+    this.socialFocusTimer = 0;
+    this.socialFocusTargetId = null;
+    this.defusedAfterFightUntil = -999;
+    this.betrayedTruceUntil = -999;
+    this.obeyTimer = 0;
     this.ambientChatCooldown = 3 + Math.random() * 5;
     this.combatTrashTalkCooldown = 2.0 + Math.random() * 2.5;
     this.losingDefuseAttempted = false;
@@ -1011,6 +1027,18 @@ export class PedActor {
   private stepDialogueAndGestures(dt: number): void {
     if (this.dialogueCooldown > 0) {
       this.dialogueCooldown = Math.max(0, this.dialogueCooldown - dt);
+    }
+    if (this.role === 'player' && this.combatTrashTalkCooldown > 0) {
+      this.combatTrashTalkCooldown = Math.max(0, this.combatTrashTalkCooldown - dt);
+    }
+    if (this.socialFocusTimer > 0) {
+      this.socialFocusTimer = Math.max(0, this.socialFocusTimer - dt);
+      if (this.socialFocusTimer === 0) {
+        this.socialFocusTargetId = null;
+      }
+    }
+    if (this.obeyTimer > 0) {
+      this.obeyTimer = Math.max(0, this.obeyTimer - dt);
     }
     if (this.ambientChatCooldown > 0) {
       this.ambientChatCooldown = Math.max(0, this.ambientChatCooldown - dt);

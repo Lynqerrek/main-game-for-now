@@ -42,13 +42,41 @@ export interface NpcSocialBrainHandle {
   standDownFromTarget(targetId: string, worldTime: number, sayLine?: boolean): void;
 }
 
+export const PLAYER_COMBAT_TRASH_TALK = [
+  'Stay sharp—you’re wide open!',
+  'Too slow! Eat that combination!',
+  'You call that blocking?!',
+  'Hands up, amateur!',
+  'Come on then—keep swinging!',
+];
+
+export const PLAYER_KNOCKDOWN_LINES = [
+  'Sit down on the concrete!',
+  'Told you to keep your chin tucked!',
+  'Hit the pavement, pal!',
+  'Gravity check—stay down!',
+];
+
+export const PLAYER_KO_LINES = [
+  'Lights out. Should’ve walked away.',
+  'Night-night. Next time mind your business.',
+  'And stay down!',
+];
+
+export const PLAYER_BLOCK_LINES = [
+  'Too slow—blocked that clean!',
+  'Gotta hit harder than that!',
+  'Read you like a book!',
+  'Nice try—right off the guard!',
+];
+
 const PLAYER_LINES: Record<DialogueAction, { friendly: string[]; default: string[] }> = {
   GREET: {
     friendly: [
       'What’s good, homie? Stay sharp.',
       'All love on the block today.',
       'Good seeing you out here, fam.',
-      'Keep your head up, Grove for life.',
+      'Keep your head up, our block for life.',
     ],
     default: [
       'Hey there. Nice day out.',
@@ -84,6 +112,17 @@ const PLAYER_LINES: Record<DialogueAction, { friendly: string[]; default: string
       'Relax, nobody needs a fight today.',
     ],
   },
+  BREAK_UP_FIGHT: {
+    friendly: [
+      'Hey! Both of you—break it up right now!',
+      'Stop swinging, everybody chill out!',
+    ],
+    default: [
+      'Hey! Break it up, both of you!',
+      'Enough! Split it up before somebody drops!',
+      'Whoa, stop fighting! Everybody step back!',
+    ],
+  },
   ANTAGONIZE: {
     friendly: [
       'Man, you looking real foolish right now.',
@@ -115,10 +154,10 @@ const PLAYER_LINES: Record<DialogueAction, { friendly: string[]; default: string
       'Try something and you’re hitting the pavement.',
     ],
     default: [
-      'Back off right now or I’ll lay you out.',
-      'One more word and you’re eating asphalt.',
-      'Hands where I can see ’em. Move!',
-      'Don’t make me drop you right here.',
+      'Hands up and back off—don’t make me drop you!',
+      'Do what I say right now or you’re eating asphalt.',
+      'Hands where I can see ’em. Step back!',
+      'Keep your palms up and stay out of my way!',
     ],
   },
   DISMISS_NPC: {
@@ -132,6 +171,61 @@ const PLAYER_LINES: Record<DialogueAction, { friendly: string[]; default: string
       'Keep walking and don’t look back.',
       'Move along now. Beat it.',
     ],
+  },
+};
+
+const PLAYER_RAGDOLL_LINES: Partial<Record<DialogueAction, string[]>> = {
+  DEFUSE: [
+    'Alright, ease up—stay down and catch your breath.',
+    'We’re square. Take a second before you get up.',
+  ],
+  SMALL_TALK: [
+    'Whoa… rough fall. You alright down there?',
+    'You good, or did the pavement win that round?',
+  ],
+  TAUNT: [
+    'How’s the concrete taste from down there?',
+    'Look at you folded on the sidewalk!',
+  ],
+  THREATEN: [
+    'Stay right there on the ground! Don’t even try getting up!',
+    'Keep your hands up when you stand—understand me?!',
+  ],
+};
+
+const NPC_RAGDOLL_REPLIES: Record<
+  NpcPersonality,
+  { calm: string[]; tense: string[]; mock: string[]; threaten: string[] }
+> = {
+  friendly: {
+    calm: ['Ugh… man, my ribs… thanks for easing up.', 'Oof… yeah, catching my breath…'],
+    tense: ['Argh… alright, alright, I’m staying put…'],
+    mock: ['Man, come on—don’t kick a guy while he’s down!'],
+    threaten: ['Okay!! Hands up, I’m staying down—just chill!'],
+  },
+  nervous: {
+    calm: ['Owww… please don’t hit me again…', 'M-my back… thank you… I won’t move…'],
+    tense: ['Please!! I’m already down—leave me alone!!'],
+    mock: ['Stop laughing at me… everything hurts…'],
+    threaten: ['I’m staying down!! I swear, hands up—don’t stomp me!!'],
+  },
+  proud: {
+    calm: ['Ghhk… lucky shot. Give me a second…', 'Tch… floor’s cold. Back off a step.'],
+    tense: ['Don’t get comfortable… I ain’t done…'],
+    mock: ['Shut your mouth… wait till I’m back on my feet!'],
+    threaten: ['Ugh… alright, alright! Back off—I hear you…'],
+  },
+  stoic: {
+    calm: ['Ugh… knocked the wind outta me.', 'Alright. Taking a breather here.'],
+    tense: ['I’ll stand when I’m ready.'],
+    mock: ['Enjoy it while it lasts.'],
+    threaten: ['Smart enough not to push it. Hands clear.'],
+  },
+  grumpy: {
+    calm: ['Owww, my damn hip… leave me be.', 'Ughh… concrete’s harder than it looks…'],
+    tense: ['Don’t stand over me, punk…'],
+    mock: ['Laugh it up, jerk—my back’s killing me!'],
+    threaten: ['Alright, alright!! Quit yelling, I’m staying right here!'],
   },
 };
 
@@ -161,9 +255,13 @@ const NPC_REPLIES: Record<
       calm: ['No worries at all, we’re cool.', 'All love, forget about it.'],
       tense: [
         'Alright, my bad—I’m cooling off.',
-        'Okay, you right. Standing down.',
-        'Peace, peace. Hands down.',
+        'Okay, you right. Standing down—still watching you though.',
+        'Peace, peace. Hands down, just keep your distance.',
       ],
+    },
+    BREAK_UP_FIGHT: {
+      calm: ['Alright, alright—dropping it! Good call.', 'Yeah, you’re right—stepping back!'],
+      tense: ['Okay, I hear you! Calling it off right now!'],
     },
     ANTAGONIZE: {
       calm: [
@@ -182,10 +280,10 @@ const NPC_REPLIES: Record<
     },
     THREATEN: {
       calm: [
-        'Whoa—chill! Why you coming at me like that?!',
-        'Easy! Look, I don’t want any problems!',
+        'Whoa—chill! Hands up, I’m stepping back!',
+        'Easy! Look, I’ll listen—no problems here!',
       ],
-      tense: ['Alright, alright! Take it easy—I’m backing off!', 'Don’t swing! I’m out!'],
+      tense: ['Alright, alright! Hands up—I’m obeying, just don’t swing!', 'Okay!! I’m out!'],
     },
     DISMISS_NPC: {
       calm: ['Alright, catch you later then.', 'Sure thing, heading out.'],
@@ -212,10 +310,14 @@ const NPC_REPLIES: Record<
     DEFUSE: {
       calm: ['Okay… good, good. Thank you.', 'Whew, alright. Stay safe.'],
       tense: [
-        'Okay! Thank goodness, I’m just leaving!',
-        'Alright, no trouble! Have a good one!',
-        'Phew… yeah, let’s just keep walking.',
+        'Okay! Thank goodness, I’m backing away slowly…',
+        'Alright, no trouble—just keeping an eye out!',
+        'Phew… yeah, let’s just keep space.',
       ],
+    },
+    BREAK_UP_FIGHT: {
+      calm: ['Thank goodness! Yes, stopping right now!', 'I didn’t even want to fight—I’m backing off!'],
+      tense: ['Okay!! I’m stopping, I swear!!'],
     },
     ANTAGONIZE: {
       calm: [
@@ -231,8 +333,8 @@ const NPC_REPLIES: Record<
     },
     THREATEN: {
       calm: [
-        'Whoa, hold on! What did I do?! Easy!',
-        'H-hey, hands up—just tell me what you want!',
+        'Okay, okay!! Hands are up—I’ll do whatever you say!',
+        'H-hey, palms up! Stepping out of your way right now!',
       ],
       tense: [
         'Okay!! Okay, I’m running—leave me alone!',
@@ -264,10 +366,14 @@ const NPC_REPLIES: Record<
     DEFUSE: {
       calm: ['Yeah, smart move walking away.', 'Keep it moving then.'],
       tense: [
-        'Hmph. Alright, you backed off—we’re square.',
-        'Lucky I got better things to do. Move.',
-        'Keep that same energy and step off.',
+        'Hmph. Alright, we pause—but don’t try no cheap stuff.',
+        'Calling peace? Fine—I’m keeping eyes on you.',
+        'Back up slow. One twitch and we’re back on.',
       ],
+    },
+    BREAK_UP_FIGHT: {
+      calm: ['Tch… lucky you stepped in. Walking away.', 'Fine—fight’s over for now.'],
+      tense: ['Alright! Only dropping it ’cause you’re right here!'],
     },
     ANTAGONIZE: {
       calm: [
@@ -286,7 +392,10 @@ const NPC_REPLIES: Record<
         'You ain’t scaring nobody around here!',
         'Check your tone before I check your jaw!',
       ],
-      tense: ['Put ’em up then! Let’s go!', 'Big talk—let’s see you back it up!'],
+      tense: [
+        'Alright, alright!! Hands up—take it easy, you got it!',
+        'Put ’em up then! Let’s go!',
+      ],
     },
     DISMISS_NPC: {
       calm: ['Don’t act like you’re dismissing me.', 'Yeah, whatever—I got places to be.'],
@@ -308,7 +417,15 @@ const NPC_REPLIES: Record<
     },
     DEFUSE: {
       calm: ['Understood. Carry on.', 'Good. No issue.'],
-      tense: ['Fair enough. Standing down.', 'Cooler heads win. Move along.', 'Fine. Keep it peaceful.'],
+      tense: [
+        'Fair enough. Standing down—stay where I can see you.',
+        'Cooler heads win. Don’t try anything slick.',
+        'Fine. Peace—just keep your hands clear.',
+      ],
+    },
+    BREAK_UP_FIGHT: {
+      calm: ['Good timing. Calling it off.', 'Understood. Stepping back from this.'],
+      tense: ['Fine. Both guards down.'],
     },
     ANTAGONIZE: {
       calm: [
@@ -324,7 +441,7 @@ const NPC_REPLIES: Record<
     },
     THREATEN: {
       calm: ['Don’t bluff what you can’t finish.', 'Careful. I don’t flinch easy.'],
-      tense: ['Alright—if you want a fight, you got one.', 'Step closer and find out.'],
+      tense: ['Alright—hands up. Not worth dying over.', 'Step closer and find out.'],
     },
     DISMISS_NPC: {
       calm: ['Fine. Moving along.', 'Understood.'],
@@ -347,10 +464,14 @@ const NPC_REPLIES: Record<
     DEFUSE: {
       calm: ['Yeah, whatever. Beat it.', 'Good. Leave me in peace.'],
       tense: [
-        'Tch… fine. Get outta my face.',
-        'Alright, alright! Just scram.',
-        'Don’t push your luck again.',
+        'Tch… fine. Stay in front of me where I can see you.',
+        'Alright, calling peace—don’t pull no sucker punch!',
+        'Keep your distance and we won’t swing again.',
       ],
+    },
+    BREAK_UP_FIGHT: {
+      calm: ['Tch… fine! Wasn’t worth the headache anyway!', 'Alright, breaking it up!'],
+      tense: ['Fine! Tell that idiot to stay back too!'],
     },
     ANTAGONIZE: {
       calm: [
@@ -369,7 +490,7 @@ const NPC_REPLIES: Record<
         'Who the hell you think you’re talking to?!',
         'Wave that finger again and lose it!',
       ],
-      tense: ['Alright, wise guy—let’s dance!', 'You’re begging for a beating!'],
+      tense: ['Okay, okay! Hands up—just get outta my face!', 'Alright, wise guy—let’s dance!'],
     },
     DISMISS_NPC: {
       calm: ['Good—gladly getting away from you.', 'Yeah, yeah, I’m walking!'],
@@ -434,7 +555,7 @@ export const LOSING_DEFUSE_LINES: Record<NpcPersonality, string[]> = {
 
 const SELF_TALK_LINES: Record<NpcPersonality, string[]> = {
   friendly: [
-    'Beautiful day in Los Santos.',
+    'Beautiful day on the block.',
     'Gotta check on the crew later.',
     'Feels good just walking the block.',
   ],
@@ -516,6 +637,33 @@ export function pickDialogueLine(lines: readonly string[]): string {
   return lines[Math.floor(Math.random() * lines.length)] ?? '';
 }
 
+function getActiveNpcFightParticipants(
+  player: PedActor,
+  target: PedActor,
+  npcActors: readonly PedActor[]
+): PedActor[] {
+  const out: PedActor[] = [];
+  const tPos = target.movement.pos;
+  const pPos = player.movement.pos;
+  for (let i = 0; i < npcActors.length; i++) {
+    const npc = npcActors[i];
+    if (npc.movement.wasted) continue;
+    const fightingOtherNpc =
+      (npc.aiMood === 'COMBAT' ||
+        npc.aiMood === 'CONFRONTING' ||
+        npc.aiStatusLabel === 'TRYING TO DEFUSE') &&
+      Boolean(npc.aiTargetActorId) &&
+      npc.aiTargetActorId !== player.id;
+    if (!fightingOtherNpc) continue;
+    const dTarget = npc.movement.pos.distanceTo(tPos);
+    const dPlayer = npc.movement.pos.distanceTo(pPos);
+    if (dTarget <= 6.5 || dPlayer <= 6.5) {
+      out.push(npc);
+    }
+  }
+  return out;
+}
+
 export function findDialogueTarget(
   player: PedActor,
   npcActors: readonly PedActor[],
@@ -531,7 +679,7 @@ export function findDialogueTarget(
     for (let i = 0; i < npcActors.length; i++) {
       const npc = npcActors[i];
       if (npc.id !== locked.id) continue;
-      if (npc.movement.wasted || npc.movement.ragdollState.active) break;
+      if (npc.movement.wasted) break;
       const d = pPos.distanceTo(npc.movement.pos);
       if (d <= maxDist) {
         return { npc, dist: d };
@@ -552,7 +700,7 @@ export function findDialogueTarget(
 
   for (let i = 0; i < npcActors.length; i++) {
     const npc = npcActors[i];
-    if (npc.movement.wasted || npc.movement.ragdollState.active) continue;
+    if (npc.movement.wasted) continue;
     const dx = npc.movement.pos.x - pPos.x;
     const dy = Math.abs(npc.movement.pos.y - pPos.y);
     const dz = npc.movement.pos.z - pPos.z;
@@ -580,39 +728,98 @@ export function findDialogueTarget(
 export function buildDialoguePrompt(
   player: PedActor,
   target: PedActor,
-  dist: number
+  dist: number,
+  npcActors: readonly PedActor[] = [],
+  worldTime = 0
 ): DialoguePromptTelemetry {
   const isFriendlyHomie = Boolean(target.groupId && target.groupId === player.groupId);
+  const isRagdolled = target.movement.ragdollState.active;
+  const betrayed = !isFriendlyHomie && worldTime < target.betrayedTruceUntil;
+  const fightParticipants = getActiveNpcFightParticipants(player, target, npcActors);
+  const targetInNpcFight =
+    fightParticipants.includes(target) ||
+    (fightParticipants.length >= 2 && target.movement.pos.distanceTo(player.movement.pos) <= 5.2);
+
   const isScaredOrYielding =
     target.aiMood === 'SCARED' ||
     target.aiMood === 'CORNERED' ||
     target.aiStatusLabel === 'TRYING TO DEFUSE' ||
-    target.aiStatusLabel === 'YIELDING';
+    target.aiStatusLabel === 'YIELDING' ||
+    target.aiStatusLabel === 'OBEYING';
   const isTense = target.aiMood !== 'CALM' || target.dialogueIrritation >= 25;
   const onCooldown = player.dialogueCooldown > 0.05;
 
   let options: DialoguePromptOption[];
-  if (isScaredOrYielding) {
+  let moodLabel: string;
+
+  if (isRagdolled) {
+    moodLabel = target.ragdoll.mode === 'GET_UP' ? 'Getting Up' : 'Downed';
     options = [
-      { slot: 1, action: 'DEFUSE', label: 'Defuse', keyHint: '1', disabled: onCooldown },
+      {
+        slot: 1,
+        action: 'DEFUSE',
+        label: betrayed ? 'No Trust' : 'Ease Up',
+        keyHint: '1',
+        disabled: onCooldown || betrayed,
+      },
+      { slot: 2, action: 'SMALL_TALK', label: 'You Good?', keyHint: '2', disabled: onCooldown },
+      { slot: 3, action: 'TAUNT', label: 'Mock Down', keyHint: '3', disabled: onCooldown },
+      { slot: 4, action: 'THREATEN', label: 'Stay Down', keyHint: '4', disabled: onCooldown },
+    ];
+  } else if (targetInNpcFight && fightParticipants.length >= 2) {
+    moodLabel = fightParticipants.some((f) => f.aiMood === 'COMBAT') ? 'Brawl' : 'Fighting';
+    options = [
+      {
+        slot: 1,
+        action: 'BREAK_UP_FIGHT',
+        label: 'Break Up Fight',
+        keyHint: '1',
+        disabled: onCooldown,
+      },
+      { slot: 2, action: 'TAUNT', label: 'Egg Them On', keyHint: '2', disabled: onCooldown },
+      { slot: 3, action: 'ANTAGONIZE', label: 'Antagonize', keyHint: '3', disabled: onCooldown },
+      { slot: 4, action: 'THREATEN', label: 'Threaten Both', keyHint: '4', disabled: onCooldown },
+    ];
+  } else if (isScaredOrYielding) {
+    moodLabel =
+      target.aiStatusLabel === 'OBEYING'
+        ? 'Obeying'
+        : target.aiStatusLabel === 'TRYING TO DEFUSE'
+        ? 'Yielding'
+        : MOOD_LABELS[target.aiMood];
+    options = [
+      {
+        slot: 1,
+        action: 'DEFUSE',
+        label: betrayed ? 'No Trust' : 'Defuse',
+        keyHint: '1',
+        disabled: onCooldown || betrayed,
+      },
       { slot: 2, action: 'DISMISS_NPC', label: 'Dismiss', keyHint: '2', disabled: onCooldown },
       { slot: 3, action: 'ANTAGONIZE', label: 'Antagonize', keyHint: '3', disabled: onCooldown },
       { slot: 4, action: 'THREATEN', label: 'Threaten', keyHint: '4', disabled: onCooldown },
     ];
   } else if (isTense) {
+    moodLabel =
+      target.aiStatusLabel === 'BETRAYED'
+        ? 'Betrayed'
+        : target.aiStatusLabel === 'WATCHING YOU'
+        ? 'Watching'
+        : MOOD_LABELS[target.aiMood];
     options = [
       {
         slot: 1,
         action: 'DEFUSE',
-        label: isFriendlyHomie ? 'Call Off' : 'Defuse',
+        label: betrayed ? 'No Trust' : isFriendlyHomie ? 'Call Off' : 'Defuse',
         keyHint: '1',
-        disabled: onCooldown,
+        disabled: onCooldown || betrayed,
       },
       { slot: 2, action: 'TAUNT', label: 'Taunt', keyHint: '2', disabled: onCooldown },
       { slot: 3, action: 'ANTAGONIZE', label: 'Antagonize', keyHint: '3', disabled: onCooldown },
       { slot: 4, action: 'THREATEN', label: 'Threaten', keyHint: '4', disabled: onCooldown },
     ];
   } else {
+    moodLabel = MOOD_LABELS[target.aiMood];
     options = [
       { slot: 1, action: 'GREET', label: 'Greet', keyHint: '1', disabled: onCooldown },
       {
@@ -629,12 +836,12 @@ export function buildDialoguePrompt(
 
   return {
     targetId: target.id,
-    targetName: target.title,
+    targetName:
+      targetInNpcFight && fightParticipants.length >= 2 && !isRagdolled
+        ? `${target.title} (+${fightParticipants.length - 1})`
+        : target.title,
     personalityLabel: PERSONALITY_LABELS[target.personality],
-    moodLabel:
-      target.aiStatusLabel === 'TRYING TO DEFUSE'
-        ? 'Yielding'
-        : MOOD_LABELS[target.aiMood],
+    moodLabel,
     distance: dist,
     options,
   };
@@ -658,6 +865,7 @@ function applyPhysicalSocialPush(
   isKnockShove: boolean,
   onSpawnImpactFx: (x: number, y: number, z: number, strength: number) => void
 ): void {
+  if (receiver.movement.ragdollState.active) return;
   const dx = receiver.movement.pos.x - pusher.movement.pos.x;
   const dz = receiver.movement.pos.z - pusher.movement.pos.z;
   const d = Math.hypot(dx, dz);
@@ -703,19 +911,104 @@ function clearReputationLinksForTarget(
   }
 }
 
+function triggerNearbyGroupReactions(
+  action: DialogueAction,
+  player: PedActor,
+  primaryTarget: PedActor,
+  allNpcs: readonly PedActor[],
+  onApplyBrainOutcome: (npc: PedActor, outcome: SocialOutcome, player: PedActor) => void
+): void {
+  let extras = 0;
+  for (let i = 0; i < allNpcs.length; i++) {
+    if (extras >= 2) break;
+    const other = allNpcs[i];
+    if (other === primaryTarget || other.movement.wasted || other.movement.ragdollState.active) {
+      continue;
+    }
+    const dTarget = other.movement.pos.distanceTo(primaryTarget.movement.pos);
+    const dPlayer = other.movement.pos.distanceTo(player.movement.pos);
+    if (dTarget > 4.2 || dPlayer > 5.5) continue;
+
+    if (
+      (action === 'GREET' || action === 'SMALL_TALK') &&
+      other.aiMood === 'CALM' &&
+      other.bubbleTimer <= 0
+    ) {
+      extras++;
+      other.socialFocusTimer = 3.2;
+      other.socialFocusTargetId = player.id;
+      const isHomie = Boolean(other.groupId && other.groupId === player.groupId);
+      other.queueReply(
+        0.72 + extras * 0.36,
+        isHomie
+          ? 'All good over here too!'
+          : other.personality === 'grumpy'
+          ? 'Yeah, afternoon.'
+          : 'Hey! Good seeing y’all.',
+        isHomie || other.personality === 'friendly' ? 'friendly' : 'neutral',
+        other.personality === 'friendly' ? 'WAVE' : 'NOD',
+        2.3
+      );
+    } else if (action === 'THREATEN' && other.aiMood !== 'COMBAT') {
+      const sameNonFriendlyCrew =
+        Boolean(other.groupId && other.groupId === primaryTarget.groupId) &&
+        other.groupId !== player.groupId;
+      if (other.personality === 'nervous' || (other.personality === 'friendly' && !sameNonFriendlyCrew)) {
+        extras++;
+        other.socialFocusTimer = 3.4;
+        other.socialFocusTargetId = player.id;
+        onApplyBrainOutcome(
+          other,
+          { nextMood: 'WARY', duration: 6.0, statusLabel: 'OBEYING' },
+          player
+        );
+        other.queueReply(
+          0.65 + extras * 0.28,
+          'Whoa, chill!! Hands up—we hear you!',
+          'scared',
+          'HANDS_UP',
+          2.4
+        );
+      }
+    } else if (action === 'ANTAGONIZE' && other.aiMood === 'CALM') {
+      const targetCrew =
+        Boolean(other.groupId && other.groupId === primaryTarget.groupId) &&
+        other.groupId !== player.groupId;
+      if (targetCrew) {
+        extras++;
+        other.socialFocusTimer = 3.4;
+        other.socialFocusTargetId = player.id;
+        onApplyBrainOutcome(
+          other,
+          { nextMood: 'CONFRONTING', duration: 4.5, statusLabel: 'CONFRONTING' },
+          player
+        );
+        other.queueReply(
+          0.68 + extras * 0.25,
+          'Hey, watch how you talking to my homie!',
+          'hostile',
+          'POINT',
+          2.4
+        );
+      }
+    }
+  }
+}
+
 export function executePlayerDialogueAction(
   action: DialogueAction,
   player: PedActor,
   target: PedActor,
   reputation: PlayerReputationState,
   onApplyBrainOutcome: (npc: PedActor, outcome: SocialOutcome, player: PedActor) => void,
-  onSpawnImpactFx: (x: number, y: number, z: number, strength: number) => void
+  onSpawnImpactFx: (x: number, y: number, z: number, strength: number) => void,
+  allNpcs: readonly PedActor[] = [],
+  worldTime = 0
 ): void {
   if (
     player.movement.wasted ||
     player.movement.ragdollState.active ||
     target.movement.wasted ||
-    target.movement.ragdollState.active ||
     player.dialogueCooldown > 0.05
   ) {
     return;
@@ -726,31 +1019,49 @@ export function executePlayerDialogueAction(
   const tPos = target.movement.pos;
   const dist = Math.hypot(tPos.x - pPos.x, tPos.z - pPos.z);
   const isFriendlyGroup = Boolean(target.groupId && target.groupId === player.groupId);
+  const isRagdolled = target.movement.ragdollState.active;
   const isTense = target.aiMood !== 'CALM' || target.dialogueIrritation >= 25;
+  const fightParticipants = getActiveNpcFightParticipants(player, target, allNpcs);
+  const isFightContext =
+    !isRagdolled &&
+    fightParticipants.length >= 2 &&
+    (fightParticipants.includes(target) || dist <= 5.2);
 
   turnActorToward(player, tPos.x, tPos.z, 0.85);
-  if (target.aiMood !== 'SCARED' && target.aiMood !== 'CORNERED') {
-    turnActorToward(target, pPos.x, pPos.z, 0.55);
+  if (!isRagdolled && target.aiMood !== 'SCARED' && target.aiMood !== 'CORNERED') {
+    target.socialFocusTimer = 3.8;
+    target.socialFocusTargetId = player.id;
   }
 
+  const ragLinePool = isRagdolled ? PLAYER_RAGDOLL_LINES[action] : undefined;
   const lineBank = PLAYER_LINES[action];
-  const playerLine = pickDialogueLine(isFriendlyGroup ? lineBank.friendly : lineBank.default);
+  const playerLine = ragLinePool
+    ? pickDialogueLine(ragLinePool)
+    : pickDialogueLine(isFriendlyGroup ? lineBank.friendly : lineBank.default);
   const playerTone: ChatBubbleTone =
     action === 'GREET' || action === 'SMALL_TALK'
       ? 'friendly'
-      : action === 'DEFUSE' || action === 'DISMISS_NPC'
+      : action === 'DEFUSE' || action === 'DISMISS_NPC' || action === 'BREAK_UP_FIGHT'
       ? 'calm'
       : 'hostile';
 
   let playerGesture: GestureType = 'NOD';
   if (action === 'GREET' || action === 'SMALL_TALK') {
     const canDapUp =
+      !isRagdolled &&
       dist < 2.15 &&
       (isFriendlyGroup ||
         (target.personality === 'friendly' && target.dialogueRapport >= 0) ||
         target.dialogueRapport >= 25);
-    playerGesture = action === 'GREET' && canDapUp ? 'HANDSHAKE' : action === 'GREET' ? 'WAVE' : 'NOD';
-  } else if (action === 'DEFUSE') {
+    playerGesture =
+      action === 'GREET' && canDapUp
+        ? 'HANDSHAKE'
+        : action === 'GREET'
+        ? 'WAVE'
+        : isRagdolled
+        ? 'POINT'
+        : 'NOD';
+  } else if (action === 'DEFUSE' || action === 'BREAK_UP_FIGHT') {
     playerGesture = 'CALM_PALMS';
   } else if (action === 'DISMISS_NPC') {
     playerGesture = 'DISMISS';
@@ -767,6 +1078,122 @@ export function executePlayerDialogueAction(
   let replyTone: ChatBubbleTone = 'neutral';
   let replyGesture: GestureType = 'NOD';
   let outcome: SocialOutcome | null = null;
+
+  if (isRagdolled) {
+    if (action === 'DEFUSE') {
+      if (!isFriendlyGroup && worldTime < target.betrayedTruceUntil) {
+        target.queueReply(
+          0.36,
+          'Get lost… cheap shot bastard…',
+          'hostile',
+          'NONE',
+          2.6
+        );
+        return;
+      }
+      target.dialogueIrritation = Math.max(0, target.dialogueIrritation - 40);
+      target.dialogueFear = Math.max(0, target.dialogueFear - 30);
+      target.combat.setAttackModeHeld(false);
+      if (!isFriendlyGroup && worldTime - target.lastHitByPlayerTime < 22.0) {
+        target.defusedAfterFightUntil = worldTime + 18.0;
+        outcome = {
+          nextMood: 'WARY',
+          duration: 14.0,
+          statusLabel: 'WATCHING YOU',
+          standDownTargetId: target.id,
+        };
+      } else {
+        outcome = {
+          nextMood: 'CALM',
+          duration: 9.0,
+          statusLabel: 'CALMED DOWN',
+          standDownTargetId: target.id,
+        };
+      }
+      const pool = NPC_RAGDOLL_REPLIES[p][isTense ? 'tense' : 'calm'];
+      target.queueReply(0.36, pickDialogueLine(pool), 'calm', 'NONE', 2.75);
+      onApplyBrainOutcome(target, outcome, player);
+      return;
+    }
+
+    if (action === 'SMALL_TALK') {
+      target.dialogueRapport = THREE.MathUtils.clamp(target.dialogueRapport + 10, -100, 100);
+      target.dialogueIrritation = Math.max(0, target.dialogueIrritation - 16);
+      const pool = NPC_RAGDOLL_REPLIES[p][isTense ? 'tense' : 'calm'];
+      target.queueReply(0.36, pickDialogueLine(pool), 'neutral', 'NONE', 2.75);
+      return;
+    }
+
+    if (action === 'TAUNT') {
+      target.dialogueIrritation = THREE.MathUtils.clamp(target.dialogueIrritation + 30, 0, 100);
+      const pool = NPC_RAGDOLL_REPLIES[p].mock;
+      target.queueReply(
+        0.34,
+        pickDialogueLine(pool),
+        p === 'nervous' ? 'scared' : 'hostile',
+        'NONE',
+        2.75
+      );
+      if (p === 'proud' || p === 'grumpy') {
+        onApplyBrainOutcome(
+          target,
+          { nextMood: 'COMBAT', duration: 12.0, statusLabel: 'MAD' },
+          player
+        );
+      }
+      return;
+    }
+
+    if (action === 'THREATEN') {
+      target.dialogueFear = THREE.MathUtils.clamp(target.dialogueFear + 42, 0, 100);
+      target.obeyTimer = 8.5;
+      const pool = NPC_RAGDOLL_REPLIES[p].threaten;
+      target.queueReply(0.34, pickDialogueLine(pool), 'scared', 'NONE', 2.75);
+      onApplyBrainOutcome(
+        target,
+        {
+          nextMood: p === 'nervous' ? 'SCARED' : 'WARY',
+          duration: 8.5,
+          statusLabel: p === 'nervous' ? 'TERRIFIED' : 'OBEYING',
+          standDownTargetId: target.id,
+        },
+        player
+      );
+      return;
+    }
+  }
+
+  if (action === 'BREAK_UP_FIGHT') {
+    const participants = fightParticipants.length > 0 ? fightParticipants : [target];
+    for (let i = 0; i < participants.length; i++) {
+      const f = participants[i];
+      clearReputationLinksForTarget(reputation, f.id);
+      f.dialogueIrritation = Math.max(0, f.dialogueIrritation - 50);
+      f.losingDefuseAttempted = false;
+      f.combat.setAttackModeHeld(false);
+      f.socialFocusTimer = 3.2;
+      f.socialFocusTargetId = player.id;
+      onApplyBrainOutcome(
+        f,
+        {
+          nextMood: 'CALM',
+          duration: 9.0,
+          statusLabel: 'BROKEN UP',
+          standDownTargetId: '*',
+        },
+        player
+      );
+      const replyPool = NPC_REPLIES[f.personality].BREAK_UP_FIGHT[i === 0 ? 'calm' : 'tense'];
+      f.queueReply(
+        0.34 + i * 0.48,
+        pickDialogueLine(replyPool),
+        'calm',
+        f.personality === 'nervous' ? 'HANDS_UP' : 'CALM_PALMS',
+        2.65
+      );
+    }
+    return;
+  }
 
   if (action === 'GREET' || action === 'SMALL_TALK') {
     const rapportGain = action === 'SMALL_TALK' ? 18 : 14;
@@ -803,13 +1230,37 @@ export function executePlayerDialogueAction(
 
     const replyPool = NPC_REPLIES[p][action][isTense ? 'tense' : 'calm'];
     target.queueReply(0.36, pickDialogueLine(replyPool), replyTone, replyGesture, 2.75);
+    triggerNearbyGroupReactions(action, player, target, allNpcs, onApplyBrainOutcome);
     return;
   }
 
   if (action === 'DEFUSE') {
+    if (!isFriendlyGroup && worldTime < target.betrayedTruceUntil) {
+      target.queueReply(
+        0.34,
+        'Fool me once! Not falling for that cheap truce again!',
+        'hostile',
+        'THREATEN_FINGER',
+        2.7
+      );
+      onApplyBrainOutcome(
+        target,
+        { nextMood: 'COMBAT', duration: 14.0, statusLabel: 'BETRAYED' },
+        player
+      );
+      return;
+    }
+
     target.dialogueDefuseCount++;
     const calmBonus =
       p === 'friendly' ? 52 : p === 'nervous' ? 46 : p === 'stoic' ? 42 : p === 'grumpy' ? 32 : 30;
+    const wasInRealFight =
+      !isFriendlyGroup &&
+      (target.aiMood === 'COMBAT' ||
+        target.aiMood === 'CONFRONTING' ||
+        (worldTime > 0 && worldTime - target.lastHitByPlayerTime < 22.0) ||
+        (target.timesKnockedOut > 0 && target.postKoPeaceTimer > 0));
+
     target.dialogueIrritation = Math.max(0, target.dialogueIrritation - calmBonus);
     target.dialogueFear = Math.max(0, target.dialogueFear - 38);
     target.dialogueRapport = THREE.MathUtils.clamp(target.dialogueRapport + 12, -100, 100);
@@ -817,7 +1268,6 @@ export function executePlayerDialogueAction(
     target.combat.setAttackModeHeld(false);
 
     if (isFriendlyGroup) {
-      // Ordering a Grove Homie to stand down calls off homies too
       const allyTargetId = target.aiTargetActorId ?? '*';
       if (target.aiTargetActorId) {
         clearReputationLinksForTarget(reputation, target.aiTargetActorId);
@@ -832,15 +1282,15 @@ export function executePlayerDialogueAction(
       replyTone = 'calm';
     } else {
       clearReputationLinksForTarget(reputation, target.id);
-      if (target.aiMood === 'COMBAT' && target.dialogueIrritation > 48) {
-        // Very angry proud/grumpy fighter takes 2 defuses, yet homies immediately stand down!
+      if (wasInRealFight) {
+        target.defusedAfterFightUntil = worldTime + 18.0;
         outcome = {
           nextMood: 'WARY',
-          duration: 5.0,
-          statusLabel: 'COOLING OFF',
+          duration: 14.0,
+          statusLabel: 'WATCHING YOU',
           standDownTargetId: target.id,
         };
-        replyGesture = 'DISMISS';
+        replyGesture = p === 'nervous' ? 'CALM_PALMS' : 'DISMISS';
         replyTone = 'calm';
       } else {
         outcome = {
@@ -864,6 +1314,7 @@ export function executePlayerDialogueAction(
     clearReputationLinksForTarget(reputation, target.id);
     target.dialogueIrritation = Math.max(0, target.dialogueIrritation - 28);
     target.dialogueFear = Math.max(0, target.dialogueFear - 30);
+    target.obeyTimer = 0;
     target.combat.setAttackModeHeld(false);
     outcome = {
       nextMood: 'CALM',
@@ -880,6 +1331,20 @@ export function executePlayerDialogueAction(
   }
 
   if (action === 'ANTAGONIZE' || action === 'TAUNT') {
+    if (action === 'TAUNT' && isFightContext) {
+      for (let i = 0; i < fightParticipants.length; i++) {
+        const f = fightParticipants[i];
+        f.queueReply(
+          0.36 + i * 0.44,
+          i === 0 ? 'Stay outta this or you’re next!!' : 'Watch me drop this clown!!',
+          'hostile',
+          i === 0 ? 'THREATEN_FINGER' : 'CHEST_THUMP',
+          2.4
+        );
+      }
+      return;
+    }
+
     target.dialogueAntagonizeCount++;
     const irriGain =
       action === 'TAUNT'
@@ -934,77 +1399,103 @@ export function executePlayerDialogueAction(
     const replyPool = NPC_REPLIES[p][action][isTense || target.dialogueIrritation >= 45 ? 'tense' : 'calm'];
     target.queueReply(0.35, pickDialogueLine(replyPool), replyTone, replyGesture, 2.8);
     onApplyBrainOutcome(target, outcome, player);
+    triggerNearbyGroupReactions(action, player, target, allNpcs, onApplyBrainOutcome);
     return;
   }
 
   if (action === 'THREATEN') {
-    target.dialogueThreatenCount++;
-    const hpRatio = target.movement.health / Math.max(1, target.movement.maxHealth);
-    const fearGain =
-      p === 'nervous' ? 42 : p === 'friendly' ? 30 : p === 'stoic' ? 18 : p === 'grumpy' ? 14 : 10;
-    const irriGain =
-      p === 'proud' ? 44 : p === 'grumpy' ? 38 : p === 'stoic' ? 28 : p === 'friendly' ? 22 : 12;
+    const targetsToThreaten = isFightContext ? fightParticipants : [target];
+    for (let i = 0; i < targetsToThreaten.length; i++) {
+      const th = targetsToThreaten[i];
+      const tp = th.personality;
+      const tFriendly = Boolean(th.groupId && th.groupId === player.groupId);
+      th.dialogueThreatenCount++;
+      const hpRatio = th.movement.health / Math.max(1, th.movement.maxHealth);
+      const fearGain =
+        tp === 'nervous' ? 46 : tp === 'friendly' ? 36 : tp === 'stoic' ? 24 : tp === 'grumpy' ? 20 : 16;
+      const irriGain =
+        tp === 'proud' ? 34 : tp === 'grumpy' ? 30 : tp === 'stoic' ? 20 : tp === 'friendly' ? 16 : 8;
 
-    target.dialogueFear = THREE.MathUtils.clamp(target.dialogueFear + fearGain, 0, 100);
-    target.dialogueIrritation = THREE.MathUtils.clamp(target.dialogueIrritation + irriGain, 0, 100);
-    target.dialogueRapport = THREE.MathUtils.clamp(target.dialogueRapport - 30, -100, 100);
+      th.dialogueFear = THREE.MathUtils.clamp(th.dialogueFear + fearGain, 0, 100);
+      th.dialogueIrritation = THREE.MathUtils.clamp(th.dialogueIrritation + irriGain, 0, 100);
+      th.dialogueRapport = THREE.MathUtils.clamp(th.dialogueRapport - 30, -100, 100);
 
-    // Physical chest-push when threatening up close
-    if (dist < 1.95) {
-      applyPhysicalSocialPush(player, target, 2.1, false, onSpawnImpactFx);
-      reputation.shovesAndBarges++;
+      if (th === target && dist < 1.95) {
+        applyPhysicalSocialPush(player, th, 2.1, false, onSpawnImpactFx);
+        reputation.shovesAndBarges++;
+      }
+
+      const intimidatingAura =
+        th.dialogueFear +
+        (player.settings.muscle - th.settings.muscle) * 0.35 +
+        reputation.knockoutsCaused * 12 +
+        (th.timesKnockedOut > 0 ? 22 : 0) +
+        (isFightContext ? 18 : 0);
+
+      const shouldFleeNow =
+        tp === 'nervous' &&
+        (th.dialogueThreatenCount >= 2 || hpRatio < 0.5 || th.dialogueFear >= 82);
+
+      const shouldObey =
+        !shouldFleeNow &&
+        (tp === 'nervous' ||
+          (tp === 'friendly' && !tFriendly && (intimidatingAura >= 34 || th.dialogueThreatenCount >= 2)) ||
+          ((tp === 'stoic' || tp === 'grumpy' || tp === 'proud') &&
+            (hpRatio < 0.72 ||
+              th.timesKnockedOut > 0 ||
+              intimidatingAura >= 54 ||
+              (isFightContext && th.dialogueThreatenCount >= 1))));
+
+      let thOutcome: SocialOutcome;
+      let thGesture: GestureType;
+      let thTone: ChatBubbleTone;
+
+      if (shouldFleeNow) {
+        thOutcome = {
+          nextMood: 'SCARED',
+          duration: 7.5,
+          statusLabel: 'TERRIFIED',
+          standDownTargetId: th.id,
+        };
+        thGesture = 'HANDS_UP';
+        thTone = 'scared';
+      } else if (shouldObey) {
+        thOutcome = {
+          nextMood: 'WARY',
+          duration: 8.0,
+          statusLabel: 'OBEYING',
+          standDownTargetId: th.id,
+        };
+        thGesture = 'HANDS_UP';
+        thTone = 'scared';
+      } else if (tp === 'proud' || tp === 'grumpy') {
+        if (th.dialogueThreatenCount >= 2 || th.aiMood === 'CONFRONTING' || th.dialogueIrritation >= 66) {
+          thOutcome = { nextMood: 'COMBAT', duration: 13.0, statusLabel: 'HOSTILE' };
+          thGesture = 'THREATEN_FINGER';
+          thTone = 'hostile';
+        } else {
+          thOutcome = { nextMood: 'CONFRONTING', duration: 5.5, statusLabel: 'CONFRONTING' };
+          thGesture = 'CHEST_THUMP';
+          thTone = 'hostile';
+        }
+      } else if (th.dialogueThreatenCount >= 2 && th.dialogueIrritation >= 62 && !tFriendly) {
+        thOutcome = { nextMood: 'COMBAT', duration: 10.0, statusLabel: 'HOSTILE' };
+        thGesture = 'THREATEN_FINGER';
+        thTone = 'hostile';
+      } else {
+        thOutcome = { nextMood: 'WARY', duration: 6.5, statusLabel: 'OBEYING' };
+        thGesture = 'HANDS_UP';
+        thTone = 'scared';
+      }
+
+      const pool = NPC_REPLIES[tp].THREATEN[shouldFleeNow || shouldObey ? 'tense' : 'calm'];
+      th.queueReply(0.32 + i * 0.42, pickDialogueLine(pool), thTone, thGesture, 2.8);
+      onApplyBrainOutcome(th, thOutcome, player);
     }
 
-    const intimidatingAura =
-      target.dialogueFear +
-      (player.settings.muscle - target.settings.muscle) * 0.3 +
-      reputation.knockoutsCaused * 10;
-
-    // Never send healthy NPCs running immediately on Threaten #1 — escalate tension first!
-    const shouldFleeNow =
-      (p === 'nervous' && (target.dialogueThreatenCount >= 2 || hpRatio < 0.55 || target.dialogueFear >= 78)) ||
-      (p === 'friendly' &&
-        !isFriendlyGroup &&
-        (target.dialogueThreatenCount >= 2 || hpRatio < 0.45) &&
-        intimidatingAura >= 68) ||
-      ((p === 'stoic' || p === 'grumpy' || p === 'proud') &&
-        hpRatio < 0.32 &&
-        target.dialogueThreatenCount >= 2);
-
-    if (shouldFleeNow) {
-      outcome = { nextMood: 'SCARED', duration: 7.5, statusLabel: 'INTIMIDATED' };
-      replyGesture = 'HANDS_UP';
-      replyTone = 'scared';
-    } else if (p === 'nervous') {
-      // First threaten makes nervous NPC freeze up with hands raised & back off warily
-      outcome = { nextMood: 'WARY', duration: 4.5, statusLabel: 'INTIMIDATED' };
-      replyGesture = 'HANDS_UP';
-      replyTone = 'scared';
-    } else if (p === 'proud' || p === 'grumpy') {
-      if (target.dialogueThreatenCount >= 2 || target.aiMood === 'CONFRONTING' || target.dialogueIrritation >= 66) {
-        outcome = { nextMood: 'COMBAT', duration: 13.0, statusLabel: 'HOSTILE' };
-        replyGesture = 'THREATEN_FINGER';
-        replyTone = 'hostile';
-      } else {
-        outcome = { nextMood: 'CONFRONTING', duration: 5.5, statusLabel: 'CONFRONTING' };
-        replyGesture = 'CHEST_THUMP';
-        replyTone = 'hostile';
-      }
-    } else {
-      if (target.dialogueThreatenCount >= 2 && target.dialogueIrritation >= 60 && !isFriendlyGroup) {
-        outcome = { nextMood: 'COMBAT', duration: 10.0, statusLabel: 'HOSTILE' };
-        replyGesture = 'THREATEN_FINGER';
-        replyTone = 'hostile';
-      } else {
-        outcome = { nextMood: 'WARY', duration: 4.5, statusLabel: 'ON GUARD' };
-        replyGesture = 'CALM_PALMS';
-        replyTone = 'neutral';
-      }
+    if (!isFightContext) {
+      triggerNearbyGroupReactions(action, player, target, allNpcs, onApplyBrainOutcome);
     }
-
-    const replyPool = NPC_REPLIES[p].THREATEN[shouldFleeNow || target.dialogueThreatenCount >= 2 ? 'tense' : 'calm'];
-    target.queueReply(0.32, pickDialogueLine(replyPool), replyTone, replyGesture, 2.8);
-    onApplyBrainOutcome(target, outcome, player);
   }
 }
 
@@ -1093,7 +1584,8 @@ export function stepAutonomousNpcSocialAndCombat(
       if (!nearestFighter) continue;
 
       w.ambientChatCooldown = 8.5 + Math.random() * 8.0;
-      turnActorToward(w, nearestFighter.movement.pos.x, nearestFighter.movement.pos.z, 0.45);
+      w.socialFocusTimer = 2.6;
+      w.socialFocusTargetId = nearestFighter.id;
 
       if (w.personality === 'nervous') {
         w.say(pickDialogueLine(WITNESS_PANIC_LINES), 'scared', 2.4);

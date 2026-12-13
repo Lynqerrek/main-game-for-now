@@ -118,6 +118,7 @@ export type DialogueAction =
   | 'GREET'
   | 'SMALL_TALK'
   | 'DEFUSE'
+  | 'BREAK_UP_FIGHT'
   | 'ANTAGONIZE'
   | 'THREATEN'
   | 'TAUNT'

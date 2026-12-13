@@ -248,6 +248,8 @@ const ACTION_ROW_STYLES: Record<DialogueAction, string> = {
     'border-[#e5d5b8]/18 bg-[#191714]/88 text-[#f3ede0] hover:border-[#d4a34a]/55 hover:bg-[#d4a34a]/12',
   DEFUSE:
     'border-sky-300/25 bg-[#131920]/90 text-[#f0f9ff] hover:border-sky-300/60 hover:bg-sky-500/16',
+  BREAK_UP_FIGHT:
+    'border-sky-300/35 bg-[#131c24]/92 text-[#f0f9ff] hover:border-sky-300/65 hover:bg-sky-500/18',
   DISMISS_NPC:
     'border-[#e5d5b8]/22 bg-[#191714]/88 text-[#e7dfd0] hover:border-[#e5d5b8]/55 hover:bg-[#e5d5b8]/12',
   TAUNT:
@@ -262,6 +264,7 @@ const ACTION_KEYCAP_STYLES: Record<DialogueAction, string> = {
   GREET: 'border-[#e5d5b8]/35 text-[#f3ede0]',
   SMALL_TALK: 'border-[#d4a34a]/45 text-[#e5c17b]',
   DEFUSE: 'border-sky-300/45 text-sky-200',
+  BREAK_UP_FIGHT: 'border-sky-300/50 text-sky-200',
   DISMISS_NPC: 'border-[#e5d5b8]/35 text-[#e7dfd0]',
   TAUNT: 'border-amber-400/50 text-amber-200',
   ANTAGONIZE: 'border-amber-400/50 text-amber-200',
@@ -269,12 +272,21 @@ const ACTION_KEYCAP_STYLES: Record<DialogueAction, string> = {
 };
 
 function getMoodTextColor(moodLabel: string): string {
-  if (moodLabel === 'Hostile') return 'text-red-300';
-  if (moodLabel === 'Confronting') return 'text-amber-300';
-  if (moodLabel === 'Scared' || moodLabel === 'Cornered' || moodLabel === 'Yielding') {
+  if (moodLabel === 'Hostile' || moodLabel === 'Fighting' || moodLabel === 'Brawl' || moodLabel === 'Betrayed') {
+    return 'text-red-300';
+  }
+  if (moodLabel === 'Confronting' || moodLabel === 'Downed' || moodLabel === 'Getting Up') {
+    return 'text-amber-300';
+  }
+  if (
+    moodLabel === 'Scared' ||
+    moodLabel === 'Cornered' ||
+    moodLabel === 'Yielding' ||
+    moodLabel === 'Obeying'
+  ) {
     return 'text-sky-300';
   }
-  if (moodLabel === 'Wary') return 'text-[#e5c17b]';
+  if (moodLabel === 'Wary' || moodLabel === 'Watching') return 'text-[#e5c17b]';
   return 'text-[#b8ad9b]';
 }
 
@@ -543,12 +555,12 @@ export const HudOverlay: React.FC<HudOverlayProps> = React.memo(({
         )}
       </div>
 
-      {/* Wasted / Downed Overlay (RDR2 Crimson Banner) */}
+      {/* Downed Overlay */}
       {telemetry.wasted && (
         <div className="pointer-events-auto mx-auto flex flex-col items-center gap-2.5 rounded-sm border border-[#c93434]/45 bg-[#100e0d]/94 px-10 py-5 shadow-2xl">
           <div className="h-px w-36 bg-[#c93434]/60" />
           <span className="font-display text-4xl font-bold tracking-[0.22em] text-[#c93434] uppercase">
-            Wasted
+            Knocked Out
           </span>
           <div className="h-px w-36 bg-[#c93434]/60" />
           <button
@@ -719,7 +731,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = React.memo(({
                         : 'text-[#d6ccb9] hover:bg-[#e5d5b8]/10 hover:text-[#f3ede0]'
                     }`}
                   >
-                    {scheme === 'modern' ? 'Modern Keys' : 'Classic SA Keys'}
+                    {scheme === 'modern' ? 'Modern Keys' : 'Classic Keys'}
                   </button>
                 ))}
               </div>

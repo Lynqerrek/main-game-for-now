@@ -450,6 +450,7 @@ export class MovementEngine implements MovementRuntimeState {
         damageMult: deps.damageMult ?? this.outgoingDamageMult,
         balanceMult: deps.balanceMult ?? this.outgoingBalanceMult,
         infiniteStamina: deps.infiniteStamina,
+        sprintHeld: this.sprintHeld,
         hasActiveMoveInput: this.hasActiveMoveInput,
         lastMoveFwd: this.lastMoveFwd,
         lastMoveLeft: this.lastMoveLeft,
@@ -494,6 +495,7 @@ export class MovementEngine implements MovementRuntimeState {
     c.damageMult = deps.damageMult ?? this.outgoingDamageMult;
     c.balanceMult = deps.balanceMult ?? this.outgoingBalanceMult;
     c.infiniteStamina = deps.infiniteStamina;
+    c.sprintHeld = this.sprintHeld;
     c.hasActiveMoveInput = this.hasActiveMoveInput;
     c.lastMoveFwd = this.lastMoveFwd;
     c.lastMoveLeft = this.lastMoveLeft;

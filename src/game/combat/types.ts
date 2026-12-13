@@ -113,6 +113,7 @@ export interface CombatContext extends CombatModeCheckContext {
   damageMult?: number;
   balanceMult?: number;
   infiniteStamina: boolean;
+  sprintHeld?: boolean;
   hasActiveMoveInput: boolean;
   lastMoveFwd: number;
   lastMoveLeft: number;
@@ -140,6 +141,7 @@ export interface CombatContext extends CombatModeCheckContext {
 export interface CombatRuntimeState {
   attackModeHeld: boolean;
   attackModeActive: boolean;
+  predictiveGuardTimer: number;
   punchedWhileHeld: boolean;
   recentCombatActionTimer: number;
   punchTimer: number;

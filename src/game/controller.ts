@@ -7,6 +7,11 @@ import {
   findDialogueTarget,
   NpcAiBrain,
   PedActor,
+  pickDialogueLine,
+  PLAYER_BLOCK_LINES,
+  PLAYER_COMBAT_TRASH_TALK,
+  PLAYER_KNOCKDOWN_LINES,
+  PLAYER_KO_LINES,
   PlayerReputationState,
   SocialOutcome,
   stepAutonomousNpcSocialAndCombat,
@@ -58,6 +63,7 @@ function areDialoguePromptsEqual(
   for (let i = 0; i < a.options.length; i++) {
     if (
       a.options[i].action !== b.options[i].action ||
+      a.options[i].label !== b.options[i].label ||
       a.options[i].disabled !== b.options[i].disabled
     ) {
       return false;
@@ -341,7 +347,7 @@ export class SanAndreasController {
     // 1. Player Actor (uses live user settings and camera recoil)
     this.playerActor = new PedActor({
       id: 'player_cj',
-      title: 'CJ',
+      title: 'PLAYER',
       role: 'player',
       groupId: 'player_grove',
       spawnPos: new THREE.Vector3(10, 0.022, 0),
@@ -369,7 +375,7 @@ export class SanAndreasController {
     // 2. Rival Purple Ballas Crew (on North sidewalk; cornrows + sagging gang tee + purple)
     const fighterNpc = new PedActor({
       id: 'npc_fighter_1',
-      title: 'BALLAS BRAWLER',
+      title: 'RIVAL BRAWLER',
       role: 'fighter_npc',
       groupId: 'ballas_crew',
       temperament: 'aggressive',
@@ -415,7 +421,7 @@ export class SanAndreasController {
 
     const ballasFriendNpc = new PedActor({
       id: 'npc_fighter_2',
-      title: 'BALLAS HOMIE',
+      title: 'RIVAL HOMIE',
       role: 'fighter_npc',
       groupId: 'ballas_crew',
       temperament: 'balanced',
@@ -464,7 +470,7 @@ export class SanAndreasController {
     // 2b. Grove Street Homies (green gang wear; back CJ up when CJ fights or gets attacked)
     const groveHomie1 = new PedActor({
       id: 'npc_homie_1',
-      title: 'GROVE HOMIE',
+      title: 'BLOCK HOMIE',
       role: 'fighter_npc',
       groupId: 'player_grove',
       temperament: 'aggressive',
@@ -512,7 +518,7 @@ export class SanAndreasController {
 
     const groveHomie2 = new PedActor({
       id: 'npc_homie_2',
-      title: 'OG HOMIE',
+      title: 'CREW VETERAN',
       role: 'fighter_npc',
       groupId: 'player_grove',
       temperament: 'balanced',
@@ -902,9 +908,22 @@ export class SanAndreasController {
   }
 
   private handlePlayerStrikeReceived = (
-    _victim: PedActor,
-    attackerDummy: { id: string; groupId?: string } | undefined
+    victim: PedActor,
+    attackerDummy: { id: string; groupId?: string } | undefined,
+    _knockdown: boolean,
+    _wastedNow: boolean,
+    blocked?: boolean
   ): void => {
+    if (
+      blocked &&
+      !victim.movement.wasted &&
+      victim.bubbleTimer <= 0 &&
+      victim.combatTrashTalkCooldown <= 0 &&
+      Math.random() < 0.65
+    ) {
+      victim.say(pickDialogueLine(PLAYER_BLOCK_LINES), 'hostile', 2.05);
+      victim.combatTrashTalkCooldown = 4.2;
+    }
     if (
       attackerDummy &&
       attackerDummy.id !== this.playerActor.id &&
@@ -974,8 +993,9 @@ export class SanAndreasController {
   private handleNpcStrikeReceived = (
     victim: PedActor,
     attackerDummy: { id: string } | undefined,
-    _knockdown: boolean,
-    wastedNow: boolean
+    knockdown: boolean,
+    wastedNow: boolean,
+    blocked?: boolean
   ): void => {
     if (attackerDummy) {
       this.playerReputation.lastViolenceTime = this.worldTimeSec;
@@ -1001,6 +1021,23 @@ export class SanAndreasController {
         if (victim.groupId !== this.playerActor.groupId && !wastedNow) {
           this.playerReputation.lastPlayerTargetId = victim.id;
           this.playerReputation.lastPlayerTargetTime = this.worldTimeSec;
+        }
+        if (
+          !blocked &&
+          !this.playerActor.movement.wasted &&
+          this.playerActor.bubbleTimer <= 0 &&
+          this.playerActor.combatTrashTalkCooldown <= 0
+        ) {
+          if (wastedNow) {
+            this.playerActor.say(pickDialogueLine(PLAYER_KO_LINES), 'hostile', 2.4);
+            this.playerActor.combatTrashTalkCooldown = 3.8;
+          } else if (knockdown) {
+            this.playerActor.say(pickDialogueLine(PLAYER_KNOCKDOWN_LINES), 'hostile', 2.25);
+            this.playerActor.combatTrashTalkCooldown = 3.6;
+          } else if (this.playerActor.combat.combatComboCount >= 2 || Math.random() < 0.36) {
+            this.playerActor.say(pickDialogueLine(PLAYER_COMBAT_TRASH_TALK), 'hostile', 2.1);
+            this.playerActor.combatTrashTalkCooldown = 4.4;
+          }
         }
       }
     }
@@ -1438,7 +1475,21 @@ export class SanAndreasController {
     }
 
     this.currentDialogueTarget = found.npc;
-    this.currentDialoguePrompt = buildDialoguePrompt(this.playerActor, found.npc, found.dist);
+    if (
+      found.dist <= 4.5 &&
+      !found.npc.movement.ragdollState.active &&
+      found.npc.aiMood === 'CALM'
+    ) {
+      found.npc.socialFocusTimer = Math.max(found.npc.socialFocusTimer, 0.38);
+      found.npc.socialFocusTargetId = this.playerActor.id;
+    }
+    this.currentDialoguePrompt = buildDialoguePrompt(
+      this.playerActor,
+      found.npc,
+      found.dist,
+      this.npcActors,
+      this.worldTimeSec
+    );
   }
 
   public triggerDialogueAction(action: DialogueAction): void {
@@ -1455,7 +1506,9 @@ export class SanAndreasController {
       target,
       this.playerReputation,
       this.handleSocialDialogueOutcome,
-      this.spawnFloorImpact
+      this.spawnFloorImpact,
+      this.npcActors,
+      this.worldTimeSec
     );
     this.refreshDialoguePrompt();
     if (this.telemetrySnap) {
@@ -1871,6 +1924,51 @@ export class SanAndreasController {
         }
       }
       this.playerActor.combat.inCombatContext = false;
+
+      if (!mv.wasted && !mv.ragdollState.active && !mv.sprintHeld && mv.grounded) {
+        const pPos = mv.pos;
+        const pId = this.playerActor.id;
+        for (let i = 0; i < this.npcActors.length; i++) {
+          const npc = this.npcActors[i];
+          if (
+            npc.movement.wasted ||
+            npc.movement.ragdollState.active ||
+            (npc.groupId && npc.groupId === this.playerActor.groupId)
+          ) {
+            continue;
+          }
+          const dy = Math.abs(pPos.y - npc.movement.pos.y);
+          if (dy > 1.65) continue;
+          const dx = pPos.x - npc.movement.pos.x;
+          const dz = pPos.z - npc.movement.pos.z;
+          const d = Math.hypot(dx, dz);
+          if (d > 3.05 || d < 0.05) continue;
+          const npcFwdDot =
+            (dx * Math.sin(npc.movement.currentRotation) +
+              dz * Math.cos(npc.movement.currentRotation)) /
+            d;
+          const swingingAtPlayer =
+            npc.combat.punchTimer > 0 &&
+            npc.combat.getPunchProgress() < 0.78 &&
+            d < 2.95 &&
+            (npc.aiTargetActorId === pId ||
+              npc.combat.lockedTargetDummy?.id === pId ||
+              npcFwdDot > 0.35);
+          const aboutToSwing =
+            npc.aiMood === 'COMBAT' &&
+            npc.aiTargetActorId === pId &&
+            d < 2.05 &&
+            npcFwdDot > 0.48 &&
+            (npc.combat.attackModeActive || npc.movement.lastResolvedSpeed > 1.15);
+          if (swingingAtPlayer || aboutToSwing) {
+            this.playerActor.combat.predictiveGuardTimer = Math.max(
+              this.playerActor.combat.predictiveGuardTimer,
+              0.45
+            );
+            break;
+          }
+        }
+      }
 
       this.syncPlayerIntent();
       this.playerActor.step(dt, nowSec);

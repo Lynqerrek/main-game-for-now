@@ -82,12 +82,13 @@ export class NpcAiBrain {
     actor.aiMood = 'CALM';
     actor.aiTargetActorId = null;
     actor.aiStatusLabel = 'STANDING DOWN';
+    actor.obeyTimer = 0;
     actor.losingDefuseAttempted = false;
 
     if (sayLine && !actor.movement.wasted && actor.bubbleTimer <= 0) {
       actor.say(
         actor.groupId === 'player_grove'
-          ? 'Alright CJ, standing down.'
+          ? 'Alright, standing down.'
           : 'Alright, calling it off.',
         'calm',
         2.3
@@ -120,24 +121,29 @@ export class NpcAiBrain {
       actor.aiMood = 'CALM';
       actor.aiTargetActorId = null;
       actor.aiStatusLabel = outcome.statusLabel;
+      actor.obeyTimer = 0;
       actor.losingDefuseAttempted = false;
     } else if (outcome.nextMood === 'WARY') {
       state.aggroTimer = 0;
       state.scaredTimer = 0;
       state.confrontTimer = 0;
       state.confrontHostileTimer = 0;
-      state.easeUpTimer = Math.max(state.easeUpTimer, 2.5);
+      state.easeUpTimer = outcome.statusLabel === 'WATCHING YOU' ? 0 : Math.max(state.easeUpTimer, 2.5);
       state.waryTimer = Math.max(state.waryTimer, outcome.duration);
       state.threatActorId = player.id;
       actor.combat.setAttackModeHeld(false);
       actor.aiMood = 'WARY';
       actor.aiTargetActorId = player.id;
       actor.aiStatusLabel = outcome.statusLabel;
+      if (outcome.statusLabel === 'OBEYING') {
+        actor.obeyTimer = Math.max(actor.obeyTimer, outcome.duration);
+      }
     } else if (outcome.nextMood === 'CONFRONTING') {
       state.easeUpTimer = 0;
       state.aggroTimer = 0;
       state.scaredTimer = 0;
       state.waryTimer = 0;
+      actor.obeyTimer = 0;
       state.confrontHostileTimer = Math.max(state.confrontHostileTimer, outcome.duration);
       state.threatActorId = player.id;
       actor.aiMood = 'CONFRONTING';
@@ -148,6 +154,7 @@ export class NpcAiBrain {
       state.aggroTimer = 0;
       state.confrontTimer = 0;
       state.confrontHostileTimer = 0;
+      actor.obeyTimer = 0;
       state.scaredTimer = Math.max(state.scaredTimer, outcome.duration);
       state.threatActorId = player.id;
       actor.combat.setAttackModeHeld(false);
@@ -161,6 +168,7 @@ export class NpcAiBrain {
       state.waryTimer = 0;
       state.confrontTimer = 0;
       state.confrontHostileTimer = 0;
+      actor.obeyTimer = 0;
       state.aggroTimer = Math.max(state.aggroTimer, outcome.duration);
       state.guardHoldTimer = Math.max(state.guardHoldTimer, 0.55);
       state.threatActorId = player.id;
@@ -277,7 +285,7 @@ export class NpcAiBrain {
         if (attacker.role === 'player') {
           actor.lastHitByPlayerTime = worldTime;
           state.disengagedTargetUntil.delete(attacker.id);
-          perception.reactToDirectAttack(attacker, allActors, reputation, wasKnocked);
+          perception.reactToDirectAttack(attacker, allActors, reputation, wasKnocked, worldTime);
         } else {
           const activelyDuelingCj =
             state.aggroTimer > 0 &&
@@ -287,7 +295,7 @@ export class NpcAiBrain {
             worldTime - actor.lastHitByPlayerTime < 4.5;
           if (!activelyDuelingCj || (wasKnocked && playerDist >= 3.0)) {
             state.disengagedTargetUntil.delete(attacker.id);
-            perception.reactToDirectAttack(attacker, allActors, reputation, wasKnocked);
+            perception.reactToDirectAttack(attacker, allActors, reputation, wasKnocked, worldTime);
           }
         }
       }
@@ -309,7 +317,7 @@ export class NpcAiBrain {
           if (wasKnocked) {
             actor.lastHitByPlayerTime = worldTime;
             state.disengagedTargetUntil.delete(shover.id);
-            perception.reactToRagdoll(shover, allActors, reputation);
+            perception.reactToRagdoll(shover, allActors, reputation, worldTime);
           } else if (actor.lastImpulseStrength >= 1.25) {
             const toMeX = mv.pos.x - shover.movement.pos.x;
             const toMeZ = mv.pos.z - shover.movement.pos.z;
@@ -328,7 +336,7 @@ export class NpcAiBrain {
               if (actor.lastImpulseStrength >= 1.75) {
                 actor.lastHitByPlayerTime = worldTime;
               }
-              perception.reactToShove(shover, allActors, reputation, actor.lastImpulseStrength);
+              perception.reactToShove(shover, allActors, reputation, actor.lastImpulseStrength, worldTime);
             }
           }
         } else if (wasKnocked) {
@@ -340,7 +348,7 @@ export class NpcAiBrain {
             worldTime - actor.lastHitByPlayerTime < 4.5;
           if (!activelyDuelingCj) {
             state.disengagedTargetUntil.delete(shover.id);
-            perception.reactToRagdoll(shover, allActors, reputation);
+            perception.reactToRagdoll(shover, allActors, reputation, worldTime);
           }
         }
       }
@@ -353,7 +361,7 @@ export class NpcAiBrain {
         if (causer.role === 'player') {
           actor.lastHitByPlayerTime = worldTime;
           state.disengagedTargetUntil.delete(causer.id);
-          perception.reactToRagdoll(causer, allActors, reputation);
+          perception.reactToRagdoll(causer, allActors, reputation, worldTime);
         } else {
           const activelyDuelingCj =
             state.aggroTimer > 0 &&
@@ -363,7 +371,7 @@ export class NpcAiBrain {
             worldTime - actor.lastHitByPlayerTime < 4.5;
           if (!activelyDuelingCj) {
             state.disengagedTargetUntil.delete(causer.id);
-            perception.reactToRagdoll(causer, allActors, reputation);
+            perception.reactToRagdoll(causer, allActors, reputation, worldTime);
           }
         }
       }
@@ -452,6 +460,22 @@ export class NpcAiBrain {
     // Determine active priority state: COMBAT > SCARED > CONFRONTING > WARY > PATROL/IDLE
     const liveThreat = findActorById(state.threatActorId, allActors, actorById);
     const combatTarget = perception.pickCombatTarget(allActors, actorById);
+    if (!combatTarget && actor.obeyTimer > 0 && state.scaredTimer <= 0) {
+      state.waryTimer = Math.max(state.waryTimer, 0.25);
+      if (!state.threatActorId) state.threatActorId = player.id;
+      actor.aiStatusLabel = 'OBEYING';
+    } else if (
+      !combatTarget &&
+      worldTime < actor.defusedAfterFightUntil &&
+      playerDist < 8.5 &&
+      !player.movement.wasted &&
+      state.scaredTimer <= 0
+    ) {
+      state.waryTimer = Math.max(state.waryTimer, 0.5);
+      state.threatActorId = player.id;
+      actor.aiStatusLabel = 'WATCHING YOU';
+    }
+
     if (combatTarget) {
       actor.aiMood = 'COMBAT';
       actor.aiTargetActorId = combatTarget.id;
@@ -535,7 +559,7 @@ export class NpcAiBrain {
     } else if (actor.aiMood === 'WARY' && liveThreat) {
       behaviors.updateWaryBehavior(dt, liveThreat, playerDist);
     } else {
-      behaviors.updateCalmIdle(dt, player);
+      behaviors.updateCalmIdle(dt, player, allActors, actorById);
     }
   }
 }

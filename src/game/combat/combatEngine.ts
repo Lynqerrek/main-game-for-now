@@ -37,6 +37,7 @@ export class CombatEngine implements CombatRuntimeState {
   // Guard & Strike State
   public attackModeHeld = false;
   public attackModeActive = false;
+  public predictiveGuardTimer = 0;
   public requireExplicitCombatForGuard = false;
   public inCombatContext = false;
   public punchedWhileHeld = false;
@@ -90,6 +91,7 @@ export class CombatEngine implements CombatRuntimeState {
 
   public reset(): void {
     this.attackModeHeld = false;
+    this.predictiveGuardTimer = 0;
     this.punchedWhileHeld = false;
     this.recentCombatActionTimer = 0;
     this.punchStaminaDelay = 0;
@@ -118,6 +120,7 @@ export class CombatEngine implements CombatRuntimeState {
 
   public cancel(): void {
     this.attackModeActive = false;
+    this.predictiveGuardTimer = 0;
     this.punchedWhileHeld = false;
     this.punchTimer = 0;
     this.punchQueued = false;
@@ -183,13 +186,18 @@ export class CombatEngine implements CombatRuntimeState {
     } else if (this.recentCombatActionTimer > 0) {
       this.punchedWhileHeld = true;
     }
+    const predictiveGuardActive = this.predictiveGuardTimer > 0 && !ctx.sprintHeld;
     const guardAllowed =
       !this.requireExplicitCombatForGuard ||
       this.inCombatContext ||
+      predictiveGuardActive ||
       this.punchedWhileHeld ||
       this.recentCombatActionTimer > 0 ||
       this.punchTimer > 0;
-    this.attackModeActive = this.attackModeHeld && guardAllowed && this.canEnterCombatMode(ctx);
+    this.attackModeActive =
+      (this.attackModeHeld || predictiveGuardActive) &&
+      guardAllowed &&
+      this.canEnterCombatMode(ctx);
     if (this.attackModeHeld || this.attackModeActive || this.punchTimer > 0) {
       this.targetLock.findCombatTarget(this, this.physics, ctx);
     } else {

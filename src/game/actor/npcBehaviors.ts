@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { PHYSICS_CONSTANTS } from '../physics';
 import {
   clearMovementIntent,
+  findActorById,
   isActorFacingPoint,
   NpcBrainState,
   shortestAngleDiff,
@@ -255,10 +256,16 @@ export class NpcBehaviorSystem {
     const dz = threat.movement.pos.z - mv.pos.z;
     const distXZ = Math.hypot(dx, dz);
 
-    if (distXZ < 4.5 && distXZ > 1e-3) {
+    const isObeying = actor.obeyTimer > 0 || actor.aiStatusLabel === 'OBEYING';
+    const isPostFightWatching =
+      actor.aiStatusLabel === 'WATCHING YOU' || actor.aiStatusLabel === 'COOLING OFF';
+    const watchRange = isObeying ? 6.8 : isPostFightWatching ? 8.5 : 4.5;
+
+    if (distXZ < watchRange && distXZ > 1e-3) {
       const targetYaw = Math.atan2(dx, dz);
       const diff = shortestAngleDiff(mv.currentRotation, targetYaw);
-      mv.currentRotation += diff * Math.min(1, dt * 6.0);
+      const turnRate = isPostFightWatching ? 9.5 : isObeying ? 7.5 : 6.0;
+      mv.currentRotation += diff * Math.min(1, dt * turnRate);
       actor.intent.refYaw = mv.currentRotation;
       updateAimToward(
         state,
@@ -267,8 +274,40 @@ export class NpcBehaviorSystem {
         threat.movement.pos.z
       );
 
+      if (isObeying) {
+        actor.combat.setAttackModeHeld(false);
+        if (
+          (actor.gestureType !== 'HANDS_UP' && actor.gestureType !== 'CALM_PALMS') ||
+          actor.gestureTimer <= 0.14
+        ) {
+          actor.triggerGesture('HANDS_UP', 1.35, 0.94);
+        }
+        if (distXZ < 2.6) {
+          const backX = -dx / distXZ;
+          const backZ = -dz / distXZ;
+          const cliff = mv.grounded && nav.isCliffAhead(mv.pos, backX, backZ, 0.9);
+          const wall = state.physics.probePathObstacle(
+            mv.pos,
+            backX,
+            backZ,
+            0.75,
+            PHYSICS_CONSTANTS.STAND_HEIGHT,
+            PHYSICS_CONSTANTS.STEP_UP_MAX_GROUNDED,
+            state.pathHitOut,
+            0.04
+          );
+          actor.intent.walkHeld = true;
+          actor.intent.moveZ = cliff || (wall.hit && wall.dist < 0.55) ? 0 : -0.68;
+          actor.intent.moveX = 0;
+          return;
+        }
+        clearMovementIntent(actor);
+        return;
+      }
+
       // Step back slowly if threat steps too close while wary (checking cliff & obstacle safety)
-      if (distXZ < 2.75) {
+      const backStepDist = isPostFightWatching ? 3.5 : 2.75;
+      if (distXZ < backStepDist) {
         const backX = -dx / distXZ;
         const backZ = -dz / distXZ;
         const cliff = mv.grounded && nav.isCliffAhead(mv.pos, backX, backZ, 0.9);
@@ -285,6 +324,7 @@ export class NpcBehaviorSystem {
         const threatTargetingMe =
           threat.combat.punchTimer > 0 ||
           threat.aiTargetActorId === actor.id ||
+          (isPostFightWatching && distXZ < 2.35) ||
           (threat.combat.attackModeActive &&
             (threat.combat.lockedTargetDummy
               ? threat.combat.lockedTargetDummy.id === actor.id
@@ -412,11 +452,45 @@ export class NpcBehaviorSystem {
     state.roamInitialized = true;
   }
 
-  public updateCalmIdle(dt: number, _player: PedActor): void {
+  public updateCalmIdle(
+    dt: number,
+    player: PedActor,
+    allActors?: readonly PedActor[],
+    actorById?: ReadonlyMap<string, PedActor>
+  ): void {
     const { state, nav } = this;
-    const mv = state.actor.movement;
+    const { actor } = state;
+    const mv = actor.movement;
     mv.releaseSprint();
-    state.actor.combat.setAttackModeHeld(false);
+    actor.combat.setAttackModeHeld(false);
+
+    if (actor.socialFocusTimer > 0) {
+      const focusTarget =
+        (actor.socialFocusTargetId && allActors
+          ? findActorById(actor.socialFocusTargetId, allActors, actorById)
+          : null) ?? player;
+      if (focusTarget && !focusTarget.movement.wasted) {
+        const fDx = focusTarget.movement.pos.x - mv.pos.x;
+        const fDz = focusTarget.movement.pos.z - mv.pos.z;
+        const fDist = Math.hypot(fDx, fDz);
+        if (fDist < 7.2 && fDist > 1e-3) {
+          nav.syncTacticalCrouch(false);
+          clearMovementIntent(actor);
+          const desiredYaw = Math.atan2(fDx, fDz);
+          const diff = shortestAngleDiff(mv.currentRotation, desiredYaw);
+          mv.currentRotation += diff * Math.min(1, dt * 6.5);
+          actor.intent.refYaw = mv.currentRotation;
+          actor.intent.aimYaw = mv.currentRotation;
+          updateAimToward(
+            state,
+            focusTarget.movement.pos.x,
+            focusTarget.movement.pos.y + 1.38,
+            focusTarget.movement.pos.z
+          );
+          return;
+        }
+      }
+    }
 
     if (!state.roamInitialized) {
       this.pickSafeRoamPoint();
@@ -425,7 +499,7 @@ export class NpcBehaviorSystem {
     if (state.roamPauseTimer > 0) {
       state.roamPauseTimer = Math.max(0, state.roamPauseTimer - dt);
       nav.syncTacticalCrouch(false);
-      clearMovementIntent(state.actor);
+      clearMovementIntent(actor);
       return;
     }
 
@@ -435,7 +509,7 @@ export class NpcBehaviorSystem {
     if (toTargetDist < 1.05 || state.wanderTimer <= 0) {
       state.roamPauseTimer = 0.35 + Math.random() * 1.1;
       this.pickSafeRoamPoint();
-      clearMovementIntent(state.actor);
+      clearMovementIntent(actor);
       return;
     }
 

@@ -218,13 +218,36 @@ export class NpcPerceptionSystem {
     attacker: PedActor,
     allActors: readonly PedActor[],
     reputation: PlayerReputationState,
-    wasKnockedDown = false
+    wasKnockedDown = false,
+    worldTime = -999
   ): void {
     const { state } = this;
     const { actor } = state;
     if (isFriendlyActor(actor, attacker)) return;
 
-    // Keep focus on CJ while actively dueling CJ up close, but still respond when a Homie engages or knocks us down
+    if (attacker.role === 'player' && worldTime < actor.defusedAfterFightUntil) {
+      actor.defusedAfterFightUntil = -999;
+      actor.betrayedTruceUntil = worldTime + 45.0;
+      actor.obeyTimer = 0;
+      state.easeUpTimer = 0;
+      state.scaredTimer = 0;
+      state.waryTimer = 0;
+      state.confrontTimer = 0;
+      state.confrontHostileTimer = 0;
+      state.aggroTimer = 18.0;
+      state.guardHoldTimer = 0.9;
+      state.threatActorId = attacker.id;
+      actor.aiMood = 'COMBAT';
+      actor.aiStatusLabel = 'BETRAYED';
+      actor.aiTargetActorId = attacker.id;
+      if (!actor.movement.ragdollState.active && actor.bubbleTimer <= 0) {
+        actor.say('Cheap shot!! You called peace and swung?!', 'hostile', 2.6);
+        actor.triggerGesture('THREATEN_FINGER', 1.0, 1.0);
+      }
+      return;
+    }
+
+    // Keep focus on player while actively dueling up close, but still respond when an ally engages or knocks us down
     if (attacker.role !== 'player') {
       const cj = findActorById('player_cj', allActors);
       const cjDist =
@@ -293,11 +316,30 @@ export class NpcPerceptionSystem {
   public reactToRagdoll(
     causer: PedActor,
     allActors: readonly PedActor[],
-    reputation: PlayerReputationState
+    reputation: PlayerReputationState,
+    worldTime = -999
   ): void {
     const { state } = this;
     const { actor } = state;
     if (isFriendlyActor(actor, causer)) return;
+
+    if (causer.role === 'player' && worldTime < actor.defusedAfterFightUntil) {
+      actor.defusedAfterFightUntil = -999;
+      actor.betrayedTruceUntil = worldTime + 45.0;
+      actor.obeyTimer = 0;
+      state.easeUpTimer = 0;
+      state.scaredTimer = 0;
+      state.waryTimer = 0;
+      state.confrontTimer = 0;
+      state.confrontHostileTimer = 0;
+      state.aggroTimer = 18.0;
+      state.guardHoldTimer = 0.9;
+      state.threatActorId = causer.id;
+      actor.aiMood = 'COMBAT';
+      actor.aiStatusLabel = 'BETRAYED';
+      actor.aiTargetActorId = causer.id;
+      return;
+    }
 
     if (causer.role !== 'player') {
       const cj = findActorById('player_cj', allActors);
@@ -362,12 +404,34 @@ export class NpcPerceptionSystem {
     shover: PedActor,
     allActors: readonly PedActor[],
     reputation: PlayerReputationState,
-    strength = 2.0
+    strength = 2.0,
+    worldTime = -999
   ): void {
     const { state } = this;
     const { actor } = state;
     if (shover.role !== 'player' || isFriendlyActor(actor, shover)) return;
     if (actor.aiMood === 'COMBAT') return;
+
+    if (worldTime < actor.defusedAfterFightUntil && strength >= 1.5) {
+      actor.defusedAfterFightUntil = -999;
+      actor.betrayedTruceUntil = worldTime + 45.0;
+      actor.obeyTimer = 0;
+      state.easeUpTimer = 0;
+      state.scaredTimer = 0;
+      state.waryTimer = 0;
+      state.confrontTimer = 0;
+      state.confrontHostileTimer = 0;
+      state.aggroTimer = 18.0;
+      state.guardHoldTimer = 0.85;
+      state.threatActorId = shover.id;
+      actor.aiMood = 'COMBAT';
+      actor.aiStatusLabel = 'BETRAYED';
+      actor.aiTargetActorId = shover.id;
+      if (actor.bubbleTimer <= 0) {
+        actor.say('Thought we called peace?! Watch this!', 'hostile', 2.4);
+      }
+      return;
+    }
 
     if (actor.postKoPeaceTimer > 0) {
       state.threatActorId = shover.id;
@@ -859,7 +923,7 @@ export class NpcPerceptionSystem {
       return;
     }
 
-    this.engageAllyBackup(chosen, isPlayerGrove ? 'BACKING CJ' : 'GANGING UP');
+    this.engageAllyBackup(chosen, isPlayerGrove ? 'BACKING YOU' : 'GANGING UP');
     if (shared) shared.anyGroupActivity = true;
   }
 
@@ -1102,7 +1166,10 @@ export class NpcPerceptionSystem {
       const dSq = dx * dx + dy * dy + dz * dz;
       if (dSq > 30.25) continue;
 
-      const maybeGuard = other.combat.attackModeActive || other.combat.punchTimer > 0;
+      const maybeGuard =
+        other.combat.attackModeHeld ||
+        other.combat.punchTimer > 0 ||
+        (other.combat.attackModeActive && other.combat.predictiveGuardTimer <= 0);
       const maybeCharge = dSq < 7.5625 && other.movement.lastResolvedSpeed > 5.3;
       const maybeHostile = other.aiMood === 'COMBAT';
       const maybeBeef = other.aiMood === 'CONFRONTING' && other.aiTargetActorId === actor.id;
