@@ -224,15 +224,17 @@ export class NpcPerceptionSystem {
     const { actor } = state;
     if (isFriendlyActor(actor, attacker)) return;
 
-    // Never let a helper NPC steal aggro away from CJ while actively fighting CJ
+    // Keep focus on CJ while actively dueling CJ up close, but still respond when a Homie engages or knocks us down
     if (attacker.role !== 'player') {
-      if (state.aggroTimer > 0 && state.threatActorId === 'player_cj') return;
-      if (actor.groupId === 'ballas_crew') {
-        const cj = findActorById('player_cj', allActors);
-        if (cj && !cj.movement.wasted && cj.movement.pos.distanceTo(actor.movement.pos) < 14.0) {
-          return;
-        }
-      }
+      const cj = findActorById('player_cj', allActors);
+      const cjDist =
+        cj && !cj.movement.wasted ? cj.movement.pos.distanceTo(actor.movement.pos) : Infinity;
+      const duelingCj =
+        state.aggroTimer > 0 &&
+        state.threatActorId === 'player_cj' &&
+        cjDist < 4.5 &&
+        !wasKnockedDown;
+      if (duelingCj) return;
     }
 
     // If this NPC was already knocked out recently, don't keep fighting — disengage/escape!
@@ -298,12 +300,11 @@ export class NpcPerceptionSystem {
     if (isFriendlyActor(actor, causer)) return;
 
     if (causer.role !== 'player') {
-      if (state.aggroTimer > 0 && state.threatActorId === 'player_cj') return;
-      if (actor.groupId === 'ballas_crew') {
-        const cj = findActorById('player_cj', allActors);
-        if (cj && !cj.movement.wasted && cj.movement.pos.distanceTo(actor.movement.pos) < 14.0) {
-          return;
-        }
+      const cj = findActorById('player_cj', allActors);
+      const cjDist =
+        cj && !cj.movement.wasted ? cj.movement.pos.distanceTo(actor.movement.pos) : Infinity;
+      if (state.aggroTimer > 0 && state.threatActorId === 'player_cj' && cjDist < 3.0) {
+        return;
       }
     }
 
@@ -523,21 +524,24 @@ export class NpcPerceptionSystem {
 
       const attackers = this.countFriendlyAttackersOn(c.id, allActors, player, true, nowPerf);
       const dist = c.movement.pos.distanceTo(selfPos);
-      let score = -dist * 0.52;
+      let score = -dist * 0.55;
 
       if (c.id === player.id) {
-        score += 18.0;
+        score += attackers === 0 ? 6.0 : attackers === 1 ? 1.5 : -6.0;
       }
       if (attackers === 0) {
-        score += 10.0;
+        score += 9.5;
       } else if (attackers === 1) {
-        score += 3.5;
+        score += 2.5;
       } else {
-        score -= 10.0 * (attackers - 1);
+        score -= 9.0 * (attackers - 1);
       }
 
       if (c.aiMood === 'COMBAT' && c.aiTargetActorId === actor.id) {
-        score += 6.5;
+        score += 7.5;
+      }
+      if (c.id === actor.lastAttackerDummyId && nowPerf - actor.lastHitTimestamp < 4.5) {
+        score += 6.0;
       }
       if (c.id === state.threatActorId && attackers <= 1) {
         score += 2.5;
@@ -650,24 +654,99 @@ export class NpcPerceptionSystem {
       }
     }
 
-    // Keep Ballas prioritized on CJ whenever CJ is fighting a Ballas ally nearby
-    if (actor.groupId !== 'player_grove' && seen.has(player.id)) {
-      hostiles.length = 0;
-      hostiles.push(player);
+    // Include nearby active Grove Homies in Ballas awareness so enemies respond to homies too
+    if (actor.groupId === 'ballas_crew' && !player.movement.wasted) {
+      for (let i = 0; i < allActors.length; i++) {
+        const other = allActors[i];
+        if (other.groupId !== 'player_grove' || other.id === player.id) continue;
+        if (other.aiMood === 'COMBAT' || other.combat.punchTimer > 0) {
+          addHostile(other);
+        }
+      }
     }
 
     return hostiles;
   }
 
   public maybeRebalanceCombatTarget(
-    _currentTarget: PedActor,
-    _allActors: readonly PedActor[],
-    _player: PedActor,
-    _reputation: PlayerReputationState,
-    _worldTime: number,
-    _shared?: NpcFrameShared
+    currentTarget: PedActor,
+    allActors: readonly PedActor[],
+    player: PedActor,
+    reputation: PlayerReputationState,
+    worldTime: number,
+    shared?: NpcFrameShared
   ): void {
-    // Crew target splitting disabled while CJ is primary threat so enemies stay focused on CJ.
+    const { state } = this;
+    const { actor } = state;
+    if (!actor.groupId || state.aggroTimer <= 0) return;
+
+    const nowPerf = shared ? shared.nowPerfSec : performance.now() * 0.001;
+    const selfPos = actor.movement.pos;
+    const curDist = currentTarget.movement.pos.distanceTo(selfPos);
+    const isPlayerGrove = actor.groupId === 'player_grove';
+
+    // If CJ recently traded punches up close with this enemy, keep them focused on CJ
+    if (
+      !isPlayerGrove &&
+      currentTarget.id === player.id &&
+      curDist < 4.2 &&
+      worldTime - actor.lastHitByPlayerTime < 4.0
+    ) {
+      return;
+    }
+
+    const attackersOnCurrent = this.countFriendlyAttackersOn(
+      currentTarget.id,
+      allActors,
+      player,
+      true,
+      nowPerf
+    );
+    const hostiles = this.collectCrewHostiles(
+      allActors,
+      player,
+      reputation,
+      worldTime,
+      isPlayerGrove ? 75.0 : 20.0,
+      shared
+    );
+    if (hostiles.length <= 1) return;
+
+    let bestAlt: PedActor | null = null;
+    let bestAltScore = -Infinity;
+
+    for (let i = 0; i < hostiles.length; i++) {
+      const cand = hostiles[i];
+      if (cand === currentTarget) continue;
+      const altAttackers = this.countFriendlyAttackersOn(cand.id, allActors, player, true, nowPerf);
+      const altDist = cand.movement.pos.distanceTo(selfPos);
+      const attackingMe =
+        (cand.aiMood === 'COMBAT' && cand.aiTargetActorId === actor.id && altDist < 4.2) ||
+        (actor.lastAttackerDummyId === cand.id && nowPerf - actor.lastHitTimestamp < 3.5);
+
+      // Only switch if someone else is hitting us directly OR current target is crowded while an unengaged threat is nearby
+      const shouldSwitchForSpread =
+        attackersOnCurrent >= 1 &&
+        altAttackers === 0 &&
+        altDist < Math.max(8.5, curDist + 3.5);
+
+      if (!attackingMe && !shouldSwitchForSpread) continue;
+
+      let score = -altDist * 0.55;
+      if (attackingMe) score += 9.0;
+      if (altAttackers === 0) score += 7.5;
+      if (!isPlayerGrove && cand.id === player.id && altAttackers === 0) score += 3.5;
+
+      if (score > bestAltScore) {
+        bestAltScore = score;
+        bestAlt = cand;
+      }
+    }
+
+    if (bestAlt) {
+      state.threatActorId = bestAlt.id;
+      actor.aiTargetActorId = bestAlt.id;
+    }
   }
 
   public engageAllyBackup(target: PedActor, statusLabel: string): void {

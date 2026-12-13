@@ -155,12 +155,13 @@ export class NpcAiBrain {
           state.disengagedTargetUntil.delete(attacker.id);
           perception.reactToDirectAttack(attacker, allActors, reputation, wasKnocked);
         } else {
-          const fightingCj =
+          const activelyDuelingCj =
             state.aggroTimer > 0 &&
             state.threatActorId === player.id &&
             !player.movement.wasted &&
-            playerDist < 15.0;
-          if (!fightingCj && worldTime - actor.lastHitByPlayerTime >= 7.0) {
+            playerDist < 4.5 &&
+            worldTime - actor.lastHitByPlayerTime < 4.5;
+          if (!activelyDuelingCj || (wasKnocked && playerDist >= 3.0)) {
             state.disengagedTargetUntil.delete(attacker.id);
             perception.reactToDirectAttack(attacker, allActors, reputation, wasKnocked);
           }
@@ -207,12 +208,13 @@ export class NpcAiBrain {
             }
           }
         } else if (wasKnocked) {
-          const fightingCj =
+          const activelyDuelingCj =
             state.aggroTimer > 0 &&
             state.threatActorId === player.id &&
             !player.movement.wasted &&
-            playerDist < 15.0;
-          if (!fightingCj && worldTime - actor.lastHitByPlayerTime >= 7.0) {
+            playerDist < 3.0 &&
+            worldTime - actor.lastHitByPlayerTime < 4.5;
+          if (!activelyDuelingCj) {
             state.disengagedTargetUntil.delete(shover.id);
             perception.reactToRagdoll(shover, allActors, reputation);
           }
@@ -229,12 +231,13 @@ export class NpcAiBrain {
           state.disengagedTargetUntil.delete(causer.id);
           perception.reactToRagdoll(causer, allActors, reputation);
         } else {
-          const fightingCj =
+          const activelyDuelingCj =
             state.aggroTimer > 0 &&
             state.threatActorId === player.id &&
             !player.movement.wasted &&
-            playerDist < 15.0;
-          if (!fightingCj && worldTime - actor.lastHitByPlayerTime >= 7.0) {
+            playerDist < 3.0 &&
+            worldTime - actor.lastHitByPlayerTime < 4.5;
+          if (!activelyDuelingCj) {
             state.disengagedTargetUntil.delete(causer.id);
             perception.reactToRagdoll(causer, allActors, reputation);
           }

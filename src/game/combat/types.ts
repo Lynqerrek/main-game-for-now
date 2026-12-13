@@ -140,6 +140,8 @@ export interface CombatContext extends CombatModeCheckContext {
 export interface CombatRuntimeState {
   attackModeHeld: boolean;
   attackModeActive: boolean;
+  punchedWhileHeld: boolean;
+  recentCombatActionTimer: number;
   punchTimer: number;
   punchDuration: number;
   punchType: PunchStrikeType;

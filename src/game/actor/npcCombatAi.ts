@@ -150,12 +150,12 @@ export class NpcCombatAiSystem {
 
     const targetUnreachableNow =
       (Math.abs(dy) > 3.2 && !mv.activeLadder && !hasReachableLadder) ||
-      distXZ > 15.0 ||
+      distXZ > 19.5 ||
       targetRunningAway ||
-      (target.aiMood === 'SCARED' && distXZ > 7.0);
+      (target.aiMood === 'SCARED' && distXZ > 7.5);
     if (targetUnreachableNow) {
       state.unreachableTimer +=
-        dt * (distXZ > 16.0 || targetRunningAway ? 1.35 : 0.95);
+        dt * (distXZ > 20.0 || targetRunningAway ? 1.35 : 0.90);
     } else {
       state.unreachableTimer = Math.max(0, state.unreachableTimer - dt * 1.5);
     }
@@ -208,13 +208,14 @@ export class NpcCombatAiSystem {
 
     const targetIsDown = tMv.ragdollState.active || tMv.wasted;
 
-    // 2. Respect downed/ragdolled opponent: wait cleanly without walking off ledges
+    // 2. Respect downed/ragdolled opponent: recover stamina with guard down until they begin getting up
     if (targetIsDown) {
       mv.releaseSprint();
       nav.syncTacticalCrouch(false);
       state.comboFollowupsLeft = 0;
       state.attackCooldown = Math.max(state.attackCooldown, 0.55);
-      actor.combat.setAttackModeHeld(distXZ < 3.6);
+      const targetGettingUp = !tMv.wasted && target.ragdoll.mode === 'GET_UP';
+      actor.combat.setAttackModeHeld(targetGettingUp && distXZ < 2.8);
       actor.intent.refYaw = targetYaw;
       actor.intent.aimYaw = targetYaw;
       actor.intent.walkHeld = true;
@@ -267,7 +268,7 @@ export class NpcCombatAiSystem {
     if (closerMeleeCount >= 2 && target.aiTargetActorId !== actor.id && distXZ < 4.5) {
       mv.releaseSprint();
       nav.syncTacticalCrouch(false);
-      actor.combat.setAttackModeHeld(true);
+      actor.combat.setAttackModeHeld(distXZ < 2.3 && isActorFacingPoint(target, mv.pos.x, mv.pos.z, 0.35));
       actor.intent.refYaw = targetYaw;
       actor.intent.aimYaw = targetYaw;
       actor.intent.walkHeld = true;
@@ -275,25 +276,38 @@ export class NpcCombatAiSystem {
       if (distXZ < 2.55) periZ = -0.7;
       else if (distXZ > 3.55) periZ = 0.65;
       actor.intent.moveZ = periZ;
-      actor.intent.moveX = state.strafeSign * 0.55;
+      actor.intent.moveX = state.strafeSign * 0.62;
       return;
     }
 
     const skill = actor.combatSkill;
+    const targetFacingMe = isActorFacingPoint(target, mv.pos.x, mv.pos.z, 0.25);
+    const targetPunchProg = target.combat.punchTimer > 0 ? target.combat.getPunchProgress() : 0;
 
-    // 3. Read incoming strikes at mid/close range -> dodge roll or guard based on combatSkill
+    // 3. Read incoming strikes at mid/close range -> dodge roll or guard based on combatSkill, and punish whiffs
     const incomingStrike =
       target.combat.punchTimer > 0 &&
-      target.combat.getPunchProgress() < 0.58 &&
+      targetPunchProg < 0.58 &&
       distXZ < 2.85 &&
-      isActorFacingPoint(target, mv.pos.x, mv.pos.z, 0.25);
+      targetFacingMe;
+
+    const whiffedOrRecovering =
+      target.combat.punchTimer > 0 &&
+      distXZ < 2.35 &&
+      (targetPunchProg >= 0.56 || !targetFacingMe);
+    if (whiffedOrRecovering && skill >= 0.30) {
+      state.counterWindowTimer = Math.max(
+        state.counterWindowTimer,
+        THREE.MathUtils.lerp(0.28, 0.78, skill)
+      );
+    }
 
     if (incomingStrike && state.lastReactedPlayerStrikeId !== target.combat.combatStrikeId) {
       state.lastReactedPlayerStrikeId = target.combat.combatStrikeId;
       const heavy = isHeavyStrike(target.combat.punchType);
       const rollChance = heavy
-        ? THREE.MathUtils.lerp(0.10, 0.66, skill)
-        : THREE.MathUtils.lerp(0.05, 0.42, skill);
+        ? THREE.MathUtils.lerp(0.14, 0.70, skill)
+        : THREE.MathUtils.lerp(0.06, 0.45, skill);
       const minRollStamina = heavy ? 34 : 70;
 
       if (mv.stamina >= minRollStamina && Math.random() < rollChance) {
@@ -314,15 +328,16 @@ export class NpcCombatAiSystem {
       }
 
       state.guardHoldTimer = heavy
-        ? THREE.MathUtils.lerp(0.22, 0.72, skill)
-        : THREE.MathUtils.lerp(0.16, 0.54, skill);
-      state.counterWindowTimer = skill >= 0.32 ? THREE.MathUtils.lerp(0.24, 0.82, skill) : 0;
+        ? THREE.MathUtils.lerp(0.26, 0.74, skill)
+        : THREE.MathUtils.lerp(0.18, 0.56, skill);
+      state.counterWindowTimer = skill >= 0.30 ? THREE.MathUtils.lerp(0.28, 0.85, skill) : 0;
     }
 
-    // 4. Chase target when outside close melee range (with skilled flank/closing roll)
-    if (distXZ > 2.55) {
+    // 4. Chase target when outside close melee range OR on a different ledge/crate elevation
+    if (distXZ > 2.55 || Math.abs(dy) > 0.65) {
       state.crouchHoldTimer = 0;
       if (
+        Math.abs(dy) <= 0.65 &&
         skill >= 0.45 &&
         distXZ <= 3.35 &&
         !state.conservingStamina &&
@@ -342,11 +357,11 @@ export class NpcCombatAiSystem {
       }
 
       actor.combat.setAttackModeHeld(false);
-      nav.steerToward(tMv.pos.x, tMv.pos.z, distXZ > 4.2, true, dt);
+      nav.steerToward(tMv.pos.x, tMv.pos.z, distXZ > 4.2, true, dt, false, dy > 0.55);
       return;
     }
 
-    // 5. Close-quarters melee engagement & stamina management
+    // 5. Close-quarters melee engagement & smart stamina/guard discipline
     mv.releaseSprint();
     state.crouchHoldTimer = 0;
     nav.syncTacticalCrouch(false);
@@ -357,28 +372,55 @@ export class NpcCombatAiSystem {
     const lowStaminaThreshold = THREE.MathUtils.lerp(68, 118, skill);
     const lowStaminaMode = state.conservingStamina || mv.stamina < lowStaminaThreshold;
 
-    const guardEngageDist = THREE.MathUtils.lerp(1.75, 2.55, skill);
+    const targetBlocking =
+      target.combat.attackModeActive && target.combat.punchTimer <= 0.02 && targetFacingMe;
+    const targetVulnerable =
+      !targetFacingMe ||
+      tMv.hitStaggerTimer > 0.03 ||
+      tMv.exhaustedTimer > 0 ||
+      whiffedOrRecovering;
+
+    // Only hold guard when defending an active threat; drop guard to move faster & regen stamina when target is open/turned
+    const guardEngageDist = THREE.MathUtils.lerp(1.55, 2.25, skill);
     const shouldHoldGuard =
-      distXZ < guardEngageDist ||
-      state.guardHoldTimer > 0 ||
-      (incomingStrike && skill >= 0.28) ||
-      recoveringStamina;
+      !targetVulnerable &&
+      (state.guardHoldTimer > 0 ||
+        (incomingStrike && skill >= 0.25) ||
+        (!recoveringStamina &&
+          targetFacingMe &&
+          (distXZ < 1.32 ||
+            (distXZ < guardEngageDist &&
+              (target.combat.attackModeActive || target.combat.punchTimer > 0)))) ||
+        (recoveringStamina &&
+          distXZ < 1.95 &&
+          targetFacingMe &&
+          (target.combat.punchTimer > 0 || tMv.lastResolvedSpeed > 2.4)));
     actor.combat.setAttackModeHeld(shouldHoldGuard);
 
-    // Tactical footwork with smooth deadband + slight per-actor spacing spread so groups surround cleanly
+    // Tactical footwork: flank around blocks, spread out if teammate is already close
     const idSeed = actor.id.charCodeAt(actor.id.length - 1);
     const spacingBias = ((idSeed % 3) - 1) * 0.14;
-    const desiredDist = recoveringStamina ? 2.25 : 1.24 + spacingBias;
+    const desiredDist = recoveringStamina
+      ? 2.35
+      : targetBlocking
+      ? 1.36 + spacingBias
+      : 1.22 + spacingBias;
     actor.intent.walkHeld = recoveringStamina;
 
+    const flankDrive = targetBlocking
+      ? THREE.MathUtils.lerp(0.50, 0.84, skill)
+      : closerMeleeCount === 1
+      ? THREE.MathUtils.lerp(0.42, 0.72, skill)
+      : THREE.MathUtils.lerp(0.28, 0.56, skill);
+
     let moveZ = 0;
-    let moveX = state.strafeSign * (recoveringStamina ? 0.30 : THREE.MathUtils.lerp(0.28, 0.56, skill));
+    let moveX = state.strafeSign * (recoveringStamina ? 0.34 : flankDrive);
     if (distXZ > desiredDist + 0.26) {
-      moveZ = recoveringStamina ? 0.45 : 0.85;
-      moveX = state.strafeSign * 0.32;
+      moveZ = recoveringStamina ? 0.40 : 0.88;
+      moveX = state.strafeSign * (targetBlocking ? 0.52 : 0.32);
     } else if (distXZ < desiredDist - 0.30) {
       moveZ = -0.68;
-      moveX = state.strafeSign * 0.50;
+      moveX = state.strafeSign * 0.55;
     }
 
     const cFwdX = Math.sin(targetYaw);
@@ -402,11 +444,12 @@ export class NpcCombatAiSystem {
         state.pathHitOut,
         0.04
       );
-      if (cliff || (footHit.hit && footHit.dist < 0.50)) {
+      if (cliff || (footHit.hit && footHit.dist < 0.55)) {
         state.strafeSign = state.strafeSign === 1 ? -1 : 1;
         state.strafeFlipTimer = 1.4;
-        moveZ = moveZ < 0 ? 0.15 : moveZ;
-        moveX = cliff ? 0 : state.strafeSign * 0.55;
+        // Never backpedal into a wall or off a ledge; circle laterally or step forward
+        moveZ = moveZ < 0 ? 0.14 : moveZ;
+        moveX = cliff ? 0 : state.strafeSign * 0.78;
       }
     }
 
@@ -423,7 +466,7 @@ export class NpcCombatAiSystem {
       distXZ > 1.75 &&
       distXZ <= 2.45 &&
       actor.combat.punchTimer <= 0 &&
-      Math.random() < dt * THREE.MathUtils.lerp(0.12, 0.72, skill)
+      Math.random() < dt * THREE.MathUtils.lerp(0.14, targetBlocking ? 0.95 : 0.72, skill)
     ) {
       if (this.tryTriggerCombatRoll(cRightX * state.strafeSign, cRightZ * state.strafeSign, targetYaw, 125)) {
         return;
@@ -439,7 +482,7 @@ export class NpcCombatAiSystem {
     }
 
     const canCounter =
-      skill >= 0.32 && state.counterWindowTimer > 0 && target.combat.punchTimer <= 0.08;
+      skill >= 0.30 && state.counterWindowTimer > 0 && target.combat.punchTimer <= 0.14;
     const canStrikeNow =
       (state.attackCooldown <= 0 || canCounter) &&
       distXZ <= 1.78 &&
@@ -453,39 +496,49 @@ export class NpcCombatAiSystem {
       const cCtx = actor.createCombatContext();
       state.counterWindowTimer = 0;
 
-      const canUseKick = !mv.crouching && !lowStaminaMode && mv.stamina >= 92;
-      const kickMidChance = THREE.MathUtils.lerp(0.10, 0.42, skill);
-      const kickGuardBreakChance = THREE.MathUtils.lerp(0.05, 0.36, skill);
+      const canUseKick = !mv.crouching && !lowStaminaMode && mv.stamina >= 86;
+      const kickMidChance = THREE.MathUtils.lerp(0.12, 0.44, skill);
+      const kickGuardBreakChance = THREE.MathUtils.lerp(0.22, 0.72, skill);
       const useKick =
         canUseKick &&
         ((distXZ > 1.15 && Math.random() < kickMidChance) ||
-          (target.combat.attackModeActive && Math.random() < kickGuardBreakChance));
+          (targetBlocking && Math.random() < kickGuardBreakChance));
 
       if (useKick) {
         actor.combat.handleKickAttackPressed(cCtx);
         state.comboFollowupsLeft = 0;
-        state.attackCooldown = THREE.MathUtils.lerp(1.32, 0.72, skill) + Math.random() * 0.42;
+        state.attackCooldown = THREE.MathUtils.lerp(1.25, 0.66, skill) + Math.random() * 0.36;
       } else {
+        // Don't mindlessly throw light punches into a solid block when low on stamina; wait a beat for flanking/kick
+        if (targetBlocking && lowStaminaMode && Math.random() < 0.65) {
+          state.attackCooldown = 0.35;
+          return;
+        }
         actor.combat.handlePrimaryAttackPressed(cCtx);
-        const baseCd = THREE.MathUtils.lerp(1.06, 0.40, skill);
-        const jitterCd = THREE.MathUtils.lerp(0.58, 0.24, skill);
+        const baseCd = THREE.MathUtils.lerp(1.02, 0.38, skill);
+        const jitterCd = THREE.MathUtils.lerp(0.54, 0.22, skill);
         if (lowStaminaMode) {
           state.comboFollowupsLeft = 0;
           state.attackCooldown = baseCd * 1.15 + Math.random() * jitterCd;
         } else if (state.comboFollowupsLeft > 0) {
           state.comboFollowupsLeft--;
-          state.attackCooldown = THREE.MathUtils.lerp(0.36, 0.19, skill) + Math.random() * 0.10;
+          state.attackCooldown = THREE.MathUtils.lerp(0.35, 0.18, skill) + Math.random() * 0.10;
         } else {
-          const comboChance = skill < 0.32 ? 0.12 : THREE.MathUtils.lerp(0.28, 0.84, skill);
+          const comboChance =
+            skill < 0.32
+              ? 0.14
+              : targetVulnerable
+              ? THREE.MathUtils.lerp(0.45, 0.92, skill)
+              : THREE.MathUtils.lerp(0.28, 0.84, skill);
           state.comboFollowupsLeft =
             mv.stamina >= 110 && Math.random() < comboChance
-              ? skill >= 0.78 && Math.random() < 0.55
+              ? skill >= 0.78 && Math.random() < 0.58
                 ? 2
                 : 1
               : 0;
           state.attackCooldown =
             state.comboFollowupsLeft > 0
-              ? THREE.MathUtils.lerp(0.34, 0.21, skill)
+              ? THREE.MathUtils.lerp(0.32, 0.19, skill)
               : baseCd + Math.random() * jitterCd;
         }
       }

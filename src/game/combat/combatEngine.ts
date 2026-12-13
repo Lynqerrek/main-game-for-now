@@ -37,6 +37,10 @@ export class CombatEngine implements CombatRuntimeState {
   // Guard & Strike State
   public attackModeHeld = false;
   public attackModeActive = false;
+  public requireExplicitCombatForGuard = false;
+  public inCombatContext = false;
+  public punchedWhileHeld = false;
+  public recentCombatActionTimer = 0;
   public punchTimer = 0;
   public punchDuration = 0.34;
   public punchType: PunchStrikeType = 'RIGHT_CROSS';
@@ -86,6 +90,8 @@ export class CombatEngine implements CombatRuntimeState {
 
   public reset(): void {
     this.attackModeHeld = false;
+    this.punchedWhileHeld = false;
+    this.recentCombatActionTimer = 0;
     this.punchStaminaDelay = 0;
     this.camFovKick = 0;
     this.camPunchRoll = 0;
@@ -101,6 +107,9 @@ export class CombatEngine implements CombatRuntimeState {
 
   public setAttackModeHeld(held: boolean): void {
     this.attackModeHeld = held;
+    if (!held) {
+      this.punchedWhileHeld = false;
+    }
   }
 
   public canEnterCombatMode(ctx: CombatModeCheckContext): boolean {
@@ -109,6 +118,7 @@ export class CombatEngine implements CombatRuntimeState {
 
   public cancel(): void {
     this.attackModeActive = false;
+    this.punchedWhileHeld = false;
     this.punchTimer = 0;
     this.punchQueued = false;
     this.punchQueuedKind = 'punch';
@@ -168,7 +178,16 @@ export class CombatEngine implements CombatRuntimeState {
       return;
     }
 
-    this.attackModeActive = this.attackModeHeld && this.canEnterCombatMode(ctx);
+    if (!this.attackModeHeld) {
+      this.punchedWhileHeld = false;
+    }
+    const guardAllowed =
+      !this.requireExplicitCombatForGuard ||
+      this.inCombatContext ||
+      this.punchedWhileHeld ||
+      this.recentCombatActionTimer > 0 ||
+      this.punchTimer > 0;
+    this.attackModeActive = this.attackModeHeld && guardAllowed && this.canEnterCombatMode(ctx);
     if (this.attackModeActive || this.punchTimer > 0) {
       this.targetLock.findCombatTarget(this, this.physics, ctx);
     } else {

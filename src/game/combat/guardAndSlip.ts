@@ -6,6 +6,9 @@ import { CombatRuntimeState } from './types';
  */
 export class GuardAndSlipController {
   public tickTimers(state: CombatRuntimeState, dt: number): void {
+    if (state.recentCombatActionTimer > 0) {
+      state.recentCombatActionTimer = Math.max(0, state.recentCombatActionTimer - dt);
+    }
     if (state.punchComboWindowTimer > 0) {
       state.punchComboWindowTimer = Math.max(0, state.punchComboWindowTimer - dt);
     }

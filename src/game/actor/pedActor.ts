@@ -262,6 +262,7 @@ export class PedActor {
     };
 
     this.combat = new CombatEngine(this.physics);
+    this.combat.requireExplicitCombatForGuard = this.role === 'player';
     this.movement = new MovementEngine(this.physics, this.ragdollEngine, this.combat);
     this.movement.infiniteHealth = Boolean(cfg.infiniteHealth);
     this.applyRandomCombatSkill();
@@ -800,6 +801,7 @@ export class PedActor {
     if (this.role !== 'player' && this.explicitCombatSkill === undefined) {
       this.applyRandomCombatSkill();
     }
+    this.combat.inCombatContext = false;
     this.intent.moveX = 0;
     this.intent.moveZ = 0;
     this.intent.walkHeld = false;

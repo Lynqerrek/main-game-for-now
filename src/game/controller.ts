@@ -1573,15 +1573,37 @@ export class SanAndreasController {
       // 1. Step shared world entities once per frame (doors, sweepers, ambient ragdoll/post dummies)
       this.physics.stepWorld(dt);
 
-      // 2. Sync Player intent & step Player through the shared PedActor pipeline
+      // 2. Sync Player combat state, intent & step Player through the shared PedActor pipeline
+      const nowPerfSec = performance.now() * 0.001;
+      let playerTargetedInCombat = false;
+      let anyNpcCombatActive = false;
+      for (let i = 0; i < this.npcActors.length; i++) {
+        const npc = this.npcActors[i];
+        if (npc.movement.wasted) continue;
+        if (npc.aiMood === 'COMBAT' && npc.aiTargetActorId !== null) {
+          anyNpcCombatActive = true;
+          if (npc.aiTargetActorId === this.playerActor.id) {
+            playerTargetedInCombat = true;
+            break;
+          }
+        }
+      }
+      this.playerActor.combat.inCombatContext =
+        !this.playerActor.movement.wasted &&
+        (playerTargetedInCombat ||
+          nowPerfSec - this.playerActor.lastHitTimestamp < 6.0 ||
+          nowPerfSec - this.playerActor.lastKnockdownTimestamp < 6.0 ||
+          this.worldTimeSec - this.playerReputation.lastPlayerAttackedTime < 6.0 ||
+          this.worldTimeSec - this.playerReputation.lastPlayerTargetTime < 6.0);
+
       this.syncPlayerIntent();
       this.playerActor.step(dt, nowSec);
 
       // 3. Step autonomous NPC brains & step every NPC through the exact same PedActor pipeline
-      const nowPerfSec = performance.now() * 0.001;
-      let anyGroupActivity = false;
+      let anyGroupActivity = anyNpcCombatActive;
       const pCombat = this.playerActor.combat;
       if (
+        !anyGroupActivity &&
         !this.playerActor.movement.wasted &&
         (pCombat.attackModeActive ||
           pCombat.punchTimer > 0 ||
@@ -1591,7 +1613,7 @@ export class SanAndreasController {
           this.worldTimeSec - this.playerReputation.lastPlayerTargetTime < 4.5)
       ) {
         anyGroupActivity = true;
-      } else {
+      } else if (!anyGroupActivity) {
         for (let i = 0; i < this.allActors.length; i++) {
           const a = this.allActors[i];
           if (a.movement.wasted) continue;

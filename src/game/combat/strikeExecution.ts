@@ -135,6 +135,10 @@ export class StrikeExecutionController {
     state.punchHitApplied = false;
     state.punchHitStopTimer = 0;
     state.punchComboWindowTimer = 0.90;
+    state.recentCombatActionTimer = 6.0;
+    if (state.attackModeHeld) {
+      state.punchedWhileHeld = true;
+    }
     ctx.onClearIdleQuirk();
     state.attackModeActive = canEnterCombatMode(ctx);
     state.combatStrikeId++;

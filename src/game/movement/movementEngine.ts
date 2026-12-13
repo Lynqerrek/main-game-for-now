@@ -811,6 +811,7 @@ export class MovementEngine implements MovementRuntimeState {
           this.exhaustedTimer = 2.0;
         }
       }
+      this.combat.recentCombatActionTimer = Math.max(this.combat.recentCombatActionTimer, 6.0);
       this.vel.x += impNx * 0.42;
       this.vel.z += impNz * 0.42;
       this.combat.combatImpactSeq++;
@@ -859,6 +860,7 @@ export class MovementEngine implements MovementRuntimeState {
     }
 
     // Unblocked strike
+    this.combat.recentCombatActionTimer = Math.max(this.combat.recentCombatActionTimer, 6.0);
     let dealtDamage = 0;
     if (!this.infiniteHealth && !this.wasted) {
       const dmg = Math.max(1, Math.round(hit.damage));
