@@ -816,6 +816,11 @@ export class MovementEngine implements MovementRuntimeState {
     this.currentSurface = 'concrete';
     this.currentRotation = bench.facingYaw;
     this.aimingRotation = bench.facingYaw;
+    if (this.selfDummy) {
+      this.selfDummy.x = seat.worldX;
+      this.selfDummy.z = seat.worldZ;
+      this.selfDummy.baseY = bench.baseY;
+    }
     this.state = 'IDLE';
     return true;
   }
@@ -843,6 +848,11 @@ export class MovementEngine implements MovementRuntimeState {
         this.pos.y = Math.max(active.bench.baseY, floor.y);
         this.vel.set(0, 0, 0);
         this.grounded = true;
+        if (this.selfDummy) {
+          this.selfDummy.x = this.pos.x;
+          this.selfDummy.z = this.pos.z;
+          this.selfDummy.baseY = this.pos.y;
+        }
       }
     } else if (this.physics.world.benches) {
       for (const b of this.physics.world.benches) {
@@ -1453,13 +1463,13 @@ export class MovementEngine implements MovementRuntimeState {
       this.releaseBenchSeat(false);
     } else if (activeBenchSeat) {
       const { bench, seat } = activeBenchSeat;
+      const isPlayer = !this.selfDummy || this.selfDummy.id === 'player_cj';
       const hasMoveInput =
         Math.abs(ctx.intent.moveX) > 0.14 || Math.abs(ctx.intent.moveZ) > 0.14;
       const shouldStand =
         this.wasted ||
         this.jumpQueued ||
-        this.spaceMountQueued ||
-        this.crouchWanted ||
+        (isPlayer && (this.crouchWanted || this.spaceMountQueued)) ||
         this.hitStaggerTimer > 0 ||
         this.combat.punchTimer > 0 ||
         hasMoveInput;
@@ -1471,8 +1481,14 @@ export class MovementEngine implements MovementRuntimeState {
         this.releaseBenchSeat(true);
       } else {
         this.pos.set(seat.worldX, bench.baseY, seat.worldZ);
+        if (this.selfDummy) {
+          this.selfDummy.x = seat.worldX;
+          this.selfDummy.z = seat.worldZ;
+          this.selfDummy.baseY = bench.baseY;
+        }
         this.vel.set(0, 0, 0);
         this.grounded = true;
+        this.crouchWanted = false;
         this.crouching = false;
         this.currentSurface = 'concrete';
         this.moveBlendRatio = 0;

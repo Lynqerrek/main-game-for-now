@@ -196,6 +196,7 @@ export interface AnimRuntimeState {
   activeGesture: GestureType;
   sitPoseBlend: number;
   handsUpPoseBlend: number;
+  handsTiedBlend: number;
   lastCombatBlockSeq: number;
 }
 
@@ -256,6 +257,7 @@ export interface AnimPoseInput {
   persistentSit?: boolean;
   sittingOnBench?: boolean;
   persistentHandsUp?: boolean;
+  handsTied?: boolean;
   forceMoveFwd?: number;
   forceMoveLeft?: number;
   forceSpeed?: number;
@@ -627,6 +629,7 @@ export function createAnimRuntime(): AnimRuntimeState {
     activeGesture: 'NONE',
     sitPoseBlend: 0,
     handsUpPoseBlend: 0,
+    handsTiedBlend: 0,
     lastCombatBlockSeq: 0,
   };
 }

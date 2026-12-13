@@ -93,6 +93,11 @@ export interface NpcBrainState {
   roamTargetZ: number;
   roamInitialized: boolean;
   roamPauseTimer: number;
+  ambientBenchId: string | null;
+  ambientSeatIdx: number;
+  ambientBenchTimer: number;
+  ambientBenchCooldown: number;
+  homieBenchDecisionKey: string;
 
   stuckCheckTimer: number;
   readonly stuckCheckPos: THREE.Vector3;
@@ -167,6 +172,11 @@ export function createNpcBrainState(actor: PedActor, physics: PhysicsEngine): Np
     roamTargetZ: 0,
     roamInitialized: false,
     roamPauseTimer: 0,
+    ambientBenchId: null,
+    ambientSeatIdx: -1,
+    ambientBenchTimer: 0,
+    ambientBenchCooldown: 4.0 + Math.random() * 14.0,
+    homieBenchDecisionKey: '',
 
     stuckCheckTimer: 0,
     stuckCheckPos,
@@ -251,12 +261,43 @@ export function resetNpcBrainState(state: NpcBrainState): void {
   state.roamTargetZ = state.actor.spawnPos.z;
   state.roamInitialized = false;
   state.roamPauseTimer = 0.5 + Math.random() * 1.4;
+  state.ambientBenchId = null;
+  state.ambientSeatIdx = -1;
+  state.ambientBenchTimer = 0;
+  state.ambientBenchCooldown = 4.0 + Math.random() * 14.0;
+  state.homieBenchDecisionKey = '';
   state.stuckCheckTimer = 0;
   state.stuckCheckPos.copy(state.actor.movement.pos);
   state.actor.movement.setCrouchWanted(false);
   state.actor.aiMood = 'CALM';
   state.actor.aiStatusLabel = '';
   state.actor.aiTargetActorId = null;
+}
+
+export function clearAmbientBenchGoal(state: NpcBrainState, snapToApproach = true): void {
+  const mv = state.actor.movement;
+  if (state.ambientBenchId !== null) {
+    const benches = state.physics.world.benches ?? [];
+    for (let i = 0; i < benches.length; i++) {
+      const b = benches[i];
+      if (b.id !== state.ambientBenchId) continue;
+      const seat = b.seats[state.ambientSeatIdx];
+      if (seat && seat.occupantId === state.actor.id) {
+        seat.occupantId = null;
+      }
+      break;
+    }
+    state.ambientBenchId = null;
+    state.ambientSeatIdx = -1;
+    state.ambientBenchTimer = 0;
+  }
+  if (mv.sittingBenchId !== null) {
+    mv.releaseBenchSeat(snapToApproach);
+  }
+  if (state.actor.sittingBenchId !== null) {
+    state.actor.sittingBenchId = null;
+    state.actor.sittingSeatIdx = -1;
+  }
 }
 
 export interface NpcFrameShared {

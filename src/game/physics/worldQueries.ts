@@ -577,7 +577,7 @@ export class WorldQuerySolver {
     for (let k = 0; k < count; k++) {
       const box = colliders[buf[k]];
       if (this.circleOverlapsBox(x, z, r, box)) {
-        if (box.minY >= y + 0.32 && box.minY < y + targetHeight) {
+        if (box.minY >= y + 0.85 && box.minY < y + targetHeight) {
           return false;
         }
       }

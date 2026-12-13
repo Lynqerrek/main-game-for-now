@@ -112,6 +112,8 @@ function areTelemetryEqual(a: HudTelemetry, b: HudTelemetry): boolean {
     a.crosshairTone === b.crosshairTone &&
     a.benchPrompt?.label === b.benchPrompt?.label &&
     a.benchPrompt?.occupied === b.benchPrompt?.occupied &&
+    a.captivePrompt?.targetId === b.captivePrompt?.targetId &&
+    a.captivePrompt?.tied === b.captivePrompt?.tied &&
     areDialoguePromptsEqual(a.dialoguePrompt, b.dialoguePrompt)
   );
 }
@@ -352,9 +354,12 @@ export class SanAndreasController {
       id: 'player_cj',
       title: 'PLAYER',
       role: 'player',
-      groupId: 'player_grove',
+      groupId: 'player_lks',
       spawnPos: new THREE.Vector3(10, 0.022, 0),
       spawnYaw: -Math.PI / 2,
+      style: {
+        shirtClub: 'LKS',
+      },
       muscle: this.settings.muscle,
       fat: this.settings.fat,
       showOverheadHud: false,
@@ -375,12 +380,12 @@ export class SanAndreasController {
     });
     this.allActors.push(this.playerActor);
 
-    // 2. Rival Purple Ballas Crew (on North sidewalk; cornrows + sagging gang tee + purple)
+    // 2. Rival RTS Crew (Widzewiacy on North sidewalk; crimson RTS shirts)
     const fighterNpc = new PedActor({
       id: 'npc_fighter_1',
-      title: 'RIVAL BRAWLER',
+      title: 'WIDZEWIACY',
       role: 'fighter_npc',
-      groupId: 'ballas_crew',
+      groupId: 'rts_crew',
       temperament: 'aggressive',
       personality: 'proud',
       bravery: 0.90,
@@ -391,11 +396,12 @@ export class SanAndreasController {
       style: {
         skinColor: 0x9c6b4d,
         headTint: 0xead4c5,
-        shirtColor: 0x7e22ce,
-        jeansColor: 0x20242c,
-        waistbandColor: 0xc084fc,
-        shoeColor: 0x581c87,
-        shoeLaceColor: 0xf5f5f4,
+        shirtColor: 0xc8102e,
+        shirtClub: 'RTS',
+        jeansColor: 0x1b1e25,
+        waistbandColor: 0xf8fafc,
+        shoeColor: 0xc8102e,
+        shoeLaceColor: 0xffffff,
         showCap: false,
         showShades: false,
         hairStyle: 'cornrows',
@@ -422,11 +428,11 @@ export class SanAndreasController {
     this.allActors.push(fighterNpc);
     this.npcBrains.push(new NpcAiBrain(fighterNpc, this.physics));
 
-    const ballasFriendNpc = new PedActor({
+    const rtsFriendNpc = new PedActor({
       id: 'npc_fighter_2',
-      title: 'RIVAL HOMIE',
+      title: 'WIDZEWIACY',
       role: 'fighter_npc',
-      groupId: 'ballas_crew',
+      groupId: 'rts_crew',
       temperament: 'balanced',
       personality: 'grumpy',
       bravery: 0.72,
@@ -437,13 +443,14 @@ export class SanAndreasController {
       style: {
         skinColor: 0x8d5b3e,
         headTint: 0xe6cbb9,
-        shirtColor: 0x6b21a8,
-        jeansColor: 0x1f2937,
-        waistbandColor: 0xd8b4fe,
-        shoeColor: 0x4c1d95,
-        shoeLaceColor: 0xf5f5f4,
-        capColor: 0x581c87,
-        capBrimUnderColor: 0x3b0764,
+        shirtColor: 0xc8102e,
+        shirtClub: 'RTS',
+        jeansColor: 0x1f242d,
+        waistbandColor: 0xf8fafc,
+        shoeColor: 0xc8102e,
+        shoeLaceColor: 0xffffff,
+        capColor: 0xc8102e,
+        capBrimUnderColor: 0xffffff,
         showCap: true,
         showShades: true,
         hairStyle: 'cornrows',
@@ -466,16 +473,16 @@ export class SanAndreasController {
       onStrikeReceived: this.handleNpcStrikeReceived,
       onImpulseReceived: this.handleNpcImpulseReceived,
     });
-    this.npcActors.push(ballasFriendNpc);
-    this.allActors.push(ballasFriendNpc);
-    this.npcBrains.push(new NpcAiBrain(ballasFriendNpc, this.physics));
+    this.npcActors.push(rtsFriendNpc);
+    this.allActors.push(rtsFriendNpc);
+    this.npcBrains.push(new NpcAiBrain(rtsFriendNpc, this.physics));
 
-    // 2b. Grove Street Homies (green gang wear; back CJ up when CJ fights or gets attacked)
-    const groveHomie1 = new PedActor({
+    // 2b. ŁKS Homies (Biało-Czerwono-Biali: exact white & red ŁKS kits)
+    const lksHomie1 = new PedActor({
       id: 'npc_homie_1',
-      title: 'BLOCK HOMIE',
+      title: 'EŁKAESIAK',
       role: 'fighter_npc',
-      groupId: 'player_grove',
+      groupId: 'player_lks',
       temperament: 'aggressive',
       personality: 'friendly',
       bravery: 0.92,
@@ -486,13 +493,14 @@ export class SanAndreasController {
       style: {
         skinColor: 0x9b6b4c,
         headTint: 0xedd6c6,
-        shirtColor: 0x2e6f31,
-        jeansColor: 0x22262e,
-        waistbandColor: 0x4ea84f,
-        shoeColor: 0x1e4620,
-        shoeLaceColor: 0xf5f5f4,
-        capColor: 0x1e4d20,
-        capBrimUnderColor: 0x143316,
+        shirtColor: 0xf4f4f6,
+        shirtClub: 'LKS',
+        jeansColor: 0x1f242d,
+        waistbandColor: 0xd61f26,
+        shoeColor: 0xf4f4f6,
+        shoeLaceColor: 0xd61f26,
+        capColor: 0xf4f4f6,
+        capBrimUnderColor: 0xd61f26,
         showCap: true,
         showShades: false,
         hairStyle: 'cornrows',
@@ -515,15 +523,15 @@ export class SanAndreasController {
       onStrikeReceived: this.handleNpcStrikeReceived,
       onImpulseReceived: this.handleNpcImpulseReceived,
     });
-    this.npcActors.push(groveHomie1);
-    this.allActors.push(groveHomie1);
-    this.npcBrains.push(new NpcAiBrain(groveHomie1, this.physics));
+    this.npcActors.push(lksHomie1);
+    this.allActors.push(lksHomie1);
+    this.npcBrains.push(new NpcAiBrain(lksHomie1, this.physics));
 
-    const groveHomie2 = new PedActor({
+    const lksHomie2 = new PedActor({
       id: 'npc_homie_2',
-      title: 'CREW VETERAN',
+      title: 'RODOWITY ŁODZIANIN',
       role: 'fighter_npc',
-      groupId: 'player_grove',
+      groupId: 'player_lks',
       temperament: 'balanced',
       personality: 'stoic',
       bravery: 0.84,
@@ -534,11 +542,12 @@ export class SanAndreasController {
       style: {
         skinColor: 0x89583c,
         headTint: 0xe3c7b4,
-        shirtColor: 0x3b853e,
-        jeansColor: 0x252b34,
-        waistbandColor: 0x7ce07d,
-        shoeColor: 0x234f26,
-        shoeLaceColor: 0xf5f5f4,
+        shirtColor: 0xf4f4f6,
+        shirtClub: 'LKS',
+        jeansColor: 0x222731,
+        waistbandColor: 0xd61f26,
+        shoeColor: 0xf4f4f6,
+        shoeLaceColor: 0xd61f26,
         showCap: false,
         showShades: true,
         hairStyle: 'cornrows',
@@ -561,9 +570,9 @@ export class SanAndreasController {
       onStrikeReceived: this.handleNpcStrikeReceived,
       onImpulseReceived: this.handleNpcImpulseReceived,
     });
-    this.npcActors.push(groveHomie2);
-    this.allActors.push(groveHomie2);
-    this.npcBrains.push(new NpcAiBrain(groveHomie2, this.physics));
+    this.npcActors.push(lksHomie2);
+    this.allActors.push(lksHomie2);
+    this.npcBrains.push(new NpcAiBrain(lksHomie2, this.physics));
 
     // 3. Sidewalk Pedestrians (distinct civilian looks, sidewalk spawns, dynamic who-started-it affinities)
     const sidewalkPeds: Array<{
@@ -1439,8 +1448,13 @@ export class SanAndreasController {
       }
 
       if (e.code === 'KeyE' && !wasPressed) {
-        if (!this.previewClipSpec && !this.currentDialoguePrompt) {
-          this.playerActor.movement.tryToggleBenchSit();
+        if (!this.previewClipSpec) {
+          if (this.tryToggleTieCaptive()) {
+            return;
+          }
+          if (!this.currentDialoguePrompt) {
+            this.playerActor.movement.tryToggleBenchSit();
+          }
         }
       }
 
@@ -1813,7 +1827,7 @@ export class SanAndreasController {
       combat.attackModeActive ||
       combat.punchTimer > 0 ||
       lockedActor?.aiMood === 'COMBAT' ||
-      lockedActor?.groupId === 'ballas_crew';
+      lockedActor?.groupId === 'rts_crew';
 
     if (useCombatStyle !== this.lockDotCombatStyle && this.lockDotRingEl && this.lockDotCoreEl) {
       this.lockDotCombatStyle = useCombatStyle;
@@ -2225,7 +2239,7 @@ export class SanAndreasController {
           if (
             inspectActor.aiMood === 'COMBAT' ||
             inspectActor.aiMood === 'CONFRONTING' ||
-            (inspectActor.groupId === 'ballas_crew' &&
+            (inspectActor.groupId === 'rts_crew' &&
               inspectActor.aiMood !== 'SCARED' &&
               !inspectActor.obeyingPlayer)
           ) {
@@ -2238,8 +2252,22 @@ export class SanAndreasController {
             crosshairTone = 'friendly';
           }
         }
+        const captiveTarget =
+          !mv.wasted && !mv.ragdollState.active && !mv.activeLadder && mv.sittingBenchId === null
+            ? this.findTieableCaptive()
+            : null;
+        const captivePrompt = captiveTarget
+          ? {
+              targetId: captiveTarget.id,
+              targetName: captiveTarget.title,
+              label: captiveTarget.handsTied
+                ? `Untie ${captiveTarget.title}'s Hands`
+                : `Tie ${captiveTarget.title}'s Hands (Rope)`,
+              tied: captiveTarget.handsTied,
+            }
+          : null;
         const benchPrompt =
-          !mv.wasted && !mv.ragdollState.active && !this.currentDialoguePrompt
+          !mv.wasted && !mv.ragdollState.active && !this.currentDialoguePrompt && !captivePrompt
             ? mv.sittingBenchId !== null
               ? { label: 'Stand Up', occupied: true }
               : mv.findNearestFreeBenchSeat(1.65)
@@ -2285,6 +2313,7 @@ export class SanAndreasController {
             ragdollVulnerability: ragVuln,
             dialoguePrompt: this.currentDialoguePrompt,
             benchPrompt,
+            captivePrompt,
             crosshairTone,
           };
         } else {
@@ -2326,6 +2355,7 @@ export class SanAndreasController {
           t.ragdollVulnerability = ragVuln;
           t.dialoguePrompt = this.currentDialoguePrompt;
           t.benchPrompt = benchPrompt;
+          t.captivePrompt = captivePrompt;
           t.crosshairTone = crosshairTone;
         }
         this.emitTelemetryIfChanged(this.telemetrySnap);
@@ -2338,6 +2368,66 @@ export class SanAndreasController {
       this.frameId = requestAnimationFrame(this.tick);
     }
   };
+
+  private findTieableCaptive(): PedActor | null {
+    const pmv = this.playerActor.movement;
+    if (pmv.wasted || pmv.ragdollState.active || pmv.activeLadder || pmv.sittingBenchId !== null) {
+      return null;
+    }
+    let best: PedActor | null = null;
+    let bestDist = 2.05;
+    for (let i = 0; i < this.npcActors.length; i++) {
+      const npc = this.npcActors[i];
+      if (
+        !npc.obeyingPlayer ||
+        npc.movement.wasted ||
+        npc.movement.ragdollState.active ||
+        npc.movement.activeLadder
+      ) {
+        continue;
+      }
+      const dx = pmv.pos.x - npc.movement.pos.x;
+      const dz = pmv.pos.z - npc.movement.pos.z;
+      const dy = Math.abs(pmv.pos.y - npc.movement.pos.y);
+      if (dy > 1.05) continue;
+      const dist = Math.hypot(dx, dz);
+      if (dist > 2.0 || dist < 0.15) continue;
+      const npcFwdX = Math.sin(npc.movement.currentRotation);
+      const npcFwdZ = Math.cos(npc.movement.currentRotation);
+      const dotBehind = (dx / dist) * npcFwdX + (dz / dist) * npcFwdZ;
+      if (dotBehind <= -0.15 && dist < bestDist) {
+        bestDist = dist;
+        best = npc;
+      }
+    }
+    return best;
+  }
+
+  private tryToggleTieCaptive(): boolean {
+    const target = this.findTieableCaptive();
+    if (!target) return false;
+    const nextTied = !target.handsTied;
+    target.setHandsTied(nextTied);
+    target.unwatchedCaptiveTimer = 0;
+    if (nextTied) {
+      target.say(
+        target.personality === 'nervous'
+          ? 'Easy with that rope!!'
+          : "Hey—don't tie my hands!!",
+        'scared',
+        2.3
+      );
+      this.spawnFloorImpact(
+        target.movement.pos.x,
+        target.movement.pos.y + 0.9,
+        target.movement.pos.z,
+        0.55
+      );
+    } else {
+      target.say('Alright... thanks for cutting me loose.', 'calm', 2.2);
+    }
+    return true;
+  }
 
   public dispose(): void {
     this.disposed = true;

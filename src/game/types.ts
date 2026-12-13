@@ -199,6 +199,7 @@ export interface HudTelemetry {
   rollJumpPrimed?: boolean;
   dialoguePrompt?: DialoguePromptTelemetry | null;
   benchPrompt?: { label: string; occupied: boolean } | null;
+  captivePrompt?: { targetId: string; targetName: string; label: string; tied: boolean } | null;
   crosshairTone?: 'neutral' | 'friendly' | 'hostile';
 }
 
@@ -306,6 +307,7 @@ export interface FightingDummy {
   getCombatTargetPoints?: (outHead: THREE.Vector3, outChest: THREE.Vector3) => void;
   getCombatBodyPartPoints?: (out: HitBodyPartPoints) => void;
   getActiveRagdoll?: () => ActiveHumanoidRagdoll | null;
+  isSeated?: () => boolean;
   applyExternalNudge?: (dx: number, dz: number, velX?: number, velZ?: number) => void;
   applySweeperHit?: (
     dirX: number,

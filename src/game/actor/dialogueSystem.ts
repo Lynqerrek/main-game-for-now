@@ -1948,10 +1948,10 @@ export function buildDialoguePrompt(
   const postFightExhausted =
     !isFriendlyHomie &&
     !targetFightingOther &&
-    target.postFightDefusesUsed >= 1 &&
+    target.postFightDefusesUsed >= 3 &&
     (target.aiMood === 'COMBAT' ||
       target.aiMood === 'CONFRONTING' ||
-      worldTime - target.lastHitByPlayerTime < 25.0);
+      worldTime - target.lastHitByPlayerTime < 12.0);
   const betrayed =
     !isFriendlyHomie &&
     !targetFightingOther &&
@@ -2034,18 +2034,23 @@ export function buildDialoguePrompt(
           9.5
         )
       : null;
-    const baseMoodLabel =
-      isFollowing && hasHandsUp
-        ? 'Following · Hands Up'
-        : isSitting && hasHandsUp
-        ? 'Sitting · Hands Up'
-        : isFollowing
-        ? 'Following'
+    const baseMoodLabel = target.handsTied
+      ? isFollowing
+        ? 'Following · Tied'
         : isSitting
-        ? 'Sitting'
-        : hasHandsUp
-        ? 'Hands Up'
-        : 'Obeying';
+        ? 'Sitting · Tied'
+        : 'Tied Up'
+      : isFollowing && hasHandsUp
+      ? 'Following · Hands Up'
+      : isSitting && hasHandsUp
+      ? 'Sitting · Hands Up'
+      : isFollowing
+      ? 'Following'
+      : isSitting
+      ? 'Sitting'
+      : hasHandsUp
+      ? 'Hands Up'
+      : 'Obeying';
     moodLabel = target.obeyUnderThreat
       ? baseMoodLabel === 'Obeying'
         ? 'Captive'
@@ -2069,9 +2074,9 @@ export function buildDialoguePrompt(
       {
         slot: 3,
         action: 'ORDER_HANDS_UP',
-        label: hasHandsUp ? 'Hands Down' : 'Hands Up',
+        label: target.handsTied ? 'Tied (Rope)' : hasHandsUp ? 'Hands Down' : 'Hands Up',
         keyHint: '3',
-        disabled: onCooldown,
+        disabled: onCooldown || target.handsTied,
       },
       {
         slot: 4,
@@ -2226,25 +2231,27 @@ function computeDefuseSuccessChance(
   const p = target.personality;
   let chance =
     p === 'nervous'
-      ? 0.92
+      ? 0.98
       : p === 'friendly'
-      ? 0.84
+      ? 0.96
       : p === 'stoic'
-      ? 0.68
+      ? 0.92
       : p === 'grumpy'
-      ? 0.50
-      : 0.42;
+      ? 0.86
+      : 0.82;
 
-  if (target.aiMood === 'COMBAT') chance -= 0.16;
-  if (target.groupId === 'ballas_crew') chance -= 0.18;
-  if (target.dialogueIrritation >= 55) chance -= 0.14;
-  if (isThirdPartyFight && target.dialogueRapport >= 0) chance += 0.12;
+  if (target.aiMood === 'COMBAT') chance -= 0.06;
+  if (target.groupId === 'rts_crew') chance -= 0.07;
+  if (target.dialogueIrritation >= 75) chance -= 0.06;
+  if (isThirdPartyFight && target.dialogueRapport >= 0) chance += 0.08;
   const hpRatio = target.movement.health / Math.max(1, target.movement.maxHealth);
-  if (hpRatio < 0.45) chance += 0.18;
-  if (player.settings.muscle >= 68) chance += 0.08;
-  if (target.dialogueDefuseCount >= 2 && target.aiMood === 'COMBAT') chance -= 0.12;
+  if (hpRatio < 0.55) chance += 0.12;
+  if (player.settings.muscle >= 64) chance += 0.08;
+  if (target.dialogueDefuseCount >= 1) {
+    chance += Math.min(0.22, target.dialogueDefuseCount * 0.11);
+  }
 
-  return THREE.MathUtils.clamp(chance, 0.22, 0.96);
+  return THREE.MathUtils.clamp(chance, 0.65, 0.99);
 }
 
 function triggerNearbyGroupReactions(
@@ -2364,7 +2371,7 @@ export function executePlayerDialogueAction(
   } else if (action === 'ORDER_HANDS_UP' && (target.obeyHandsUp || target.obeyOrder === 'HANDS_UP')) {
     spokenEntry = pickEntry(PLAYER_ORDER_TOGGLE_LINES.handsDown);
   } else if (action === 'DEFUSE' && targetFightingOther && !isFriendlyGroup) {
-    const useAllyIntervention = target.groupId !== 'ballas_crew' && target.dialogueRapport >= -10;
+    const useAllyIntervention = target.groupId !== 'rts_crew' && target.dialogueRapport >= -10;
     spokenEntry = pickEntry(
       useAllyIntervention ? PLAYER_THIRD_PARTY_DEFUSE_ALLY : PLAYER_THIRD_PARTY_DEFUSE_STRANGER
     );
@@ -2436,6 +2443,7 @@ export function executePlayerDialogueAction(
       target.obeyOrder = 'NONE';
       target.obeyMoveMode = 'NONE';
       target.obeyHandsUp = false;
+      target.setHandsTied(false);
       target.obeyUnderThreat = false;
       target.unwatchedCaptiveTimer = 0;
       target.obeyTimer = 0;
@@ -2535,24 +2543,34 @@ export function executePlayerDialogueAction(
         2.5
       );
     } else {
-      const nextHandsUp = !target.obeyHandsUp;
-      target.obeyHandsUp = nextHandsUp;
-      if (target.obeyMoveMode === 'NONE') {
-        target.obeyMoveMode = 'STAND';
+      if (target.handsTied) {
+        target.queueReply(
+          0.25,
+          "My hands are tied with rope—I can't raise them!",
+          'scared',
+          'NONE',
+          2.2
+        );
+      } else {
+        const nextHandsUp = !target.obeyHandsUp;
+        target.obeyHandsUp = nextHandsUp;
+        if (target.obeyMoveMode === 'NONE') {
+          target.obeyMoveMode = 'STAND';
+        }
+        const replyText = getCueReply(
+          p,
+          'ORDER_HANDS_UP',
+          nextHandsUp ? 'order_hands_up' : 'order_hands_down',
+          isTense
+        );
+        target.queueReply(
+          0.32,
+          replyText,
+          'scared',
+          nextHandsUp ? 'NONE' : 'CALM_PALMS',
+          2.5
+        );
       }
-      const replyText = getCueReply(
-        p,
-        'ORDER_HANDS_UP',
-        nextHandsUp ? 'order_hands_up' : 'order_hands_down',
-        isTense
-      );
-      target.queueReply(
-        0.32,
-        replyText,
-        'scared',
-        nextHandsUp ? 'NONE' : 'CALM_PALMS',
-        2.5
-      );
     }
 
     target.obeyOrder =
@@ -2581,8 +2599,8 @@ export function executePlayerDialogueAction(
     if (action === 'DEFUSE') {
       const ragPostFightExhausted =
         !isFriendlyGroup &&
-        target.postFightDefusesUsed >= 1 &&
-        (target.aiMood === 'COMBAT' || worldTime - target.lastHitByPlayerTime < 25.0);
+        target.postFightDefusesUsed >= 3 &&
+        (target.aiMood === 'COMBAT' || worldTime - target.lastHitByPlayerTime < 12.0);
       if (!isFriendlyGroup && (worldTime < target.betrayedTruceUntil || ragPostFightExhausted)) {
         target.queueReply(0.36, 'Get lost… cheap shot bastard…', 'hostile', 'NONE', 2.6);
         onApplyBrainOutcome(
@@ -2596,7 +2614,7 @@ export function executePlayerDialogueAction(
         !isFriendlyGroup &&
         (target.aiMood === 'COMBAT' ||
           target.aiMood === 'CONFRONTING' ||
-          (worldTime > 0 && worldTime - target.lastHitByPlayerTime < 25.0) ||
+          (worldTime > 0 && worldTime - target.lastHitByPlayerTime < 14.0) ||
           target.timesKnockedOut > 0);
       if (playerFoughtRag) {
         const ragChance = computeDefuseSuccessChance(player, target, isFriendlyGroup, false);
@@ -2617,7 +2635,7 @@ export function executePlayerDialogueAction(
           return;
         }
       }
-      target.dialogueIrritation = Math.max(0, target.dialogueIrritation - 40);
+      target.dialogueIrritation = Math.max(0, target.dialogueIrritation - 45);
       target.dialogueFear = Math.max(0, target.dialogueFear - 30);
       target.obeyingPlayer = false;
       target.obeyOrder = 'NONE';
@@ -2625,11 +2643,11 @@ export function executePlayerDialogueAction(
       target.combat.setAttackModeHeld(false);
       if (!isFriendlyGroup && playerFoughtRag) {
         target.postFightDefusesUsed++;
-        target.defusedAfterFightUntil = worldTime + 28.0;
-        target.truceWatchTimer = 28.0;
+        target.defusedAfterFightUntil = worldTime + 12.0;
+        target.truceWatchTimer = 12.0;
         outcome = {
           nextMood: 'WARY',
-          duration: 24.0,
+          duration: 12.0,
           statusLabel: 'WATCHING YOU',
           standDownTargetId: target.id,
         };
@@ -2814,10 +2832,10 @@ export function executePlayerDialogueAction(
     const postFightExhausted =
       !isFriendlyGroup &&
       !targetFightingOther &&
-      target.postFightDefusesUsed >= 1 &&
+      target.postFightDefusesUsed >= 3 &&
       (target.aiMood === 'COMBAT' ||
         target.aiMood === 'CONFRONTING' ||
-        worldTime - target.lastHitByPlayerTime < 25.0);
+        worldTime - target.lastHitByPlayerTime < 12.0);
     if (
       !isFriendlyGroup &&
       !targetFightingOther &&
@@ -2840,7 +2858,7 @@ export function executePlayerDialogueAction(
 
     target.dialogueDefuseCount++;
 
-    // Imperfect compliance check: proud/grumpy/angry fighters won't blindly listen every time
+    // Compliance check: forgiving enough that genuine peace attempts usually work
     const successChance = computeDefuseSuccessChance(
       player,
       target,
@@ -2850,7 +2868,7 @@ export function executePlayerDialogueAction(
     const obeys = Math.random() < successChance;
 
     if (!obeys) {
-      target.dialogueIrritation = THREE.MathUtils.clamp(target.dialogueIrritation + 10, 0, 100);
+      target.dialogueIrritation = THREE.MathUtils.clamp(target.dialogueIrritation + 6, 0, 100);
       const refusalPool = targetFightingOther ? REFUSAL_BREAKUP_LINES[p] : REFUSAL_DEFUSE_LINES[p];
       target.queueReply(
         0.34,
@@ -2874,18 +2892,18 @@ export function executePlayerDialogueAction(
     }
 
     const calmBonus =
-      p === 'friendly' ? 52 : p === 'nervous' ? 46 : p === 'stoic' ? 42 : p === 'grumpy' ? 32 : 30;
+      p === 'friendly' ? 56 : p === 'nervous' ? 50 : p === 'stoic' ? 46 : p === 'grumpy' ? 38 : 36;
     const playerFoughtTarget =
       !isFriendlyGroup &&
       !targetFightingOther &&
       (target.aiMood === 'COMBAT' ||
         target.aiMood === 'CONFRONTING' ||
-        (worldTime > 0 && worldTime - target.lastHitByPlayerTime < 25.0) ||
+        (worldTime > 0 && worldTime - target.lastHitByPlayerTime < 14.0) ||
         (target.timesKnockedOut > 0 && target.postKoPeaceTimer > 0));
 
     target.dialogueIrritation = Math.max(0, target.dialogueIrritation - calmBonus);
     target.dialogueFear = Math.max(0, target.dialogueFear - 38);
-    target.dialogueRapport = THREE.MathUtils.clamp(target.dialogueRapport + 12, -100, 100);
+    target.dialogueRapport = THREE.MathUtils.clamp(target.dialogueRapport + 14, -100, 100);
     target.losingDefuseAttempted = false;
     target.obeyingPlayer = false;
     target.obeyOrder = 'NONE';
@@ -2920,11 +2938,11 @@ export function executePlayerDialogueAction(
       clearReputationLinksForTarget(reputation, target.id);
       if (playerFoughtTarget) {
         target.postFightDefusesUsed++;
-        target.defusedAfterFightUntil = worldTime + 28.0;
-        target.truceWatchTimer = 28.0;
+        target.defusedAfterFightUntil = worldTime + 12.0;
+        target.truceWatchTimer = 12.0;
         outcome = {
           nextMood: 'WARY',
-          duration: 24.0,
+          duration: 12.0,
           statusLabel: 'WATCHING YOU',
           standDownTargetId: target.id,
         };
@@ -2986,6 +3004,7 @@ export function executePlayerDialogueAction(
     target.obeyOrder = 'NONE';
     target.obeyMoveMode = 'NONE';
     target.obeyHandsUp = false;
+    target.setHandsTied(false);
     target.obeyUnderThreat = false;
     target.unwatchedCaptiveTimer = 0;
     target.obeyTimer = 0;
@@ -3215,7 +3234,7 @@ export function stepAutonomousNpcSocialAndCombat(
     if (!winnerBrain || winnerBrain.actor.movement.wasted) continue;
     const w = winnerBrain.actor;
     if (w.aiMood === 'COMBAT' && w.aiTargetActorId === loser.id) {
-      const forgiveChance = w.groupId === 'ballas_crew' ? 0.52 : 0.84;
+      const forgiveChance = w.groupId === 'rts_crew' ? 0.72 : 0.90;
       if (Math.random() < forgiveChance) {
         winnerBrain.standDownFromTarget(loser.id, worldTime, false);
         if (w.bubbleTimer <= 0) {
@@ -3293,7 +3312,7 @@ export function stepAutonomousNpcSocialAndCombat(
         if (
           nearestFighter.role !== 'player' &&
           nearestFighter.aiMood === 'CONFRONTING' &&
-          nearestFighter.groupId !== 'ballas_crew' &&
+          nearestFighter.groupId !== 'rts_crew' &&
           Math.random() < 0.45
         ) {
           const fBrain = brains.find((x) => x.actor === nearestFighter);
@@ -3348,8 +3367,8 @@ export function stepAutonomousNpcSocialAndCombat(
 
       paired = true;
       const rivalCrews =
-        (a.groupId === 'player_grove' && b.groupId === 'ballas_crew') ||
-        (a.groupId === 'ballas_crew' && b.groupId === 'player_grove');
+        (a.groupId === 'player_lks' && b.groupId === 'rts_crew') ||
+        (a.groupId === 'rts_crew' && b.groupId === 'player_lks');
 
       a.ambientChatCooldown = 12 + Math.random() * 11;
       b.ambientChatCooldown = 12 + Math.random() * 11;

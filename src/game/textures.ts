@@ -95,6 +95,17 @@ export interface ProceduralTextureSet {
   pelvisDenim: THREE.CanvasTexture;
   denimBump: THREE.CanvasTexture;
   blackTank: THREE.CanvasTexture;
+  lksBlackTank: THREE.CanvasTexture;
+  lksWhiteTank: THREE.CanvasTexture;
+  lksAbdomenTank: THREE.CanvasTexture;
+  lksSleeve: THREE.CanvasTexture;
+  rtsRedTank: THREE.CanvasTexture;
+  rtsAbdomenTank: THREE.CanvasTexture;
+  rtsSleeve: THREE.CanvasTexture;
+  rtsGraffiti1: THREE.CanvasTexture;
+  rtsGraffiti2: THREE.CanvasTexture;
+  lksGraffiti1: THREE.CanvasTexture;
+  lksGraffiti2: THREE.CanvasTexture;
   abdomenTank: THREE.CanvasTexture;
   teeSleeve: THREE.CanvasTexture;
   sleeveBump: THREE.CanvasTexture;
@@ -313,91 +324,279 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
   denBCtx.fillRect(0, 490, 512, 16);
   const denimBump = bump(denBC);
 
-  // 8. Heavyweight Crewneck Tee Upper Torso
-  const [tankC, tankCtx] = makeCanvas(512, 512, '#1d2026');
-  drawKnit(tankCtx, 512, 512, 'rgba(255,255,255,0.022)', 'rgba(0,0,0,0.08)', 48, 'rgba(255,255,255,0.024)', 'rgba(0,0,0,0.075)');
-  linGrad(tankCtx, 0, 0, 0, 512, [[0, 'rgba(255,255,255,0.045)'], [0.55, 'rgba(0,0,0,0.05)'], [1, 'rgba(0,0,0,0.24)']], 0, 0, 512, 512);
-  linGrad(tankCtx, 246, 165, 266, 165, [[0, 'rgba(0,0,0,0)'], [0.5, 'rgba(0,0,0,0.34)'], [1, 'rgba(0,0,0,0)']], 244, 175, 24, 165);
-  for (const px of [214, 298]) {
-    radGrad(tankCtx, px, 232, 6, 42, [[0, 'rgba(255,255,255,0.06)'], [1, 'rgba(255,255,255,0)']], px - 44, 188, 88, 88);
-    radGrad(tankCtx, px, 286, 6, 48, [[0, 'rgba(0,0,0,0.34)'], [1, 'rgba(0,0,0,0)']], px - 50, 236, 100, 96);
-  }
-  for (const ax of [128, 384]) {
-    tankCtx.fillStyle = 'rgba(0,0,0,0.28)';
-    tankCtx.fillRect(ax - 2, 110, 4, 402);
-    tankCtx.setLineDash([4, 3]);
-    tankCtx.strokeStyle = '#323640';
-    tankCtx.lineWidth = 1.5;
-    tankCtx.beginPath();
-    tankCtx.moveTo(ax - 26, 68);
-    tankCtx.quadraticCurveTo(ax, 198, ax + 26, 68);
-    tankCtx.stroke();
-    tankCtx.setLineDash([]);
-  }
-  const collarYAt = (x: number) => 28 + 38 * Math.exp(-Math.pow((x - 256) / 62, 2));
-  tankCtx.fillStyle = '#865439';
-  tankCtx.beginPath();
-  tankCtx.moveTo(0, 0);
-  tankCtx.lineTo(512, 0);
-  for (let x = 512; x >= 0; x -= 8) tankCtx.lineTo(x, collarYAt(x));
-  tankCtx.closePath();
-  tankCtx.fill();
-
-  tankCtx.fillStyle = '#292c35';
-  tankCtx.beginPath();
-  for (let x = 0; x <= 512; x += 8) {
-    if (x === 0) tankCtx.moveTo(x, collarYAt(x));
-    else tankCtx.lineTo(x, collarYAt(x));
-  }
-  for (let x = 512; x >= 0; x -= 8) tankCtx.lineTo(x, collarYAt(x) + 18);
-  tankCtx.closePath();
-  tankCtx.fill();
-
-  tankCtx.fillStyle = 'rgba(0,0,0,0.28)';
-  for (let x = 0; x < 512; x += 5) tankCtx.fillRect(x, collarYAt(x) + 1, 2, 16);
-  tankCtx.setLineDash([5, 3]);
-  tankCtx.strokeStyle = '#3c404c';
-  tankCtx.lineWidth = 1.5;
-  tankCtx.beginPath();
-  for (let x = 0; x <= 512; x += 8) {
-    if (x === 0) tankCtx.moveTo(x, collarYAt(x) + 21);
-    else tankCtx.lineTo(x, collarYAt(x) + 21);
-  }
-  tankCtx.stroke();
-  tankCtx.setLineDash([]);
-  const blackTank = makeTex(tankC, aniso);
-
-  // 8b. Lower Crewneck Tee + Bottom Hem
-  const [abC, abCtx] = makeCanvas(512, 512, '#1d2026');
-  drawKnit(abCtx, 512, 512, 'rgba(255,255,255,0.022)', 'rgba(0,0,0,0.08)', 0, 'rgba(255,255,255,0.02)', 'rgba(0,0,0,0.07)');
-  linGrad(abCtx, 0, 0, 0, 512, [[0, 'rgba(0,0,0,0.06)'], [0.75, 'rgba(0,0,0,0.14)'], [1, 'rgba(0,0,0,0.34)']], 0, 0, 512, 512);
-  abCtx.fillStyle = 'rgba(0,0,0,0.28)';
-  for (const sx of [128, 384]) abCtx.fillRect(sx - 2, 0, 4, 452);
-  linGrad(abCtx, 246, 0, 266, 0, [[0, 'rgba(0,0,0,0)'], [0.5, 'rgba(0,0,0,0.32)'], [1, 'rgba(0,0,0,0)']], 245, 36, 22, 410);
-  for (const rowY of [118, 228, 342]) {
-    for (const side of [-1, 1]) {
-      const cx = 256 + side * 26;
-      radGrad(abCtx, cx, rowY - 8, 3, 26, [[0, 'rgba(255,255,255,0.055)'], [1, 'rgba(255,255,255,0)']], cx - 28, rowY - 30, 56, 60);
+  // 8. Heavyweight Crewneck Tee Upper Torso (supports plain & club-branded prints)
+  const buildCrewChestTex = (
+    baseHex: string,
+    ribHex: string,
+    stitchHex: string,
+    clubPrint?: {
+      text: string;
+      textColor: string;
+      outlineColor: string;
+      accentColor: string;
+      bandColor?: string;
+      bandBorderColor?: string;
+      skinTone?: string;
     }
-    abCtx.fillStyle = 'rgba(0,0,0,0.18)';
-    abCtx.fillRect(216, rowY + 34, 80, 6);
-  }
-  abCtx.fillStyle = '#242730';
-  abCtx.fillRect(0, 450, 512, 62);
-  dashLines(abCtx, [6, 3], '#3c404c', 2, [[0, 456, 512, 456], [0, 463, 512, 463]]);
-  const abdomenTank = makeTex(abC, aniso);
+  ): THREE.CanvasTexture => {
+    const [tc, tctx] = makeCanvas(512, 512, baseHex);
+    const isLight = baseHex.toLowerCase().startsWith('#e') || baseHex.toLowerCase().startsWith('#f');
+    drawKnit(
+      tctx,
+      512,
+      512,
+      isLight ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.022)',
+      isLight ? 'rgba(0,0,0,0.045)' : 'rgba(0,0,0,0.08)',
+      48,
+      isLight ? 'rgba(255,255,255,0.18)' : 'rgba(255,255,255,0.024)',
+      isLight ? 'rgba(0,0,0,0.04)' : 'rgba(0,0,0,0.075)'
+    );
+    if (clubPrint?.bandColor) {
+      tctx.fillStyle = clubPrint.bandColor;
+      tctx.fillRect(0, 294, 512, 74);
+      if (clubPrint.bandBorderColor) {
+        tctx.fillStyle = clubPrint.bandBorderColor;
+        tctx.fillRect(0, 286, 512, 8);
+        tctx.fillRect(0, 368, 512, 8);
+      }
+    }
+    linGrad(
+      tctx,
+      0,
+      0,
+      0,
+      512,
+      [
+        [0, isLight ? 'rgba(255,255,255,0.14)' : 'rgba(255,255,255,0.045)'],
+        [0.55, 'rgba(0,0,0,0.05)'],
+        [1, 'rgba(0,0,0,0.20)'],
+      ],
+      0,
+      0,
+      512,
+      512
+    );
+    linGrad(
+      tctx,
+      246,
+      165,
+      266,
+      165,
+      [
+        [0, 'rgba(0,0,0,0)'],
+        [0.5, isLight ? 'rgba(0,0,0,0.12)' : 'rgba(0,0,0,0.34)'],
+        [1, 'rgba(0,0,0,0)'],
+      ],
+      244,
+      175,
+      24,
+      165
+    );
+    for (const px of [214, 298]) {
+      radGrad(
+        tctx,
+        px,
+        232,
+        6,
+        42,
+        [
+          [0, isLight ? 'rgba(255,255,255,0.18)' : 'rgba(255,255,255,0.06)'],
+          [1, 'rgba(255,255,255,0)'],
+        ],
+        px - 44,
+        188,
+        88,
+        88
+      );
+      radGrad(
+        tctx,
+        px,
+        286,
+        6,
+        48,
+        [
+          [0, isLight ? 'rgba(0,0,0,0.14)' : 'rgba(0,0,0,0.34)'],
+          [1, 'rgba(0,0,0,0)'],
+        ],
+        px - 50,
+        236,
+        100,
+        96
+      );
+    }
+    for (const ax of [128, 384]) {
+      tctx.fillStyle = isLight ? 'rgba(0,0,0,0.12)' : 'rgba(0,0,0,0.28)';
+      tctx.fillRect(ax - 2, 110, 4, 402);
+      tctx.setLineDash([4, 3]);
+      tctx.strokeStyle = stitchHex;
+      tctx.lineWidth = 1.5;
+      tctx.beginPath();
+      tctx.moveTo(ax - 26, 68);
+      tctx.quadraticCurveTo(ax, 198, ax + 26, 68);
+      tctx.stroke();
+      tctx.setLineDash([]);
+    }
+    const collarYAt = (x: number) => 28 + 38 * Math.exp(-Math.pow((x - 256) / 62, 2));
+    tctx.fillStyle = clubPrint?.skinTone ?? '#865439';
+    tctx.beginPath();
+    tctx.moveTo(0, 0);
+    tctx.lineTo(512, 0);
+    for (let x = 512; x >= 0; x -= 8) tctx.lineTo(x, collarYAt(x));
+    tctx.closePath();
+    tctx.fill();
+
+    tctx.fillStyle = ribHex;
+    tctx.beginPath();
+    for (let x = 0; x <= 512; x += 8) {
+      if (x === 0) tctx.moveTo(x, collarYAt(x));
+      else tctx.lineTo(x, collarYAt(x));
+    }
+    for (let x = 512; x >= 0; x -= 8) tctx.lineTo(x, collarYAt(x) + 18);
+    tctx.closePath();
+    tctx.fill();
+
+    tctx.fillStyle = isLight ? 'rgba(0,0,0,0.14)' : 'rgba(0,0,0,0.28)';
+    for (let x = 0; x < 512; x += 5) tctx.fillRect(x, collarYAt(x) + 1, 2, 16);
+    tctx.setLineDash([5, 3]);
+    tctx.strokeStyle = stitchHex;
+    tctx.lineWidth = 1.5;
+    tctx.beginPath();
+    for (let x = 0; x <= 512; x += 8) {
+      if (x === 0) tctx.moveTo(x, collarYAt(x) + 21);
+      else tctx.lineTo(x, collarYAt(x) + 21);
+    }
+    tctx.stroke();
+    tctx.setLineDash([]);
+
+    if (clubPrint) {
+      const drawWordmark = (cx: number, cy: number, fontSize: number, withStripe: boolean) => {
+        tctx.save();
+        tctx.translate(cx, cy);
+        tctx.scale(0.42, 1.0);
+        tctx.font = `800 ${fontSize}px "Plus Jakarta Sans", Arial, sans-serif`;
+        tctx.textAlign = 'center';
+        tctx.textBaseline = 'middle';
+        tctx.lineJoin = 'round';
+        tctx.lineWidth = Math.max(5, Math.round(fontSize * 0.1));
+        tctx.strokeStyle = clubPrint.outlineColor;
+        tctx.strokeText(clubPrint.text, 0, 0);
+        tctx.fillStyle = clubPrint.textColor;
+        tctx.fillText(clubPrint.text, 0, 0);
+        if (withStripe) {
+          const barW = Math.round(fontSize * 1.9);
+          tctx.fillStyle = clubPrint.accentColor;
+          tctx.fillRect(-barW * 0.5, fontSize * 0.44, barW, Math.round(fontSize * 0.13));
+        }
+        tctx.restore();
+      };
+
+      drawWordmark(256, 206, 114, true);
+      drawWordmark(0, 188, 92, true);
+      drawWordmark(512, 188, 92, true);
+    }
+
+    return makeTex(tc, aniso);
+  };
+
+  const blackTank = buildCrewChestTex('#1d2026', '#292c35', '#3c404c');
+  const lksBlackTank = buildCrewChestTex('#1d2026', '#292c35', '#3c404c', {
+    text: 'ŁKS',
+    textColor: '#f8fafc',
+    outlineColor: '#090a0d',
+    accentColor: '#d61f26',
+    skinTone: '#865439',
+  });
+  // ŁKS Łódź: Biało-Czerwono-Biali (crisp white jersey, red club sash/trim & red collar rib)
+  const lksWhiteTank = buildCrewChestTex('#f4f4f6', '#d61f26', '#cbd5e1', {
+    text: 'ŁKS',
+    textColor: '#d61f26',
+    outlineColor: '#18181b',
+    accentColor: '#d61f26',
+    bandColor: '#d61f26',
+    bandBorderColor: '#18181b',
+    skinTone: '#9b6b4c',
+  });
+  // RTS / Widzew Łódź: Czerwono-Biało-Czerwoni (crimson red jersey, crisp white sash & white collar rib)
+  const rtsRedTank = buildCrewChestTex('#c8102e', '#f8fafc', '#fecdd3', {
+    text: 'RTS',
+    textColor: '#ffffff',
+    outlineColor: '#18181b',
+    accentColor: '#ffffff',
+    bandColor: '#ffffff',
+    bandBorderColor: '#7f1d1d',
+    skinTone: '#9c6b4d',
+  });
+
+  // 8b. Lower Crewneck Tee + Bottom Hem (plain & club stripe variants)
+  const buildAbdomenTex = (baseHex: string, hemHex: string, stripeHex?: string, stripeBorder?: string): THREE.CanvasTexture => {
+    const [abC, abCtx] = makeCanvas(512, 512, baseHex);
+    const isLight = baseHex.toLowerCase().startsWith('#e') || baseHex.toLowerCase().startsWith('#f');
+    drawKnit(
+      abCtx,
+      512,
+      512,
+      isLight ? 'rgba(255,255,255,0.2)' : 'rgba(255,255,255,0.022)',
+      isLight ? 'rgba(0,0,0,0.045)' : 'rgba(0,0,0,0.08)',
+      0,
+      isLight ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.02)',
+      isLight ? 'rgba(0,0,0,0.04)' : 'rgba(0,0,0,0.07)'
+    );
+    if (stripeHex) {
+      abCtx.fillStyle = stripeHex;
+      abCtx.fillRect(0, 140, 512, 68);
+      if (stripeBorder) {
+        abCtx.fillStyle = stripeBorder;
+        abCtx.fillRect(0, 134, 512, 6);
+        abCtx.fillRect(0, 208, 512, 6);
+      }
+    }
+    linGrad(abCtx, 0, 0, 0, 512, [[0, 'rgba(0,0,0,0.06)'], [0.75, 'rgba(0,0,0,0.12)'], [1, 'rgba(0,0,0,0.28)']], 0, 0, 512, 512);
+    abCtx.fillStyle = isLight ? 'rgba(0,0,0,0.12)' : 'rgba(0,0,0,0.28)';
+    for (const sx of [128, 384]) abCtx.fillRect(sx - 2, 0, 4, 452);
+    linGrad(abCtx, 246, 0, 266, 0, [[0, 'rgba(0,0,0,0)'], [0.5, isLight ? 'rgba(0,0,0,0.12)' : 'rgba(0,0,0,0.32)'], [1, 'rgba(0,0,0,0)']], 245, 36, 22, 410);
+    for (const rowY of [118, 228, 342]) {
+      for (const side of [-1, 1]) {
+        const cx = 256 + side * 26;
+        radGrad(abCtx, cx, rowY - 8, 3, 26, [[0, isLight ? 'rgba(255,255,255,0.18)' : 'rgba(255,255,255,0.055)'], [1, 'rgba(255,255,255,0)']], cx - 28, rowY - 30, 56, 60);
+      }
+      abCtx.fillStyle = isLight ? 'rgba(0,0,0,0.09)' : 'rgba(0,0,0,0.18)';
+      abCtx.fillRect(216, rowY + 34, 80, 6);
+    }
+    abCtx.fillStyle = hemHex;
+    abCtx.fillRect(0, 446, 512, 66);
+    dashLines(abCtx, [6, 3], isLight ? '#94a3b8' : '#3c404c', 2, [[0, 456, 512, 456], [0, 463, 512, 463]]);
+    return makeTex(abC, aniso);
+  };
+  const abdomenTank = buildAbdomenTex('#1d2026', '#242730');
+  const lksAbdomenTank = buildAbdomenTex('#f4f4f6', '#d61f26', '#d61f26', '#18181b');
+  const rtsAbdomenTank = buildAbdomenTex('#c8102e', '#f8fafc', '#ffffff', '#7f1d1d');
 
   // 8b-2. Short-Sleeve Jersey & Bump
-  const [slvC, slvCtx] = makeCanvas(256, 256, '#1d2026');
-  drawKnit(slvCtx, 256, 256, 'rgba(255,255,255,0.024)', 'rgba(0,0,0,0.085)', 0, 'rgba(255,255,255,0.02)', 'rgba(0,0,0,0.075)');
-  slvCtx.fillStyle = 'rgba(0,0,0,0.22)';
-  slvCtx.fillRect(126, 68, 4, 140);
-  slvCtx.fillStyle = '#111216';
-  slvCtx.fillRect(0, 200, 256, 56);
-  slvCtx.fillStyle = '#242730';
-  slvCtx.fillRect(0, 174, 256, 26);
-  dashLines(slvCtx, [5, 3], '#3e434f', 1.6, [[0, 178, 256, 178], [0, 184, 256, 184]]);
-  const teeSleeve = makeTex(slvC, aniso);
+  const buildSleeveTex = (baseHex: string, cuffHex: string, trimHex: string): THREE.CanvasTexture => {
+    const [slvC, slvCtx] = makeCanvas(256, 256, baseHex);
+    const isLight = baseHex.toLowerCase().startsWith('#e') || baseHex.toLowerCase().startsWith('#f');
+    drawKnit(
+      slvCtx,
+      256,
+      256,
+      isLight ? 'rgba(255,255,255,0.2)' : 'rgba(255,255,255,0.024)',
+      isLight ? 'rgba(0,0,0,0.045)' : 'rgba(0,0,0,0.085)',
+      0,
+      isLight ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.02)',
+      isLight ? 'rgba(0,0,0,0.04)' : 'rgba(0,0,0,0.075)'
+    );
+    slvCtx.fillStyle = isLight ? 'rgba(0,0,0,0.1)' : 'rgba(0,0,0,0.22)';
+    slvCtx.fillRect(126, 68, 4, 140);
+    slvCtx.fillStyle = '#111216';
+    slvCtx.fillRect(0, 200, 256, 56);
+    slvCtx.fillStyle = cuffHex;
+    slvCtx.fillRect(0, 170, 256, 30);
+    dashLines(slvCtx, [5, 3], trimHex, 1.6, [[0, 176, 256, 176], [0, 184, 256, 184]]);
+    return makeTex(slvC, aniso);
+  };
+  const teeSleeve = buildSleeveTex('#1d2026', '#242730', '#3e434f');
+  const lksSleeve = buildSleeveTex('#f4f4f6', '#d61f26', '#ffffff');
+  const rtsSleeve = buildSleeveTex('#c8102e', '#f8fafc', '#c8102e');
 
   const [slvBC, slvBCtx] = makeCanvas(256, 256, '#808080');
   for (let y = 0; y < 256; y += 3) {
@@ -626,6 +825,154 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
   contactShadow.colorSpace = THREE.SRGBColorSpace;
   contactShadow.needsUpdate = true;
 
+  // 14. Street-Art Gang Graffiti Wall Murals (1024x512, 2:1 aspect for RTS North & ŁKS South)
+  const buildGraffitiWallTex = (
+    wallHex: string,
+    mainTag: string,
+    subTag: string,
+    primaryHex: string,
+    secondaryHex: string,
+    accentHex: string,
+    seed: number
+  ): THREE.CanvasTexture => {
+    const [gc, gctx] = makeCanvas(1024, 512, wallHex);
+    // Subtle brick / concrete panel noise & mortar lines
+    for (let y = 0; y < 512; y += 32) {
+      gctx.fillStyle = 'rgba(0,0,0,0.14)';
+      gctx.fillRect(0, y, 1024, 2);
+      const offset = ((y / 32) % 2) * 48;
+      for (let x = offset; x < 1024; x += 96) {
+        gctx.fillRect(x, y, 2, 32);
+      }
+    }
+    for (let i = 0; i < 4200; i++) {
+      gctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.028)' : 'rgba(0,0,0,0.05)';
+      gctx.fillRect(((i * 97 + seed * 31) % 1024), ((i * 53 + seed * 17) % 512), 3, 3);
+    }
+
+    // Club tri-band spray streak across the wall
+    gctx.fillStyle = primaryHex;
+    gctx.globalAlpha = 0.24;
+    gctx.fillRect(0, 195, 1024, 42);
+    gctx.fillStyle = secondaryHex;
+    gctx.fillRect(0, 237, 1024, 38);
+    gctx.fillStyle = primaryHex;
+    gctx.fillRect(0, 275, 1024, 42);
+    gctx.globalAlpha = 1;
+
+    // Spray-paint halo behind main wordmark
+    radGrad(
+      gctx,
+      512,
+      238,
+      30,
+      360,
+      [
+        [0, accentHex],
+        [0.55, 'rgba(0,0,0,0.22)'],
+        [1, 'rgba(0,0,0,0)'],
+      ],
+      110,
+      30,
+      804,
+      420
+    );
+
+    // Paint splatters & drips
+    for (let s = 0; s < 55; s++) {
+      const sx = 120 + ((s * 173 + seed * 41) % 780);
+      const sy = 90 + ((s * 89 + seed * 29) % 310);
+      const sr = 2 + (s % 6);
+      gctx.fillStyle = s % 3 === 0 ? primaryHex : s % 3 === 1 ? secondaryHex : '#141417';
+      gctx.globalAlpha = 0.72;
+      gctx.beginPath();
+      gctx.arc(sx, sy, sr, 0, Math.PI * 2);
+      gctx.fill();
+      if (s % 4 === 0) {
+        gctx.fillRect(sx - 1.5, sy, 3, 28 + (s % 42));
+      }
+    }
+    gctx.globalAlpha = 1;
+
+    // Slanted street tag main lettering
+    gctx.save();
+    gctx.translate(512, 232);
+    gctx.transform(1, -0.05, -0.14, 1, 0, 0);
+    gctx.font = '900 184px "Plus Jakarta Sans", Arial, sans-serif';
+    gctx.textAlign = 'center';
+    gctx.textBaseline = 'middle';
+    gctx.lineJoin = 'round';
+    // Drop shadow
+    gctx.fillStyle = 'rgba(0,0,0,0.78)';
+    gctx.fillText(mainTag, 12, 14);
+    // Thick black street outline
+    gctx.lineWidth = 24;
+    gctx.strokeStyle = '#0e0e11';
+    gctx.strokeText(mainTag, 0, 0);
+    // Secondary color inner rim
+    gctx.lineWidth = 9;
+    gctx.strokeStyle = secondaryHex;
+    gctx.strokeText(mainTag, 0, 0);
+    // Primary fill
+    gctx.fillStyle = primaryHex;
+    gctx.fillText(mainTag, 0, 0);
+    gctx.restore();
+
+    // Subtitle / year stencil tag
+    gctx.save();
+    gctx.translate(512, 376);
+    gctx.font = '800 56px "JetBrains Mono", monospace';
+    gctx.textAlign = 'center';
+    gctx.textBaseline = 'middle';
+    gctx.lineWidth = 10;
+    gctx.strokeStyle = '#0d0d10';
+    gctx.strokeText(subTag, 0, 0);
+    gctx.fillStyle = secondaryHex;
+    gctx.fillText(subTag, 0, 0);
+    gctx.restore();
+
+    // Bottom weathering
+    linGrad(gctx, 0, 400, 0, 512, [[0, 'rgba(0,0,0,0)'], [1, 'rgba(12,11,10,0.45)']], 0, 400, 1024, 112);
+    return makeTex(gc, aniso, 1, 1, true, THREE.ClampToEdgeWrapping);
+  };
+
+  const rtsGraffiti1 = buildGraffitiWallTex(
+    '#856f5d',
+    'RTS',
+    'WIDZEW · 1910',
+    '#d61f26',
+    '#f8fafc',
+    'rgba(214,31,38,0.45)',
+    11
+  );
+  const rtsGraffiti2 = buildGraffitiWallTex(
+    '#7c6858',
+    'RTS CREW',
+    'CZERWONO-BIAŁO-CZERWONI',
+    '#f8fafc',
+    '#d61f26',
+    'rgba(248,250,252,0.38)',
+    23
+  );
+  const lksGraffiti1 = buildGraffitiWallTex(
+    '#867464',
+    'ŁKS',
+    'ŁÓDŹ · 1908',
+    '#f8fafc',
+    '#d61f26',
+    'rgba(248,250,252,0.42)',
+    37
+  );
+  const lksGraffiti2 = buildGraffitiWallTex(
+    '#7d6c5d',
+    'ŁKS 1908',
+    'BIAŁO-CZERWONO-BIALI',
+    '#d61f26',
+    '#f8fafc',
+    'rgba(214,31,38,0.40)',
+    49
+  );
+
   const set = {
     asphalt,
     concrete,
@@ -638,6 +985,17 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     pelvisDenim,
     denimBump,
     blackTank,
+    lksBlackTank,
+    lksWhiteTank,
+    lksAbdomenTank,
+    lksSleeve,
+    rtsRedTank,
+    rtsAbdomenTank,
+    rtsSleeve,
+    rtsGraffiti1,
+    rtsGraffiti2,
+    lksGraffiti1,
+    lksGraffiti2,
     abdomenTank,
     teeSleeve,
     sleeveBump,

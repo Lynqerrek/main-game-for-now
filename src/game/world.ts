@@ -660,7 +660,9 @@ export function createSanAndreasWorld(
     };
 
     addLocalCol(-benchW * 0.5, benchW * 0.5, 0, seatH, -0.24, 0.20, true);
-    addLocalCol(-benchW * 0.5, benchW * 0.5, seatH, seatH + 0.44, -0.29, -0.18, false);
+    addLocalCol(-benchW * 0.5, benchW * 0.5, seatH, seatH + 0.46, -0.30, -0.17, false);
+    addLocalCol(-benchW * 0.5, -benchW * 0.5 + 0.08, seatH, seatH + 0.20, -0.24, 0.20, false);
+    addLocalCol(benchW * 0.5 - 0.08, benchW * 0.5, seatH, seatH + 0.20, -0.24, 0.20, false);
 
     const seats = [-0.42, 0.42].map((lx) => {
       const [worldX, worldZ] = toWorldXZ(lx, 0.05);
@@ -692,6 +694,195 @@ export function createSanAndreasWorld(
   addParkBench('bench_north_3', 12.5, 0.14, -10.6, 0);
   addParkBench('bench_south_1', -17.5, 0.14, 10.6, Math.PI);
   addParkBench('bench_south_2', 4.0, 0.14, 10.6, Math.PI);
+
+  // 17. Two-Sided Turf Split (North z < 0 = RTS | South z > 0 = ŁKS), Urban Buildings & Gang Graffiti
+  const rtsRedMat = mat({ color: 0xc8102e, roughness: 0.72, metalness: 0.04 });
+  const lksRedMat = mat({ color: 0xd61f26, roughness: 0.72, metalness: 0.04 });
+  const clubWhiteMat = mat({ color: 0xf4f4f6, roughness: 0.76, metalness: 0.02 });
+  const stuccoMat = mat({ map: textures.stucco, color: 0xd4c2a8, roughness: 0.88, metalness: 0.02 });
+  const warmPlasterMat = mat({ map: textures.stucco, color: 0xc29e82, roughness: 0.9, metalness: 0.02 });
+  const roofTrimMat = mat({ color: 0x2c3038, roughness: 0.76, metalness: 0.18 });
+  const glassDarkMat = mat({ color: 0x1c2733, roughness: 0.22, metalness: 0.65 });
+  const dumpsterGreenMat = mat({ color: 0x2b4a3a, roughness: 0.68, metalness: 0.25 });
+  const hydrantRedMat = mat({ color: 0xb91c1c, roughness: 0.48, metalness: 0.28 });
+  const planterSoilMat = mat({ color: 0x3b2d22, roughness: 0.96 });
+  const lampGlowMat = mat({ color: 0xfff1c9, emissive: 0xffd98a, emissiveIntensity: 0.65, roughness: 0.3 });
+
+  const rtsMuralMat1 = mat({ map: textures.rtsGraffiti1, roughness: 0.86, metalness: 0.02, ...polyOffset });
+  const rtsMuralMat2 = mat({ map: textures.rtsGraffiti2, roughness: 0.86, metalness: 0.02, ...polyOffset });
+  const lksMuralMat1 = mat({ map: textures.lksGraffiti1, roughness: 0.86, metalness: 0.02, ...polyOffset });
+  const lksMuralMat2 = mat({ map: textures.lksGraffiti2, roughness: 0.86, metalness: 0.02, ...polyOffset });
+
+  // 17a. Crosswalk Zebra Stripes & Turf Curb Split
+  const crosswalkGeo = sharedGeo('crosswalk_bar', () => new THREE.PlaneGeometry(1.75, 0.56));
+  for (const cx of [-16.5, -0.5]) {
+    for (let cz = -4.5; cz <= 4.5; cz += 1.28) {
+      addMesh(crosswalkGeo, paintWhiteMat, group, cx, 0.046, cz, false, true, -Math.PI / 2);
+    }
+  }
+  const curbStripeGeo = sharedGeo('curb_stripe', () => new THREE.BoxGeometry(2.2, 0.05, 0.28));
+  for (let cx = -44; cx <= 19; cx += 2.2) {
+    const idx = Math.round((cx + 44) / 2.2);
+    // North curb (RTS: Red-White-Red)
+    addMesh(curbStripeGeo, idx % 3 === 1 ? clubWhiteMat : rtsRedMat, group, cx, 0.138, -5.64, false, true);
+    // South curb (ŁKS: White-Red-White)
+    addMesh(curbStripeGeo, idx % 3 === 1 ? lksRedMat : clubWhiteMat, group, cx, 0.138, 5.64, false, true);
+  }
+
+  // 17b. Urban Buildings with Doors, Windows, Rooftop Units & Gang Graffiti Murals
+  const buildUrbanBuilding = (
+    bx: number,
+    baseY: number,
+    bz: number,
+    w: number,
+    h: number,
+    d: number,
+    wallMat: THREE.Material,
+    faceDir: 1 | -1, // 1 = faces +Z (North side facing street), -1 = faces -Z (South side facing street)
+    muralMat: THREE.Material,
+    awningMat: THREE.Material
+  ) => {
+    addBoxCollider(bx, baseY, bz, w, h, d, wallMat, true, 'concrete');
+    // Roof parapet trim
+    addMesh(new THREE.BoxGeometry(w + 0.16, 0.24, d + 0.16), roofTrimMat, group, bx, baseY + h + 0.08, bz, true, true);
+    // Rooftop AC vent unit
+    addBoxCollider(bx - w * 0.2, baseY + h + 0.12, bz, 1.3, 0.72, 1.1, steelMat, true, 'concrete');
+
+    const frontZ = bz + faceDir * (d * 0.5 + 0.02);
+    // Upper-story window row
+    const winW = Math.min(1.15, w * 0.16);
+    for (const wxOff of [-w * 0.28, 0, w * 0.28]) {
+      addMesh(new THREE.BoxGeometry(winW, 1.15, 0.08), glassDarkMat, group, bx + wxOff, baseY + h - 1.25, frontZ, false, true);
+      addMesh(new THREE.BoxGeometry(winW + 0.12, 0.1, 0.12), roofTrimMat, group, bx + wxOff, baseY + h - 1.85, frontZ);
+    }
+    // Shop awning & shutter strip
+    addMesh(
+      new THREE.BoxGeometry(w * 0.44, 0.14, 0.95),
+      awningMat,
+      group,
+      bx - w * 0.22,
+      baseY + 2.45,
+      bz + faceDir * (d * 0.5 + 0.44),
+      true,
+      true,
+      faceDir * 0.18,
+      0,
+      0
+    );
+
+    // Street-facing gang graffiti mural (2:1 aspect, crisp non-stretched UV)
+    const muralW = Math.min(5.6, w * 0.84);
+    const muralH = muralW * 0.5;
+    addMesh(
+      new THREE.PlaneGeometry(muralW, muralH),
+      muralMat,
+      group,
+      bx + w * 0.06,
+      baseY + muralH * 0.5 + 0.24,
+      bz + faceDir * (d * 0.5 + 0.03),
+      false,
+      true,
+      0,
+      faceDir > 0 ? 0 : Math.PI,
+      0
+    );
+  };
+
+  // North (RTS Turf) Buildings & Graffiti
+  buildUrbanBuilding(-39.5, 0.14, -15.6, 6.6, 5.6, 5.4, stuccoMat, 1, rtsMuralMat1, rtsRedMat);
+  buildUrbanBuilding(18.5, 0.14, -17.2, 6.8, 5.2, 5.2, warmPlasterMat, 1, rtsMuralMat1, rtsRedMat);
+  // Dedicated North RTS Graffiti Wall behind the NW stunt pad
+  addBoxCollider(-14.0, 0.14, -25.6, 7.6, 3.4, 0.48, stuccoMat, true, 'concrete');
+  addMesh(new THREE.PlaneGeometry(6.0, 3.0), rtsMuralMat2, group, -14.0, 1.84, -25.33, false, true, 0, 0, 0);
+
+  // South (ŁKS Turf) Buildings & Graffiti
+  buildUrbanBuilding(-34.5, 0.14, 15.8, 7.0, 5.6, 5.4, stuccoMat, -1, lksMuralMat1, lksRedMat);
+  buildUrbanBuilding(4.2, 0.14, 16.4, 6.8, 5.4, 5.2, warmPlasterMat, -1, lksMuralMat2, clubWhiteMat);
+  // ŁKS Graffiti Parapet Mural atop the Crouch Tunnel
+  addBoxCollider(-24.0, 2.01, 12.15, 5.0, 2.35, 0.36, stuccoMat, true, 'concrete');
+  addMesh(new THREE.PlaneGeometry(4.6, 2.2), lksMuralMat1, group, -24.0, 3.18, 11.94, false, true, 0, Math.PI, 0);
+
+  // 17c. ŁKS Bus / Tram Shelter (South sidewalk behind walking path, clear of spawns & stairs)
+  {
+    const sx = 10.2;
+    const sz = 10.6;
+    const sy = 0.14;
+    addBoxCollider(sx - 1.45, sy, sz, 0.12, 2.35, 0.12, steelMat, false, 'concrete');
+    addBoxCollider(sx + 1.45, sy, sz, 0.12, 2.35, 0.12, steelMat, false, 'concrete');
+    addBoxCollider(sx, sy, sz + 0.38, 3.0, 2.25, 0.1, glassDarkMat, false, 'concrete');
+    addBoxCollider(sx, sy + 2.32, sz - 0.1, 3.25, 0.14, 1.35, roofTrimMat, true, 'concrete');
+    addMesh(new THREE.BoxGeometry(3.25, 0.12, 0.08), lksRedMat, group, sx, sy + 2.34, sz - 0.78);
+    addMesh(new THREE.BoxGeometry(2.8, 0.06, 0.08), clubWhiteMat, group, sx, sy + 2.42, sz - 0.78);
+  }
+
+  // 17d. Streetlamps, Dumpsters, Turf Bollards, Fire Hydrants, Planters & Trash Bins
+  const poleGeo = sharedGeo('lamp_pole', () => new THREE.CylinderGeometry(0.065, 0.09, 4.6, 10));
+  const armGeo = sharedGeo('lamp_arm', () => new THREE.BoxGeometry(0.08, 0.08, 1.15));
+  const headGeo = sharedGeo('lamp_head', () => new THREE.BoxGeometry(0.24, 0.1, 0.42));
+  for (const lx of [-32, -19, -8, 1, 14]) {
+    for (const side of [-1, 1] as const) {
+      const lz = side * 5.85;
+      addMesh(poleGeo, steelMat, group, lx, 2.44, lz);
+      addMesh(armGeo, steelMat, group, lx, 4.66, lz - side * 0.52);
+      addMesh(headGeo, lampGlowMat, group, lx, 4.58, lz - side * 0.98, false, false);
+      addCol(lx - 0.11, lx + 0.11, 0.14, 4.7, lz - 0.11, lz + 0.11, false, 'concrete');
+    }
+  }
+
+  const addDumpster = (dx: number, dy: number, dz: number, rotY = 0) => {
+    const dg = new THREE.Group();
+    dg.position.set(dx, dy, dz);
+    dg.rotation.y = rotY;
+    group.add(dg);
+    addMesh(sharedGeo('dump_body', () => new THREE.BoxGeometry(1.9, 1.08, 1.18)), dumpsterGreenMat, dg, 0, 0.54, 0);
+    addMesh(sharedGeo('dump_lid', () => new THREE.BoxGeometry(1.96, 0.1, 1.24)), roofTrimMat, dg, 0, 1.12, 0);
+    const halfX = Math.abs(Math.cos(rotY)) * 0.95 + Math.abs(Math.sin(rotY)) * 0.59;
+    const halfZ = Math.abs(Math.sin(rotY)) * 0.95 + Math.abs(Math.cos(rotY)) * 0.59;
+    addCol(dx - halfX, dx + halfX, dy, dy + 1.18, dz - halfZ, dz + halfZ, true, 'concrete');
+  };
+  addDumpster(-38.8, 0.14, -9.8, 0);
+  addDumpster(-40.8, 0.14, 9.8, 0);
+
+  const addPlanter = (px: number, py: number, pz: number) => {
+    addBoxCollider(px, py, pz, 1.15, 0.48, 1.15, concreteMat, true, 'concrete');
+    addMesh(sharedGeo('planter_soil', () => new THREE.BoxGeometry(0.95, 0.06, 0.95)), planterSoilMat, group, px, py + 0.48, pz, false, true);
+    addMesh(sharedGeo('planter_bush', () => new THREE.DodecahedronGeometry(0.46, 0)), palmFrondMat, group, px, py + 0.72, pz);
+  };
+  addPlanter(-11.2, 0.14, -10.8);
+  addPlanter(0.4, 0.14, -10.8);
+  addPlanter(-11.2, 0.14, 10.8);
+  addPlanter(-0.8, 0.14, 10.8);
+
+  const addBollard = (bx: number, bz: number, primary: THREE.Material, band: THREE.Material) => {
+    addMesh(sharedGeo('bollard_base', () => new THREE.CylinderGeometry(0.11, 0.12, 0.78, 10)), primary, group, bx, 0.53, bz);
+    addMesh(sharedGeo('bollard_band', () => new THREE.CylinderGeometry(0.114, 0.114, 0.18, 10)), band, group, bx, 0.72, bz, false, false);
+    addCol(bx - 0.12, bx + 0.12, 0.14, 0.92, bz - 0.12, bz + 0.12, false, 'concrete');
+  };
+  for (const bx of [-2.2, 4.8, 15.2]) {
+    addBollard(bx, -5.85, rtsRedMat, clubWhiteMat);
+  }
+  for (const bx of [-2.2, 4.8, 12.6]) {
+    addBollard(bx, 5.85, clubWhiteMat, lksRedMat);
+  }
+
+  for (const [hx, hz] of [
+    [-21.5, -6.1],
+    [-21.5, 6.1],
+  ]) {
+    addMesh(sharedGeo('hydrant_body', () => new THREE.CylinderGeometry(0.11, 0.13, 0.66, 10)), hydrantRedMat, group, hx, 0.47, hz);
+    addMesh(sharedGeo('hydrant_cap', () => new THREE.CylinderGeometry(0.14, 0.14, 0.1, 10)), hydrantRedMat, group, hx, 0.82, hz);
+    addCol(hx - 0.14, hx + 0.14, 0.14, 0.87, hz - 0.14, hz + 0.14, false, 'concrete');
+  }
+
+  for (const [tx, tz] of [
+    [-13.1, -10.6],
+    [13.9, -10.6],
+    [-16.1, 10.6],
+    [5.4, 10.6],
+  ]) {
+    addMesh(sharedGeo('trash_bin', () => new THREE.CylinderGeometry(0.22, 0.2, 0.68, 12)), steelMat, group, tx, 0.48, tz);
+    addCol(tx - 0.23, tx + 0.23, 0.14, 0.82, tz - 0.23, tz + 0.23, true, 'concrete');
+  }
 
   return {
     group,

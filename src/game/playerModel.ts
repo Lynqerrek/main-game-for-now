@@ -29,6 +29,7 @@ export interface PlayerRig {
   skeleton: THREE.Skeleton;
   skinnedMeshes: THREE.SkinnedMesh[];
   applyBodyStats: (muscle: number, fat: number) => void;
+  setHandsTied: (tied: boolean) => void;
   dispose: () => void;
 }
 
@@ -467,6 +468,7 @@ export interface PlayerRigStyleOptions {
   hideWaistband?: boolean;
   casualShoes?: boolean;
   pantsStripeColor?: number;
+  shirtClub?: 'LKS' | 'RTS';
 }
 
 export function createPlayerRig(
@@ -511,13 +513,39 @@ export function createPlayerRig(
   const silverMat = stdMat({ color: 0xc2c6cc, roughness: 0.25, metalness: 0.88 });
   const goldMat = stdMat({ color: 0xd8a83a, roughness: 0.24, metalness: 0.9 });
   const armSkinMat = stdMat({ color: skinHex, bumpMap: textures.armBump, bumpScale: 0.003, roughness: 0.72, metalness: 0.02 });
-  const shirtMat = style?.shirtColor !== undefined
+  const isWhiteLksClub = style?.shirtClub === 'LKS' && style?.shirtColor !== undefined;
+  const isRtsClub = style?.shirtClub === 'RTS';
+  const chestClubMap =
+    isRtsClub
+      ? textures.rtsRedTank
+      : style?.shirtClub === 'LKS'
+      ? style?.shirtColor !== undefined
+        ? textures.lksWhiteTank
+        : textures.lksBlackTank
+      : null;
+  const abdomenClubMap = isRtsClub
+    ? textures.rtsAbdomenTank
+    : isWhiteLksClub
+    ? textures.lksAbdomenTank
+    : null;
+  const sleeveClubMap = isRtsClub
+    ? textures.rtsSleeve
+    : isWhiteLksClub
+    ? textures.lksSleeve
+    : null;
+  const shirtMat = chestClubMap
+    ? stdMat({ map: chestClubMap, bumpMap: textures.chestBump, bumpScale: 0.004, color: 0xffffff, roughness: 0.78, metalness: 0.02 })
+    : style?.shirtColor !== undefined
     ? stdMat({ bumpMap: textures.chestBump, bumpScale: 0.004, color: style.shirtColor, roughness: 0.78, metalness: 0.02 })
     : stdMat({ map: textures.blackTank, bumpMap: textures.chestBump, bumpScale: 0.004, color: 0xffffff, roughness: 0.78, metalness: 0.02 });
-  const abdomenShirtMat = style?.shirtColor !== undefined
+  const abdomenShirtMat = abdomenClubMap
+    ? stdMat({ map: abdomenClubMap, bumpMap: textures.abdomenBump, bumpScale: 0.003, color: 0xffffff, roughness: 0.78, metalness: 0.02 })
+    : style?.shirtColor !== undefined
     ? stdMat({ bumpMap: textures.abdomenBump, bumpScale: 0.003, color: style.shirtColor, roughness: 0.78, metalness: 0.02 })
     : stdMat({ map: textures.abdomenTank, bumpMap: textures.abdomenBump, bumpScale: 0.003, color: 0xffffff, roughness: 0.78, metalness: 0.02 });
-  const sleeveMat = style?.shirtColor !== undefined
+  const sleeveMat = sleeveClubMap
+    ? stdMat({ map: sleeveClubMap, bumpMap: textures.sleeveBump, bumpScale: 0.004, color: 0xffffff, roughness: 0.78, metalness: 0.02 })
+    : style?.shirtColor !== undefined
     ? stdMat({ bumpMap: textures.sleeveBump, bumpScale: 0.004, color: style.shirtColor, roughness: 0.78, metalness: 0.02 })
     : stdMat({ map: textures.teeSleeve, bumpMap: textures.sleeveBump, bumpScale: 0.004, color: 0xffffff, roughness: 0.78, metalness: 0.02 });
   const yellowBandMat = stdMat({ color: style?.waistbandColor ?? 0xe3b124, roughness: 0.78, metalness: 0.02 });
@@ -823,6 +851,48 @@ export function createPlayerRig(
   const leftArmRig = buildSkinnedArm(1, leftHand);
   const rightArmRig = buildSkinnedArm(-1, rightHand);
 
+  // Braided hemp rope coils for behind-back hand-tying
+  const ropeMat = stdMat({ color: 0xc29b61, roughness: 0.92, metalness: 0.02 });
+  const ropeDarkMat = stdMat({ color: 0x8f6b39, roughness: 0.95, metalness: 0.0 });
+  const ropeGroups: THREE.Group[] = [];
+  for (const [handBone, sideSign] of [
+    [leftHand, 1],
+    [rightHand, -1],
+  ] as const) {
+    const rg = new THREE.Group();
+    rg.name = sideSign > 0 ? 'LeftWristRope' : 'RightWristRope';
+    rg.visible = false;
+    handBone.add(rg);
+    ropeGroups.push(rg);
+
+    for (let r = 0; r < 3; r++) {
+      addMesh(rg, new THREE.TorusGeometry(0.036, 0.0085, 8, 16), r % 2 === 0 ? ropeMat : ropeDarkMat, {
+        pos: [0, 0.004 - r * 0.014, 0.003],
+        rot: [Math.PI / 2 + (r - 1) * 0.12, 0, 0.08 * sideSign],
+        scale: [1.05, 1.18, 1],
+        cast: true,
+      });
+    }
+    if (sideSign > 0) {
+      // Connecting rope bridge & central knot between tied wrists
+      addMesh(rg, new THREE.CylinderGeometry(0.011, 0.011, 0.105, 10), ropeMat, {
+        pos: [-0.048, -0.01, -0.005],
+        rot: [0, 0, Math.PI / 2],
+        cast: true,
+      });
+      addMesh(rg, new THREE.SphereGeometry(0.019, 10, 8), ropeDarkMat, {
+        pos: [-0.046, -0.01, -0.015],
+        scale: [1.2, 0.95, 1.1],
+        cast: true,
+      });
+    }
+  }
+  const setHandsTied = (tied: boolean): void => {
+    for (let i = 0; i < ropeGroups.length; i++) {
+      ropeGroups[i].visible = tied;
+    }
+  };
+
   if (longSleeves) {
     const cuffMat = stdMat({ color: style?.undershirtColor ?? style?.shirtColor ?? 0x374151, roughness: 0.82 });
     for (const elbowBone of [leftElbow, rightElbow]) {
@@ -1075,6 +1145,7 @@ export function createPlayerRig(
     skeleton,
     skinnedMeshes,
     applyBodyStats,
+    setHandsTied,
     dispose,
   };
 }

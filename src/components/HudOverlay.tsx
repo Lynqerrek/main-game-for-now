@@ -667,8 +667,18 @@ export const HudOverlay: React.FC<HudOverlayProps> = React.memo(({
         </div>
       )}
 
+      {/* Rope Hand-Tying Prompt for Captives */}
+      {telemetry.captivePrompt && !telemetry.wasted && !telemetry.previewClipId && (
+        <div className="pointer-events-none fixed bottom-28 left-1/2 z-20 -translate-x-1/2 rounded-sm border border-[#d4a34a]/55 bg-[#100f0e]/95 px-3.5 py-1.5 text-xs font-medium text-[#f3ede0] shadow-xl flex items-center gap-2">
+          <span className="rounded-xs border border-[#d4a34a]/70 bg-black/60 px-1.5 py-0.5 font-mono-tabular text-[11px] font-semibold text-[#e5c17b]">
+            E
+          </span>
+          <span>{telemetry.captivePrompt.label}</span>
+        </div>
+      )}
+
       {/* Bench Interaction Prompt */}
-      {telemetry.benchPrompt && !telemetry.dialoguePrompt && !telemetry.wasted && !telemetry.previewClipId && (
+      {telemetry.benchPrompt && !telemetry.captivePrompt && !telemetry.dialoguePrompt && !telemetry.wasted && !telemetry.previewClipId && (
         <div className="pointer-events-none fixed bottom-28 left-1/2 z-20 -translate-x-1/2 rounded-sm border border-[#e5d5b8]/30 bg-[#100f0e]/92 px-3.5 py-1.5 text-xs font-medium text-[#f3ede0] shadow-xl flex items-center gap-2">
           <span className="rounded-xs border border-[#d4a34a]/55 bg-black/50 px-1.5 py-0.5 font-mono-tabular text-[11px] font-semibold text-[#e5c17b]">
             E

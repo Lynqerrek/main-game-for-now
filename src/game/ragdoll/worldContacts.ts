@@ -1408,6 +1408,184 @@ function solveSegmentDoorContacts(
   }
 }
 
+function solveSegmentBenchContacts(
+  ctx: RagdollInternalContext,
+  recordImpact: boolean
+): void {
+  if (ctx.benches.length === 0) return;
+
+  for (let bIdx = 0; bIdx < ctx.benches.length; bIdx++) {
+    const bench = ctx.benches[bIdx];
+    const hw = bench.width * 0.5;
+    const seatH = bench.seatY - bench.baseY;
+    const broadRad = hw + 1.05;
+    const broadRadSq = broadRad * broadRad;
+    const cosY = Math.cos(bench.facingYaw);
+    const sinY = Math.sin(bench.facingYaw);
+
+    // Local boxes: [minX, maxX, minY, maxY, minZ, maxZ] relative to bench origin & baseY
+    const boxes: ReadonlyArray<readonly [number, number, number, number, number, number]> = [
+      [-hw, hw, 0, seatH, -0.25, 0.21],
+      [-hw, hw, seatH - 0.02, seatH + 0.46, -0.30, -0.17],
+      [-hw - 0.02, -hw + 0.08, seatH - 0.01, seatH + 0.20, -0.25, 0.21],
+      [hw - 0.08, hw + 0.02, seatH - 0.01, seatH + 0.20, -0.25, 0.21],
+    ];
+
+    for (let k = 0; k < DOOR_CAPSULE_SEGS.length; k++) {
+      const [segIdx, span, rad] = DOOR_CAPSULE_SEGS[k];
+      const b = ctx.bodies[segIdx];
+      if (
+        b.pos.y + span + rad <= bench.baseY ||
+        b.pos.y - span - rad >= bench.seatY + 0.48
+      ) {
+        continue;
+      }
+      const bdx = b.pos.x - bench.x;
+      const bdz = b.pos.z - bench.z;
+      if (bdx * bdx + bdz * bdz > broadRadSq) continue;
+
+      for (let boxIdx = 0; boxIdx < boxes.length; boxIdx++) {
+        const box = boxes[boxIdx];
+        const [minX, maxX, minY, maxY, minZ, maxZ] = box;
+
+        if (segIdx === SEG.L_FOOT || segIdx === SEG.R_FOOT) {
+          _segAxis.set(0, 0, 1).applyQuaternion(b.quat);
+        } else {
+          _segAxis.set(0, 1, 0).applyQuaternion(b.quat);
+        }
+        _segW0.copy(b.pos).addScaledVector(_segAxis, -span);
+        _segW1.copy(b.pos).addScaledVector(_segAxis, span);
+
+        const w0dx = _segW0.x - bench.x;
+        const w0dz = _segW0.z - bench.z;
+        const w1dx = _segW1.x - bench.x;
+        const w1dz = _segW1.z - bench.z;
+
+        const l0x = w0dx * cosY - w0dz * sinY;
+        const l0y = _segW0.y - bench.baseY;
+        const l0z = w0dx * sinY + w0dz * cosY;
+
+        const l1x = w1dx * cosY - w1dz * sinY;
+        const l1y = _segW1.y - bench.baseY;
+        const l1z = w1dx * sinY + w1dz * cosY;
+
+        if (
+          Math.max(l0x, l1x) + rad <= minX ||
+          Math.min(l0x, l1x) - rad >= maxX ||
+          Math.max(l0y, l1y) + rad <= minY ||
+          Math.min(l0y, l1y) - rad >= maxY ||
+          Math.max(l0z, l1z) + rad <= minZ ||
+          Math.min(l0z, l1z) - rad >= maxZ
+        ) {
+          continue;
+        }
+
+        const dSegX = l1x - l0x;
+        const dSegY = l1y - l0y;
+        const dSegZ = l1z - l0z;
+        const segLenSq = dSegX * dSegX + dSegY * dSegY + dSegZ * dSegZ;
+
+        let bestT = 0.5;
+        let bestDSq = Infinity;
+        let bestSx = l0x;
+        let bestSy = l0y;
+        let bestSz = l0z;
+        let bestCx = 0;
+        let bestCy = 0;
+        let bestCz = 0;
+
+        const evalSample = (tVal: number) => {
+          const sx = l0x + dSegX * tVal;
+          const sy = l0y + dSegY * tVal;
+          const sz = l0z + dSegZ * tVal;
+          const cx = THREE.MathUtils.clamp(sx, minX, maxX);
+          const cy = THREE.MathUtils.clamp(sy, minY, maxY);
+          const cz = THREE.MathUtils.clamp(sz, minZ, maxZ);
+          const ex = sx - cx;
+          const ey = sy - cy;
+          const ez = sz - cz;
+          const dSq = ex * ex + ey * ey + ez * ez;
+          if (dSq < bestDSq) {
+            bestDSq = dSq;
+            bestT = tVal;
+            bestSx = sx;
+            bestSy = sy;
+            bestSz = sz;
+            bestCx = cx;
+            bestCy = cy;
+            bestCz = cz;
+          }
+          return { cx, cy, cz };
+        };
+
+        evalSample(0);
+        evalSample(1);
+        let curT = 0.5;
+        for (let iter = 0; iter < 3; iter++) {
+          const clampedPt = evalSample(curT);
+          if (segLenSq > 1e-6) {
+            curT = THREE.MathUtils.clamp(
+              ((clampedPt.cx - l0x) * dSegX +
+                (clampedPt.cy - l0y) * dSegY +
+                (clampedPt.cz - l0z) * dSegZ) /
+                segLenSq,
+              0,
+              1
+            );
+          }
+        }
+        evalSample(curT);
+
+        if (bestDSq >= rad * rad) continue;
+
+        let lnx = 0;
+        let lny = 0;
+        let lnz = 0;
+        let pen = 0;
+        if (bestDSq > 1e-8) {
+          const d = Math.sqrt(bestDSq);
+          lnx = (bestSx - bestCx) / d;
+          lny = (bestSy - bestCy) / d;
+          lnz = (bestSz - bestCz) / d;
+          pen = rad - d;
+        } else {
+          const penL = Math.abs(bestSx - minX);
+          const penR = Math.abs(maxX - bestSx);
+          const penB = Math.abs(bestSy - minY);
+          const penT = Math.abs(maxY - bestSy);
+          const penF = Math.abs(bestSz - minZ);
+          const penBk = Math.abs(maxZ - bestSz);
+          const m = Math.min(penL, penR, penB, penT, penF, penBk);
+          if (m === penT) lny = 1;
+          else if (m === penB) lny = -1;
+          else if (m === penL) lnx = -1;
+          else if (m === penR) lnx = 1;
+          else if (m === penF) lnz = -1;
+          else lnz = 1;
+          pen = rad + m;
+        }
+
+        const wnx = lnx * cosY + lnz * sinY;
+        const wny = lny;
+        const wnz = -lnx * sinY + lnz * cosY;
+        const cWorldX = _segW0.x + (_segW1.x - _segW0.x) * bestT;
+        const cWorldY = _segW0.y + (_segW1.y - _segW0.y) * bestT;
+        const cWorldZ = _segW0.z + (_segW1.z - _segW0.z) * bestT;
+
+        b.touchedCollider = true;
+        ctx._rA.set(cWorldX - b.pos.x, cWorldY - b.pos.y, cWorldZ - b.pos.z);
+
+        if (recordImpact && ctx.mode === 'LIMP') {
+          const inwardSpd = -(b.preVel.x * wnx + b.preVel.y * wny + b.preVel.z * wnz);
+          recordRagdollImpact(ctx, b, inwardSpd, wnx, wny, wnz);
+        }
+
+        applyWorldPushToPoint(ctx, b, ctx._rA, wnx, wny, wnz, pen);
+      }
+    }
+  }
+}
+
 export function applyDoorImpulses(ctx: RagdollInternalContext): void {
   if (ctx.doors.length === 0) return;
 
@@ -1620,6 +1798,7 @@ export function solveAllProbeContacts(
   }
 
   solveSegmentDoorContacts(ctx, recordImpact, allowDynamic);
+  solveSegmentBenchContacts(ctx, recordImpact);
 }
 
 export function solveStaticSnapshotContacts(ctx: RagdollInternalContext): void {

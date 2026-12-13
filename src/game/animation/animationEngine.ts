@@ -186,6 +186,9 @@ export function updatePlayerAnimation(
   if (gestureW > 0.004 && !combatCtx.hasActiveStrike) {
     combatCtx.guardW *= Math.max(0, 1 - gestureW * 1.15);
   }
+  if (input.handsTied || anim.handsTiedBlend > 0.05) {
+    combatCtx.guardW = 0;
+  }
   if (input.sittingOnBench && anim.sitPoseBlend > 0.08) {
     ctx.footIkMode = 'NONE';
   }

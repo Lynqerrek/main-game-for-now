@@ -2,6 +2,7 @@ import { PhysicsEngine } from '../physics';
 import { SocialOutcome } from './dialogueSystem';
 import { NpcBehaviorSystem } from './npcBehaviors';
 import {
+  clearAmbientBenchGoal,
   clearMovementIntent,
   createNpcBrainState,
   findActorById,
@@ -86,6 +87,7 @@ export class NpcAiBrain {
     actor.obeyOrder = 'NONE';
     actor.obeyMoveMode = 'NONE';
     actor.obeyHandsUp = false;
+    actor.setHandsTied(false);
     actor.obeyUnderThreat = false;
     actor.unwatchedCaptiveTimer = 0;
     actor.obeyTimer = 0;
@@ -96,7 +98,7 @@ export class NpcAiBrain {
 
     if (sayLine && !actor.movement.wasted && actor.bubbleTimer <= 0) {
       actor.say(
-        actor.groupId === 'player_grove'
+        actor.groupId === 'player_lks'
           ? 'Alright, standing down.'
           : 'Alright, calling it off.',
         'calm',
@@ -138,6 +140,7 @@ export class NpcAiBrain {
       actor.obeyOrder = 'NONE';
       actor.obeyMoveMode = 'NONE';
       actor.obeyHandsUp = false;
+      actor.setHandsTied(false);
       actor.obeyUnderThreat = false;
       actor.unwatchedCaptiveTimer = 0;
       actor.sittingBenchId = null;
@@ -175,6 +178,7 @@ export class NpcAiBrain {
         actor.obeyOrder = 'NONE';
         actor.obeyMoveMode = 'NONE';
         actor.obeyHandsUp = false;
+        actor.setHandsTied(false);
         actor.obeyUnderThreat = false;
         actor.unwatchedCaptiveTimer = 0;
         actor.obeyTimer = 0;
@@ -192,6 +196,7 @@ export class NpcAiBrain {
       actor.obeyOrder = 'NONE';
       actor.obeyMoveMode = 'NONE';
       actor.obeyHandsUp = false;
+      actor.setHandsTied(false);
       actor.obeyUnderThreat = false;
       actor.unwatchedCaptiveTimer = 0;
       actor.sittingBenchId = null;
@@ -213,6 +218,7 @@ export class NpcAiBrain {
       actor.obeyOrder = 'NONE';
       actor.obeyMoveMode = 'NONE';
       actor.obeyHandsUp = false;
+      actor.setHandsTied(false);
       actor.obeyUnderThreat = false;
       actor.unwatchedCaptiveTimer = 0;
       actor.sittingBenchId = null;
@@ -237,6 +243,7 @@ export class NpcAiBrain {
       actor.obeyOrder = 'NONE';
       actor.obeyMoveMode = 'NONE';
       actor.obeyHandsUp = false;
+      actor.setHandsTied(false);
       actor.obeyUnderThreat = false;
       actor.unwatchedCaptiveTimer = 0;
       actor.sittingBenchId = null;
@@ -328,12 +335,11 @@ export class NpcAiBrain {
       actor.obeyOrder = 'NONE';
       actor.obeyMoveMode = 'NONE';
       actor.obeyHandsUp = false;
+      actor.setHandsTied(false);
       actor.obeyUnderThreat = false;
       actor.unwatchedCaptiveTimer = 0;
       actor.obeyTimer = 0;
-      actor.sittingBenchId = null;
-      actor.sittingSeatIdx = -1;
-      mv.releaseBenchSeat(false);
+      clearAmbientBenchGoal(state, false);
       actor.truceWatchTimer = 0;
       actor.aiMood = 'CALM';
       actor.aiTargetActorId = null;
@@ -534,6 +540,7 @@ export class NpcAiBrain {
 
     // Wait out ragdoll / get-up
     if (mv.ragdollState.active) {
+      clearAmbientBenchGoal(state, false);
       clearMovementIntent(actor);
       actor.combat.setAttackModeHeld(false);
       mv.setCrouchWanted(false);
@@ -543,7 +550,7 @@ export class NpcAiBrain {
     }
 
     // Determine active priority state: COMBAT > SCARED > CONFRONTING > WARY > PATROL/IDLE
-    let combatTarget = perception.pickCombatTarget(allActors, actorById);
+    let combatTarget = actor.handsTied ? null : perception.pickCombatTarget(allActors, actorById);
     let liveThreat = findActorById(state.threatActorId, allActors, actorById);
     // Captive break-free / ambush when player gets ragdolled, attacked by someone else, or looks away
     if (actor.obeyingPlayer && actor.obeyUnderThreat && !combatTarget && state.scaredTimer <= 0) {
@@ -581,7 +588,7 @@ export class NpcAiBrain {
           bodyLookDot > 0.40;
 
         if (!playerWatching) {
-          actor.unwatchedCaptiveTimer += dt;
+          actor.unwatchedCaptiveTimer += dt * (actor.handsTied ? 0.25 : 1.0);
           if (actor.unwatchedCaptiveTimer >= actor.unwatchedEscapeThreshold) {
             captiveBreaksFree = true;
             ambushReason = false;
@@ -605,6 +612,7 @@ export class NpcAiBrain {
         mv.setCrouchWanted(false);
 
         const canAmbush =
+          !actor.handsTied &&
           (actor.temperament === 'aggressive' ||
             actor.personality === 'proud' ||
             (actor.personality === 'grumpy' && Math.random() < 0.72) ||
@@ -655,6 +663,7 @@ export class NpcAiBrain {
         actor.obeyOrder = 'NONE';
         actor.obeyMoveMode = 'NONE';
         actor.obeyHandsUp = false;
+        actor.setHandsTied(false);
         actor.obeyUnderThreat = false;
         actor.unwatchedCaptiveTimer = 0;
         actor.obeyTimer = 0;
@@ -675,7 +684,15 @@ export class NpcAiBrain {
         state.waryTimer = Math.max(state.waryTimer, 0.5);
         state.threatActorId = player.id;
         liveThreat = player;
-        if (isFollowing && hasHandsUp) {
+        if (actor.handsTied) {
+          if (isFollowing) {
+            actor.aiStatusLabel = 'FOLLOWING · TIED';
+          } else if (isSitting) {
+            actor.aiStatusLabel = 'SITTING · TIED';
+          } else {
+            actor.aiStatusLabel = 'TIED UP';
+          }
+        } else if (isFollowing && hasHandsUp) {
           actor.aiStatusLabel = 'FOLLOWING · HANDS UP';
         } else if (isSitting && hasHandsUp) {
           actor.aiStatusLabel = 'SITTING · HANDS UP';
@@ -784,6 +801,10 @@ export class NpcAiBrain {
       actor.intent.refYaw = mv.currentRotation;
       actor.intent.aimYaw = mv.currentRotation;
       return;
+    }
+
+    if (actor.aiMood !== 'CALM' && state.ambientBenchId !== null) {
+      clearAmbientBenchGoal(state, true);
     }
 
     if (combatTarget) {

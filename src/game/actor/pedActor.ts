@@ -167,6 +167,7 @@ export class PedActor {
   public obeyOrder: 'NONE' | 'STAND' | 'FOLLOW' | 'SIT' | 'HANDS_UP' = 'NONE';
   public obeyMoveMode: 'NONE' | 'STAND' | 'FOLLOW' | 'SIT' = 'NONE';
   public obeyHandsUp = false;
+  public handsTied = false;
   public obeyUnderThreat = false;
   public unwatchedCaptiveTimer = 0;
   public unwatchedEscapeThreshold = 3.2;
@@ -366,6 +367,7 @@ export class PedActor {
         baseGroundSampler: (x, z) => this.physics.getBaseFloorY(x, z),
         doors: this.physics.world.doors,
         sweepers: this.physics.world.sweepers,
+        benches: this.physics.world.benches,
       }
     );
 
@@ -517,6 +519,7 @@ export class PedActor {
       hitDirLocalZ: -1,
       hitReactionStrength: 0,
       hitReactionHigh: true,
+      handsTied: false,
       gestureType: 'NONE',
       gestureProgress: 0,
       gestureStrength: 1,
@@ -559,10 +562,12 @@ export class PedActor {
         this.movement.ragdollState.active || this.ragdoll.mode !== 'CALM'
           ? this.ragdoll
           : null,
+      isSeated: () => this.movement.sittingBenchId !== null,
       applyExternalNudge: (dx, dz, velX = 0, velZ = 0) => {
         if (
           this.movement.ragdollState.active ||
           this.movement.activeLadder ||
+          this.movement.sittingBenchId !== null ||
           this.movement.climbTimer > 0 ||
           this.movement.wasted
         ) {
@@ -845,6 +850,16 @@ export class PedActor {
     }
   }
 
+  public setHandsTied(tied: boolean): void {
+    this.handsTied = tied;
+    this.rig.setHandsTied(tied);
+    if (tied) {
+      this.obeyHandsUp = false;
+      this.combat.setAttackModeHeld(false);
+    }
+    this.updateOverheadHud(true);
+  }
+
   public syncVisualsAndAnim(dt: number): void {
     const renderY = this.movement.getRenderY();
 
@@ -934,6 +949,7 @@ export class PedActor {
         (this.obeyMoveMode === 'SIT' || this.obeyOrder === 'SIT') &&
         !this.movement.wasted);
     const isObeyHandsUp =
+      !this.handsTied &&
       this.obeyingPlayer &&
       (this.obeyHandsUp || this.obeyOrder === 'HANDS_UP') &&
       !this.movement.wasted &&
@@ -942,6 +958,7 @@ export class PedActor {
     aInput.sittingOnBench = isSeatedOnBench;
     aInput.persistentSit = isObeySit;
     aInput.persistentHandsUp = isObeyHandsUp;
+    aInput.handsTied = this.handsTied;
     if (this.gestureTimer > 0 && this.gestureType !== 'NONE') {
       aInput.gestureType = this.gestureType;
       aInput.gestureProgress = THREE.MathUtils.clamp(
@@ -989,6 +1006,7 @@ export class PedActor {
     this.obeyOrder = 'NONE';
     this.obeyMoveMode = 'NONE';
     this.obeyHandsUp = false;
+    this.setHandsTied(false);
     this.obeyUnderThreat = false;
     this.unwatchedCaptiveTimer = 0;
     this.sittingBenchId = null;
@@ -1073,6 +1091,7 @@ export class PedActor {
     this.obeyOrder = 'NONE';
     this.obeyMoveMode = 'NONE';
     this.obeyHandsUp = false;
+    this.setHandsTied(false);
     this.obeyUnderThreat = false;
     this.unwatchedCaptiveTimer = 0;
     this.sittingBenchId = null;
@@ -1532,11 +1551,11 @@ export class PedActor {
     if (this.chatSprite && this.chatMat) {
       if (this.bubbleTimer > 0 && this.bubbleText) {
         const aspect = 180 / 576;
-        let targetW = 1.32;
+        let targetW = 1.64;
         let distFade = 1;
         if (cameraPos) {
           const camDist = cameraPos.distanceTo(this.chatSprite.position);
-          targetW = THREE.MathUtils.clamp(0.64 + camDist * 0.18, 0.96, 1.88);
+          targetW = THREE.MathUtils.clamp(0.86 + camDist * 0.22, 1.24, 2.36);
           if (camDist > 13.5) {
             distFade = THREE.MathUtils.clamp(1 - (camDist - 13.5) / 6.0, 0, 1);
           }
@@ -1638,7 +1657,7 @@ export class PedActor {
     ctx.font = '600 14px "Cinzel", Georgia, serif';
     ctx.fillStyle = '#f3ede0';
     ctx.textAlign = 'left';
-    ctx.fillText(this.title, 18, 25);
+    ctx.fillText(this.title, 18, 25, 168);
 
     ctx.font = '600 14px "JetBrains Mono", monospace';
     ctx.textAlign = 'right';

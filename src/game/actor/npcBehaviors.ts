@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { PHYSICS_CONSTANTS } from '../physics';
 import {
+  clearAmbientBenchGoal,
   clearMovementIntent,
   findActorById,
   isActorFacingPoint,
@@ -431,48 +432,20 @@ export class NpcBehaviorSystem {
         actor.sittingSeatIdx = -1;
         clearMovementIntent(actor);
         mv.setCrouchWanted(true);
-        if (distXZ > 1e-3) {
-          const targetYaw = Math.atan2(dx, dz);
-          const diff = shortestAngleDiff(mv.currentRotation, targetYaw);
-          if (Math.abs(diff) > 0.68) {
-            mv.currentRotation += diff * Math.min(1, dt * 3.8);
-          }
-          actor.intent.refYaw = mv.currentRotation;
+        actor.intent.refYaw = mv.currentRotation;
+        if (distXZ > 1e-3 && distXZ < 7.0) {
           updateAimToward(state, threat.movement.pos.x, threat.movement.pos.y + 1.42, threat.movement.pos.z);
         }
         return;
       }
 
+      // STAND while obeying: hold exact spot & heading (no backing up or rotating)
       nav.syncTacticalCrouch(false);
-      if (distXZ > 1e-3) {
-        const targetYaw = Math.atan2(dx, dz);
-        const diff = shortestAngleDiff(mv.currentRotation, targetYaw);
-        if (Math.abs(diff) > 0.65) {
-          mv.currentRotation += diff * Math.min(1, dt * 4.2);
-        }
-        actor.intent.refYaw = mv.currentRotation;
+      clearMovementIntent(actor);
+      actor.intent.refYaw = mv.currentRotation;
+      if (distXZ > 1e-3 && distXZ < 7.0) {
         updateAimToward(state, threat.movement.pos.x, threat.movement.pos.y + 1.48, threat.movement.pos.z);
       }
-      if (distXZ < 2.15 && distXZ > 1e-3) {
-        const backX = -dx / distXZ;
-        const backZ = -dz / distXZ;
-        const cliff = mv.grounded && nav.isCliffAhead(mv.pos, backX, backZ, 0.9);
-        const wall = state.physics.probePathObstacle(
-          mv.pos,
-          backX,
-          backZ,
-          0.75,
-          PHYSICS_CONSTANTS.STAND_HEIGHT,
-          PHYSICS_CONSTANTS.STEP_UP_MAX_GROUNDED,
-          state.pathHitOut,
-          0.04
-        );
-        actor.intent.walkHeld = true;
-        actor.intent.moveZ = cliff || (wall.hit && wall.dist < 0.55) ? 0 : -0.68;
-        actor.intent.moveX = 0;
-        return;
-      }
-      clearMovementIntent(actor);
       return;
     }
 
@@ -655,11 +628,51 @@ export class NpcBehaviorSystem {
     const { state, nav } = this;
     const { actor } = state;
     const mv = actor.movement;
-    if (mv.sittingBenchId !== null) {
-      mv.releaseBenchSeat(true);
-    }
     mv.releaseSprint();
     actor.combat.setAttackModeHeld(false);
+    if (state.ambientBenchCooldown > 0) {
+      state.ambientBenchCooldown = Math.max(0, state.ambientBenchCooldown - dt);
+    }
+
+    const isPlayerHomie = Boolean(actor.groupId && actor.groupId === player.groupId);
+    const benches = state.physics.world.benches ?? [];
+
+    // Friendly homies sometimes (not always) walk over and sit right next to a seated player
+    if (
+      isPlayerHomie &&
+      !player.movement.wasted &&
+      player.movement.sittingBenchId !== null &&
+      player.movement.sittingSeatIdx >= 0
+    ) {
+      const benchKey = `${player.movement.sittingBenchId}:${player.movement.sittingSeatIdx}`;
+      if (state.homieBenchDecisionKey !== benchKey) {
+        state.homieBenchDecisionKey = benchKey;
+        const pDist = mv.pos.distanceTo(player.movement.pos);
+        if (
+          pDist <= 18.0 &&
+          state.ambientBenchId === null &&
+          mv.sittingBenchId === null &&
+          Math.random() < 0.48
+        ) {
+          const adjIdx = player.movement.sittingSeatIdx === 0 ? 1 : 0;
+          const playerBench = benches.find((b) => b.id === player.movement.sittingBenchId);
+          const adjSeat = playerBench?.seats[adjIdx];
+          if (playerBench && adjSeat && adjSeat.occupantId === null) {
+            adjSeat.occupantId = actor.id;
+            state.ambientBenchId = playerBench.id;
+            state.ambientSeatIdx = adjIdx;
+            state.ambientBenchTimer = 24.0 + Math.random() * 20.0;
+            actor.aiStatusLabel = 'CHILLING';
+          }
+        }
+      }
+    } else if (state.homieBenchDecisionKey !== '') {
+      // Player stood up -> homie finishes sitting shortly after instead of staying forever
+      state.homieBenchDecisionKey = '';
+      if (state.ambientBenchId !== null) {
+        state.ambientBenchTimer = Math.min(state.ambientBenchTimer, 1.0 + Math.random() * 1.6);
+      }
+    }
 
     let hasHeadLookOverride = false;
     if (actor.socialFocusTimer > 0) {
@@ -679,7 +692,7 @@ export class NpcBehaviorSystem {
             focusTarget.movement.pos.y + (focusTarget.movement.crouching ? 1.05 : 1.50),
             focusTarget.movement.pos.z
           );
-          if (!actor.socialFocusPassiveOnly) {
+          if (!actor.socialFocusPassiveOnly && state.ambientBenchId === null && mv.sittingBenchId === null) {
             nav.syncTacticalCrouch(false);
             clearMovementIntent(actor);
             const desiredYaw = Math.atan2(fDx, fDz);
@@ -693,6 +706,72 @@ export class NpcBehaviorSystem {
           }
         }
       }
+    }
+
+    // Active ambient bench behavior (walking to reserved seat or resting seated)
+    if (state.ambientBenchId !== null) {
+      const bench = benches.find((b) => b.id === state.ambientBenchId);
+      const seat = bench?.seats[state.ambientSeatIdx];
+      const seatStillOurs = Boolean(
+        bench &&
+          seat &&
+          (seat.occupantId === null || seat.occupantId === actor.id) &&
+          state.ambientBenchTimer > 0
+      );
+
+      if (!seatStillOurs || !bench || !seat) {
+        clearAmbientBenchGoal(state, true);
+        state.ambientBenchCooldown = 24.0 + Math.random() * 22.0;
+        if (actor.aiStatusLabel === 'CHILLING') actor.aiStatusLabel = '';
+        this.pickSafeRoamPoint();
+      } else {
+        seat.occupantId = actor.id;
+        if (mv.sittingBenchId === bench.id) {
+          state.ambientBenchTimer = Math.max(0, state.ambientBenchTimer - dt);
+          actor.sittingBenchId = bench.id;
+          actor.sittingSeatIdx = state.ambientSeatIdx;
+          actor.aiStatusLabel = 'CHILLING';
+          mv.setCrouchWanted(false);
+          clearMovementIntent(actor);
+          if (!hasHeadLookOverride) {
+            const pDist = mv.pos.distanceTo(player.movement.pos);
+            if (!player.movement.wasted && pDist < 4.5) {
+              updateAimToward(
+                state,
+                player.movement.pos.x,
+                player.movement.pos.y + (player.movement.sittingBenchId ? 1.12 : 1.48),
+                player.movement.pos.z
+              );
+            } else {
+              actor.intent.aimYaw = mv.currentRotation;
+              actor.intent.aimPitch = 0;
+            }
+          }
+          return;
+        }
+
+        // Walk up to reserved bench approach point and sit
+        const distApp = Math.hypot(seat.approachX - mv.pos.x, seat.approachZ - mv.pos.z);
+        const distSeat = Math.hypot(seat.worldX - mv.pos.x, seat.worldZ - mv.pos.z);
+        if ((distApp <= 0.46 || distSeat <= 0.78) && Math.abs(mv.pos.y - bench.baseY) <= 0.48) {
+          if (mv.sitOnBenchSeat(bench.id, state.ambientSeatIdx)) {
+            actor.sittingBenchId = bench.id;
+            actor.sittingSeatIdx = state.ambientSeatIdx;
+            actor.aiStatusLabel = 'CHILLING';
+          }
+          clearMovementIntent(actor);
+          return;
+        }
+
+        // Timeout safety if path to bench gets interrupted for too long
+        state.ambientBenchTimer = Math.max(0, state.ambientBenchTimer - dt * 0.45);
+        nav.steerToward(seat.approachX, seat.approachZ, false, false, dt, true);
+        return;
+      }
+    } else if (mv.sittingBenchId !== null) {
+      mv.releaseBenchSeat(true);
+      actor.sittingBenchId = null;
+      actor.sittingSeatIdx = -1;
     }
 
     if (!hasHeadLookOverride) {
@@ -715,6 +794,28 @@ export class NpcBehaviorSystem {
     const toTargetDist = Math.hypot(state.roamTargetX - mv.pos.x, state.roamTargetZ - mv.pos.z);
 
     if (toTargetDist < 1.05 || state.wanderTimer <= 0) {
+      // Occasionally sit on a nearby free bench when finishing a sidewalk stroll
+      if (state.ambientBenchCooldown <= 0 && actor.socialFocusTimer <= 0) {
+        let totalBenchSeated = 0;
+        for (let b = 0; b < benches.length; b++) {
+          for (let s = 0; s < benches[b].seats.length; s++) {
+            if (benches[b].seats[s].occupantId !== null) totalBenchSeated++;
+          }
+        }
+        state.ambientBenchCooldown = 26.0 + Math.random() * 24.0;
+        if (totalBenchSeated < 2 && Math.random() < 0.24) {
+          const freeBench = mv.findNearestFreeBenchForPoint(mv.pos.x, mv.pos.y, mv.pos.z, 13.5);
+          if (freeBench) {
+            freeBench.seat.occupantId = actor.id;
+            state.ambientBenchId = freeBench.bench.id;
+            state.ambientSeatIdx = freeBench.seatIdx;
+            state.ambientBenchTimer = 11.0 + Math.random() * 9.0;
+            clearMovementIntent(actor);
+            return;
+          }
+        }
+      }
+
       state.roamPauseTimer = 0.35 + Math.random() * 1.1;
       this.pickSafeRoamPoint();
       clearMovementIntent(actor);

@@ -166,15 +166,15 @@ export class NpcCombatAiSystem {
       (target.aiMood === 'SCARED' || target.aiMood === 'CORNERED') && distXZ > 6.5;
     const playerLeftHelpFight =
       isHelpingPlayer &&
-      actor.groupId !== 'player_grove' &&
+      actor.groupId !== 'player_lks' &&
       (player.movement.wasted || playerDist > 16.0);
-    const hardLeash = actor.groupId === 'player_grove' ? distXZ > 72.0 : distXZ > 24.0;
+    const hardLeash = actor.groupId === 'player_lks' ? distXZ > 72.0 : distXZ > 24.0;
     const stalemate =
-      actor.groupId !== 'player_grove' &&
+      actor.groupId !== 'player_lks' &&
       distXZ > 9.5 &&
       state.noExchangeTimer >= 14.0;
     const unreachable =
-      (actor.groupId !== 'player_grove' && state.unreachableTimer >= 2.5) || hardLeash;
+      (actor.groupId !== 'player_lks' && state.unreachableTimer >= 2.5) || hardLeash;
 
     if (playerLeftHelpFight || opponentFleeing || stalemate || unreachable) {
       perception.enterEaseUp(
@@ -196,9 +196,9 @@ export class NpcCombatAiSystem {
     const isLosingBadly =
       !actor.losingDefuseAttempted &&
       !targetIsDown &&
-      actor.groupId !== 'player_grove' &&
+      actor.groupId !== 'player_lks' &&
       ((actor.role === 'civilian_npc' && hpRatio < 0.38 && targetHpRatio > hpRatio + 0.16) ||
-        (actor.groupId !== 'ballas_crew' && hpRatio < 0.32) ||
+        (actor.groupId !== 'rts_crew' && hpRatio < 0.32) ||
         (hpRatio < 0.20 && targetHpRatio > 0.42));
 
     if (isLosingBadly) {

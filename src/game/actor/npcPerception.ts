@@ -234,8 +234,8 @@ export class NpcPerceptionSystem {
     ) {
       actor.defusedAfterFightUntil = -999;
       actor.truceWatchTimer = 0;
-      actor.betrayedTruceUntil = worldTime + 120.0;
-      actor.postFightDefusesUsed = Math.max(actor.postFightDefusesUsed, 2);
+      actor.betrayedTruceUntil = worldTime + 22.0;
+      actor.postFightDefusesUsed = Math.min(2, actor.postFightDefusesUsed + 1);
       actor.obeyTimer = 0;
       actor.obeyingPlayer = false;
       actor.obeyOrder = 'NONE';
@@ -343,8 +343,8 @@ export class NpcPerceptionSystem {
     ) {
       actor.defusedAfterFightUntil = -999;
       actor.truceWatchTimer = 0;
-      actor.betrayedTruceUntil = worldTime + 120.0;
-      actor.postFightDefusesUsed = Math.max(actor.postFightDefusesUsed, 2);
+      actor.betrayedTruceUntil = worldTime + 22.0;
+      actor.postFightDefusesUsed = Math.min(2, actor.postFightDefusesUsed + 1);
       actor.obeyTimer = 0;
       actor.obeyingPlayer = false;
       actor.obeyOrder = 'NONE';
@@ -442,8 +442,8 @@ export class NpcPerceptionSystem {
     ) {
       actor.defusedAfterFightUntil = -999;
       actor.truceWatchTimer = 0;
-      actor.betrayedTruceUntil = worldTime + 120.0;
-      actor.postFightDefusesUsed = Math.max(actor.postFightDefusesUsed, 2);
+      actor.betrayedTruceUntil = worldTime + 22.0;
+      actor.postFightDefusesUsed = Math.min(2, actor.postFightDefusesUsed + 1);
       actor.obeyTimer = 0;
       actor.obeyingPlayer = false;
       actor.obeyOrder = 'NONE';
@@ -758,8 +758,8 @@ export class NpcPerceptionSystem {
       }
     }
 
-    // 3. For Grove homies, also lock onto whoever CJ is currently attacking or struck recently (not merely holding guard)
-    if (actor.groupId === 'player_grove' && !player.movement.wasted) {
+    // 3. For ŁKS homies, also lock onto whoever player is currently attacking or struck recently (not merely holding guard)
+    if (actor.groupId === 'player_lks' && !player.movement.wasted) {
       if (player.combat.punchTimer > 0 && player.combat.lockedTargetDummy) {
         addHostile(findActorById(player.combat.lockedTargetDummy.id, allActors, actorById));
       }
@@ -777,11 +777,11 @@ export class NpcPerceptionSystem {
       }
     }
 
-    // Include nearby active Grove Homies in Ballas awareness so enemies respond to homies too
-    if (actor.groupId === 'ballas_crew' && !player.movement.wasted) {
+    // Include nearby active ŁKS Homies in RTS awareness so enemies respond to homies too
+    if (actor.groupId === 'rts_crew' && !player.movement.wasted) {
       for (let i = 0; i < allActors.length; i++) {
         const other = allActors[i];
-        if (other.groupId !== 'player_grove' || other.id === player.id) continue;
+        if (other.groupId !== 'player_lks' || other.id === player.id) continue;
         if (other.aiMood === 'COMBAT' || other.combat.punchTimer > 0) {
           addHostile(other);
         }
@@ -806,7 +806,7 @@ export class NpcPerceptionSystem {
     const nowPerf = shared ? shared.nowPerfSec : performance.now() * 0.001;
     const selfPos = actor.movement.pos;
     const curDist = currentTarget.movement.pos.distanceTo(selfPos);
-    const isPlayerGrove = actor.groupId === 'player_grove';
+    const isPlayerGrove = actor.groupId === 'player_lks';
 
     // If CJ recently traded punches up close with this enemy, keep them focused on CJ
     if (
@@ -901,8 +901,8 @@ export class NpcPerceptionSystem {
     const { state } = this;
     const { actor } = state;
     if (actor.postKoPeaceTimer > 0) return;
-    const isPlayerGrove = actor.groupId === 'player_grove';
-    const isBallas = actor.groupId === 'ballas_crew';
+    const isPlayerGrove = actor.groupId === 'player_lks';
+    const isBallas = actor.groupId === 'rts_crew';
     if (!isPlayerGrove && !isBallas) return;
     if (actor.aiMood === 'COMBAT' || state.easeUpTimer > 0) return;
 
@@ -991,8 +991,8 @@ export class NpcPerceptionSystem {
       worldTime - reputation.lastViolenceTime < 5.0 &&
       reputation.lastAttackerId !== actor.id &&
       reputation.lastVictimId !== actor.id &&
-      actor.groupId !== 'ballas_crew' &&
-      actor.groupId !== 'player_grove'
+      actor.groupId !== 'rts_crew' &&
+      actor.groupId !== 'player_lks'
     ) {
       const vdx = mv.pos.x - reputation.lastViolencePos.x;
       const vdy = mv.pos.y - reputation.lastViolencePos.y;
@@ -1105,9 +1105,9 @@ export class NpcPerceptionSystem {
 
         const playerStarted = reputation.instigatorIsPlayer;
         const isBallasInvolved =
-          victim?.groupId === 'ballas_crew' ||
-          attacker?.groupId === 'ballas_crew' ||
-          enemyOfPlayer?.groupId === 'ballas_crew';
+          victim?.groupId === 'rts_crew' ||
+          attacker?.groupId === 'rts_crew' ||
+          enemyOfPlayer?.groupId === 'rts_crew';
 
         if (!playerStarted) {
           // NPC attacked CJ first -> after watching a moment, at most 1 brave/friendly bystander may step in to help CJ
@@ -1378,7 +1378,7 @@ export class NpcPerceptionSystem {
     const dx = cPos.x - selfPos.x;
     const dy = cPos.y - selfPos.y;
     const dz = cPos.z - selfPos.z;
-    const maxRange = actor.groupId === 'player_grove' ? 75.0 : 25.0;
+    const maxRange = actor.groupId === 'player_lks' ? 75.0 : 25.0;
     return dx * dx + dy * dy + dz * dz < maxRange * maxRange ? candidate : null;
   }
 }

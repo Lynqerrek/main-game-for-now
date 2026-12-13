@@ -325,8 +325,11 @@ export class DummyAndSweeperPhysics {
           const nx = dist > 1e-5 ? dx / dist : 1;
           const nz = dist > 1e-5 ? dz / dist : 0;
           const pen = minDist - dist;
-          const nudgeA = a.kind === 'human' && a.applyExternalNudge ? a.applyExternalNudge : null;
-          const nudgeB = b.kind === 'human' && b.applyExternalNudge ? b.applyExternalNudge : null;
+          const seatedA = Boolean(a.isSeated?.());
+          const seatedB = Boolean(b.isSeated?.());
+          if (seatedA && seatedB) continue;
+          const nudgeA = !seatedA && a.kind === 'human' && a.applyExternalNudge ? a.applyExternalNudge : null;
+          const nudgeB = !seatedB && b.kind === 'human' && b.applyExternalNudge ? b.applyExternalNudge : null;
           if (nudgeA && nudgeB) {
             nudgeA(-nx * pen * 0.5, -nz * pen * 0.5);
             nudgeB(nx * pen * 0.5, nz * pen * 0.5);

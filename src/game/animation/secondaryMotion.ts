@@ -21,6 +21,7 @@ export function applyDoorReachPoseOverlay(
   const canReachDoor =
     doorBargeProgress <= 0 &&
     anim.combatGuardBlend < 0.05 &&
+    anim.handsTiedBlend < 0.1 &&
     punchProgress <= 0 &&
     (state === 'IDLE' ||
       state === 'IDLE_QUIRK' ||
@@ -82,6 +83,7 @@ export function applyDialogueGestureOverlay(
     persistentSit = false,
     sittingOnBench = false,
     persistentHandsUp = false,
+    handsTied = false,
   } = input;
 
   const canObeyOverlay =
@@ -101,8 +103,23 @@ export function applyDialogueGestureOverlay(
     dt
   );
 
+  const canTiedPose =
+    state !== 'CLIMB' &&
+    state !== 'CLIMB_VAULT' &&
+    state !== 'LADDER_CLIMB' &&
+    state !== 'RAGDOLL_FALL' &&
+    state !== 'WALL_SLAM';
+  anim.handsTiedBlend = THREE.MathUtils.damp(
+    anim.handsTiedBlend,
+    handsTied && canTiedPose ? 1 : 0,
+    13.0,
+    dt
+  );
+
   const canHandsUpPose =
     canObeyOverlay &&
+    !handsTied &&
+    anim.handsTiedBlend < 0.15 &&
     anim.doorReachWeight < 0.15 &&
     state !== 'CLIMB' &&
     state !== 'CLIMB_VAULT' &&
@@ -116,6 +133,7 @@ export function applyDialogueGestureOverlay(
 
   const sitW = anim.sitPoseBlend;
   const handsW = anim.handsUpPoseBlend;
+  const tiedW = anim.handsTiedBlend;
   if (sitW > 0.004) {
     if (sittingOnBench) {
       TARGET.pelvisY -= 0.36 * sitW;
@@ -152,6 +170,8 @@ export function applyDialogueGestureOverlay(
   const canGesture =
     punchProgress <= 0 &&
     doorBargeProgress <= 0 &&
+    !handsTied &&
+    tiedW < 0.15 &&
     anim.doorReachWeight < 0.15 &&
     (state === 'IDLE' ||
       state === 'IDLE_QUIRK' ||
@@ -188,7 +208,19 @@ export function applyDialogueGestureOverlay(
       TARGET.lHandX = THREE.MathUtils.lerp(TARGET.lHandX, 0.08, handsW);
       TARGET.rHandX = THREE.MathUtils.lerp(TARGET.rHandX, 0.08, handsW);
     }
-    return Math.max(handsW, sitW * 0.5);
+    if (tiedW > 0.004) {
+      const tug = Math.sin(anim.idleTime * 2.4) * 0.02;
+      TARGET.lShoulderX = THREE.MathUtils.lerp(TARGET.lShoulderX, 0.62 + tug, tiedW);
+      TARGET.rShoulderX = THREE.MathUtils.lerp(TARGET.rShoulderX, 0.62 - tug, tiedW);
+      TARGET.lShoulderZ = THREE.MathUtils.lerp(TARGET.lShoulderZ, -0.35, tiedW);
+      TARGET.rShoulderZ = THREE.MathUtils.lerp(TARGET.rShoulderZ, 0.35, tiedW);
+      TARGET.lElbowX = THREE.MathUtils.lerp(TARGET.lElbowX, -0.45, tiedW);
+      TARGET.rElbowX = THREE.MathUtils.lerp(TARGET.rElbowX, -0.45, tiedW);
+      TARGET.lHandX = THREE.MathUtils.lerp(TARGET.lHandX, 0.14, tiedW);
+      TARGET.rHandX = THREE.MathUtils.lerp(TARGET.rHandX, 0.14, tiedW);
+      TARGET.chestPitch += 0.04 * tiedW;
+    }
+    return Math.max(handsW, tiedW, sitW * 0.5);
   }
 
   const w = anim.gestureBlend;
@@ -342,6 +374,19 @@ export function applyDialogueGestureOverlay(
     TARGET.rHandX = THREE.MathUtils.lerp(TARGET.rHandX, 0.08, handsW);
   }
 
-  return Math.max(w, handsW, sitW * 0.5);
+  if (tiedW > 0.004) {
+    const tug = Math.sin(anim.idleTime * 2.4) * 0.02;
+    TARGET.lShoulderX = THREE.MathUtils.lerp(TARGET.lShoulderX, 0.62 + tug, tiedW);
+    TARGET.rShoulderX = THREE.MathUtils.lerp(TARGET.rShoulderX, 0.62 - tug, tiedW);
+    TARGET.lShoulderZ = THREE.MathUtils.lerp(TARGET.lShoulderZ, -0.35, tiedW);
+    TARGET.rShoulderZ = THREE.MathUtils.lerp(TARGET.rShoulderZ, 0.35, tiedW);
+    TARGET.lElbowX = THREE.MathUtils.lerp(TARGET.lElbowX, -0.45, tiedW);
+    TARGET.rElbowX = THREE.MathUtils.lerp(TARGET.rElbowX, -0.45, tiedW);
+    TARGET.lHandX = THREE.MathUtils.lerp(TARGET.lHandX, 0.14, tiedW);
+    TARGET.rHandX = THREE.MathUtils.lerp(TARGET.rHandX, 0.14, tiedW);
+    TARGET.chestPitch += 0.04 * tiedW;
+  }
+
+  return Math.max(w, handsW, tiedW, sitW * 0.5);
 }
 

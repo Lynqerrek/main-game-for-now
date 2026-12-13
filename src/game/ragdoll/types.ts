@@ -4,6 +4,7 @@ import { PlayerJoints } from '../playerModel';
 import {
   SurfaceType,
   SwingingDoor,
+  WorldBench,
   WorldBoxCollider,
   WorldSweeper,
 } from '../types';
@@ -33,6 +34,7 @@ export interface ActiveRagdollOptions {
   baseGroundSampler?: BaseGroundHeightSampler;
   doors?: SwingingDoor[];
   sweepers?: WorldSweeper[];
+  benches?: WorldBench[];
 }
 
 export interface RigidSegment {
@@ -170,6 +172,7 @@ export interface RagdollInternalContext {
   readonly stairRamps: StairRampVolume[];
   readonly doors: SwingingDoor[];
   readonly sweepers: WorldSweeper[];
+  readonly benches: WorldBench[];
 
   readonly bodies: RigidSegment[];
   readonly nearbyColliders: WorldBoxCollider[];
@@ -426,6 +429,7 @@ export function createRagdollContext(
     stairRamps,
     doors: options?.doors ?? [],
     sweepers: options?.sweepers ?? [],
+    benches: options?.benches ?? [],
     bodies,
     nearbyColliders: [],
     spawnX,
