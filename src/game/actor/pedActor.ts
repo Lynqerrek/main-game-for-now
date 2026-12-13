@@ -160,6 +160,7 @@ export class PedActor {
   private lastHudStaminaPct = -1;
   private lastHudActionTag = '';
   private lastHudWasted = false;
+  private defaultChillTag = '';
 
   private readonly movementStepInput: MovementStepContext;
   private readonly animInput: AnimPoseInput;
@@ -755,6 +756,8 @@ export class PedActor {
         : lo + Math.random() * (hi - lo);
     this.combatSkill = raw;
     this.combatSkillTier = getCombatSkillTier(raw);
+    const baseTag = this.role === 'civilian_npc' ? 'PED' : 'CHILL';
+    this.defaultChillTag = `${baseTag} · ${this.combatSkillTier}`;
     if (this.role === 'player') {
       this.movement.outgoingDamageMult = this.baseOutgoingDamageMult;
       this.movement.outgoingBalanceMult = this.baseOutgoingBalanceMult;
@@ -827,8 +830,7 @@ export class PedActor {
     if (this.aiStatusLabel) return this.aiStatusLabel;
     if (this.movement.crouching && !this.combat.attackModeActive) return 'CROUCHING';
     if (this.combat.attackModeActive) return 'GUARD / FIGHT';
-    const baseTag = this.role === 'civilian_npc' ? 'PED' : 'CHILL';
-    return `${baseTag} · ${this.combatSkillTier}`;
+    return this.defaultChillTag;
   }
 
   private stepOverheadHud(dt: number): void {

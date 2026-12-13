@@ -100,7 +100,8 @@ export class NpcCombatAiSystem {
     target: PedActor,
     allActors: readonly PedActor[],
     player: PedActor,
-    worldTime: number
+    worldTime: number,
+    shared?: { nowPerfSec: number }
   ): void {
     const { state, nav, perception } = this;
     const { actor } = state;
@@ -114,7 +115,7 @@ export class NpcCombatAiSystem {
     const targetYaw = distXZ > 1e-3 ? Math.atan2(dx, dz) : mv.currentRotation;
 
     state.combatElapsedTimer += dt;
-    const nowPerf = performance.now() * 0.001;
+    const nowPerf = shared ? shared.nowPerfSec : performance.now() * 0.001;
     const realExchange =
       actor.combat.punchTimer > 0.12 ||
       target.combat.punchTimer > 0.12 ||

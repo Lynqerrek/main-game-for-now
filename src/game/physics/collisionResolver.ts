@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { WorldBoxCollider } from '../types';
 import { AirBangHit, PHYSICS_CONSTANTS, PhysicsWorldData, WallCollisionHit } from './types';
 import { WorldQuerySolver } from './worldQueries';
+import { getColliderGrid } from './colliderGrid';
 
 /**
  * Handles AABB/capsule ceiling and horizontal collider resolution,
@@ -36,9 +37,25 @@ export class CollisionResolver {
   };
 
   private readonly queries: WorldQuerySolver;
+  private ceilBuf: Int32Array | null = null;
+  private horizBuf: Int32Array | null = null;
 
   constructor(queries: WorldQuerySolver) {
     this.queries = queries;
+  }
+
+  private getCeilBuf(len: number): Int32Array {
+    if (!this.ceilBuf || this.ceilBuf.length < len) {
+      this.ceilBuf = new Int32Array(len);
+    }
+    return this.ceilBuf;
+  }
+
+  private getHorizBuf(len: number): Int32Array {
+    if (!this.horizBuf || this.horizBuf.length < len) {
+      this.horizBuf = new Int32Array(len);
+    }
+    return this.horizBuf;
   }
 
   public resetWallCollisionHit(): void {
@@ -155,7 +172,12 @@ export class CollisionResolver {
     const preVx = vel.x;
     const preVy = vel.y;
     const preVz = vel.z;
-    for (const box of world.colliders) {
+    const colliders = world.colliders;
+    const grid = getColliderGrid(colliders);
+    const buf = this.getCeilBuf(colliders.length);
+    const count = grid.collectAabb(pos.x - r, pos.x + r, pos.z - r, pos.z + r, buf, true);
+    for (let k = 0; k < count; k++) {
+      const box = colliders[buf[k]];
       if (this.queries.circleOverlapsBox(pos.x, pos.z, r, box)) {
         if (box.minY >= pos.y + 0.32 && pos.y + height > box.minY && pos.y < box.minY) {
           if (trackAirBang && preVy >= 1.15 && (!this.airBangHit.hit || preVy > this.airBangHit.inwardSpeed)) {
@@ -196,9 +218,23 @@ export class CollisionResolver {
   ): void {
     const radius = PHYSICS_CONSTANTS.PLAYER_RADIUS;
     const rSq = radius * radius;
+    const colliders = world.colliders;
+    const grid = getColliderGrid(colliders);
+    const buf = this.getHorizBuf(colliders.length);
+    const qPad = radius + 0.55;
 
     for (let pass = 0; pass < 3; pass++) {
-      for (const box of world.colliders) {
+      let passChanged = false;
+      const count = grid.collectAabb(
+        Math.min(pos.x, prevX) - qPad,
+        Math.max(pos.x, prevX) + qPad,
+        Math.min(pos.z, prevZ) - qPad,
+        Math.max(pos.z, prevZ) + qPad,
+        buf,
+        true
+      );
+      for (let k = 0; k < count; k++) {
+        const box = colliders[buf[k]];
         if (box.maxY <= pos.y + stepAllowance || box.minY >= pos.y + height) {
           continue;
         }
@@ -209,6 +245,7 @@ export class CollisionResolver {
           ) {
             pos.y = box.maxY;
             if (vel.y < 0) vel.y = 0;
+            passChanged = true;
             continue;
           }
         }
@@ -220,6 +257,7 @@ export class CollisionResolver {
         const distSq = dx * dx + dz * dz;
 
         if (distSq < rSq) {
+          passChanged = true;
           if (distSq > 1e-6) {
             const dist = Math.sqrt(distSq);
             const overlap = radius - dist;
@@ -306,6 +344,7 @@ export class CollisionResolver {
           }
         }
       }
+      if (!passChanged) break;
     }
   }
 }

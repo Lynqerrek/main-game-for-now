@@ -6,6 +6,7 @@ import {
   findActorById,
   isActorFacingPoint,
   NpcBrainState,
+  NpcFrameShared,
   resetNpcBrainState,
 } from './npcBrainState';
 import { NpcCombatAiSystem } from './npcCombatAi';
@@ -49,11 +50,13 @@ export class NpcAiBrain {
     player: PedActor,
     allActors: readonly PedActor[],
     reputation: PlayerReputationState,
-    worldTime: number
+    worldTime: number,
+    shared?: NpcFrameShared
   ): void {
     const { state, nav, behaviors, perception, combatAi } = this;
     const { actor } = state;
     const mv = actor.movement;
+    const actorById = shared?.actorById;
 
     if (state.attackCooldown > 0) state.attackCooldown = Math.max(0, state.attackCooldown - dt);
     if (state.guardHoldTimer > 0) state.guardHoldTimer = Math.max(0, state.guardHoldTimer - dt);
@@ -142,7 +145,7 @@ export class NpcAiBrain {
       if (wasKnocked) {
         state.lastKnownKnockdownSeq = actor.lastKnockdownSeq;
       }
-      const attacker = findActorById(actor.lastAttackerDummyId, allActors) ?? player;
+      const attacker = findActorById(actor.lastAttackerDummyId, allActors, actorById) ?? player;
       if (attacker !== actor && !attacker.movement.wasted) {
         state.disengagedTargetUntil.delete(attacker.id);
         perception.reactToDirectAttack(attacker, allActors, reputation, wasKnocked);
@@ -158,7 +161,7 @@ export class NpcAiBrain {
         state.lastKnownKnockdownSeq = actor.lastKnockdownSeq;
       }
       const shover =
-        findActorById(actor.lastAttackerDummyId, allActors) ??
+        findActorById(actor.lastAttackerDummyId, allActors, actorById) ??
         perception.findLikelyImpulseSource(allActors, wasKnocked);
       if (shover && shover !== actor && !shover.movement.wasted) {
         if (wasKnocked) {
@@ -186,7 +189,7 @@ export class NpcAiBrain {
     } else if (actor.lastKnockdownSeq !== state.lastKnownKnockdownSeq) {
       state.lastKnownKnockdownSeq = actor.lastKnockdownSeq;
       const causer =
-        findActorById(actor.lastAttackerDummyId, allActors) ??
+        findActorById(actor.lastAttackerDummyId, allActors, actorById) ??
         perception.findLikelyImpulseSource(allActors, true);
       if (causer && causer !== actor && !causer.movement.wasted) {
         state.disengagedTargetUntil.delete(causer.id);
@@ -196,18 +199,24 @@ export class NpcAiBrain {
 
     // 2b. High-speed collision shoulder-check between non-friendly actors
     perception.checkStandingShoulderBumps(allActors, reputation, worldTime);
+    if (shared && (actor.aiMood === 'COMBAT' || mv.ragdollState.active)) {
+      shared.anyGroupActivity = true;
+    }
 
     // 3. Friend / Group Ally defense & target spreading
-    perception.checkGroupFriendReaction(allActors, player, reputation, worldTime);
+    perception.checkGroupFriendReaction(allActors, player, reputation, worldTime, shared);
 
     // 4. Bystander, intimidation & NPC-vs-NPC anger reactions
-    perception.evaluateEnvironmentalReactions(dt, allActors, reputation, worldTime);
+    perception.evaluateEnvironmentalReactions(dt, allActors, reputation, worldTime, shared);
+    if (shared && actor.aiMood === 'COMBAT') {
+      shared.anyGroupActivity = true;
+    }
 
     if (state.aggroTimer > 0) state.aggroTimer = Math.max(0, state.aggroTimer - dt);
     if (state.scaredTimer > 0) {
       let scaredDecay = dt;
       if (state.threatActorId) {
-        const threatCheck = findActorById(state.threatActorId, allActors);
+        const threatCheck = findActorById(state.threatActorId, allActors, actorById);
         if (threatCheck && !threatCheck.movement.wasted) {
           const tDist = threatCheck.movement.pos.distanceTo(mv.pos);
           const threatChasing =
@@ -227,7 +236,7 @@ export class NpcAiBrain {
     if (state.waryTimer > 0) state.waryTimer = Math.max(0, state.waryTimer - dt);
 
     // Clear combat & ease up when opponent is knocked out or already backed down
-    const threatActor = findActorById(state.threatActorId, allActors);
+    const threatActor = findActorById(state.threatActorId, allActors, actorById);
     const wasInCombat = state.aggroTimer > 0;
     if (!threatActor || threatActor.movement.wasted || (wasInCombat && threatActor.postKoPeaceTimer > 8.0)) {
       if (wasInCombat && threatActor) {
@@ -248,7 +257,14 @@ export class NpcAiBrain {
     // Periodically rebalance target onto an unengaged hostile enemy so teammates don't all pile on 1 guy
     if (state.aggroTimer > 0 && state.targetReevalTimer <= 0 && threatActor) {
       state.targetReevalTimer = 0.85;
-      perception.maybeRebalanceCombatTarget(threatActor, allActors, player, reputation, worldTime);
+      perception.maybeRebalanceCombatTarget(
+        threatActor,
+        allActors,
+        player,
+        reputation,
+        worldTime,
+        shared
+      );
     }
 
     // Wait out ragdoll / get-up
@@ -262,8 +278,8 @@ export class NpcAiBrain {
     }
 
     // Determine active priority state: COMBAT > SCARED > CONFRONTING > WARY > PATROL/IDLE
-    const liveThreat = findActorById(state.threatActorId, allActors);
-    const combatTarget = perception.pickCombatTarget(allActors);
+    const liveThreat = findActorById(state.threatActorId, allActors, actorById);
+    const combatTarget = perception.pickCombatTarget(allActors, actorById);
     if (combatTarget) {
       actor.aiMood = 'COMBAT';
       actor.aiTargetActorId = combatTarget.id;
@@ -339,7 +355,7 @@ export class NpcAiBrain {
     }
 
     if (combatTarget) {
-      combatAi.updateCombatAndPursuit(dt, combatTarget, allActors, player, worldTime);
+      combatAi.updateCombatAndPursuit(dt, combatTarget, allActors, player, worldTime, shared);
     } else if (actor.aiMood === 'SCARED' && liveThreat) {
       behaviors.updateScaredBehavior(dt, liveThreat);
     } else if (actor.aiMood === 'CONFRONTING' && liveThreat) {

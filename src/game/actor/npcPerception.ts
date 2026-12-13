@@ -6,6 +6,7 @@ import {
   isFriendlyActor,
   isTargetDisengaged,
   NpcBrainState,
+  NpcFrameShared,
 } from './npcBrainState';
 import { PedActor } from './pedActor';
 import { PlayerReputationState } from './types';
@@ -17,6 +18,9 @@ import { PlayerReputationState } from './types';
 export class NpcPerceptionSystem {
   private readonly state: NpcBrainState;
   private readonly behaviors: NpcBehaviorSystem;
+  private readonly tmpHostiles: PedActor[] = [];
+  private readonly tmpSeenIds = new Set<string>();
+  private readonly tmpHostileGroups = new Set<string>();
 
   constructor(state: NpcBrainState, behaviors: NpcBehaviorSystem) {
     this.state = state;
@@ -27,12 +31,15 @@ export class NpcPerceptionSystem {
     const { actor } = this.state;
     let count = 0;
     const selfPos = actor.movement.pos;
+    const maxDistSq = maxDist * maxDist;
     for (let i = 0; i < allActors.length; i++) {
       const other = allActors[i];
-      if (other === actor || other.movement.wasted) continue;
-      if (other.groupId !== actor.groupId) continue;
-      const d = other.movement.pos.distanceTo(selfPos);
-      if (d <= maxDist) count++;
+      if (other === actor || other.groupId !== actor.groupId || other.movement.wasted) continue;
+      const oPos = other.movement.pos;
+      const dx = oPos.x - selfPos.x;
+      const dy = oPos.y - selfPos.y;
+      const dz = oPos.z - selfPos.z;
+      if (dx * dx + dy * dy + dz * dz <= maxDistSq) count++;
     }
     return count;
   }
@@ -176,22 +183,25 @@ export class NpcPerceptionSystem {
         continue;
       }
 
+      const otherSpd = other.movement.lastResolvedSpeed;
+      const otherBarging = other.movement.doorBargeTimer > 0;
+      if (!otherBarging && otherSpd < 3.85) continue;
+
       const dy = Math.abs(other.movement.pos.y - mv.pos.y);
       if (dy > 1.0) continue;
       const dx = mv.pos.x - other.movement.pos.x;
       const dz = mv.pos.z - other.movement.pos.z;
-      const distXZ = Math.hypot(dx, dz);
-      if (distXZ > 0.78) continue;
+      const distXZSq = dx * dx + dz * dz;
+      if (distXZSq > 0.6084) continue;
 
-      const otherSpd = other.movement.lastResolvedSpeed;
-      const otherBarging = other.movement.doorBargeTimer > 0;
+      const distXZ = Math.sqrt(distXZSq);
       const invDist = distXZ > 1e-3 ? 1 / distXZ : 0;
       const nDx = dx * invDist;
       const nDz = dz * invDist;
       const otherIntoSpeed = other.movement.vel.x * nDx + other.movement.vel.z * nDz;
       const myIntoSpeed = -(mv.vel.x * nDx + mv.vel.z * nDz);
       if (!otherBarging) {
-        if (otherSpd < 3.85 || otherIntoSpeed < 2.85) continue;
+        if (otherIntoSpeed < 2.85) continue;
         if (myIntoSpeed > 0.65 || otherIntoSpeed <= myIntoSpeed + 0.85) continue;
       }
 
@@ -404,7 +414,8 @@ export class NpcPerceptionSystem {
     targetId: string,
     allActors: readonly PedActor[],
     player: PedActor,
-    excludeSelf = true
+    excludeSelf = true,
+    nowPerf = performance.now() * 0.001
   ): number {
     const { actor } = this.state;
     const groupId = actor.groupId;
@@ -421,7 +432,7 @@ export class NpcPerceptionSystem {
           (player.combat.attackModeActive || player.combat.punchTimer > 0) &&
           (player.combat.lockedTargetDummy?.id === targetId ||
             (player.lastAttackerDummyId === targetId &&
-              performance.now() * 0.001 - player.lastHitTimestamp < 3.5));
+              nowPerf - player.lastHitTimestamp < 3.5));
         if (playerEngaged) count++;
       } else if (other.aiMood === 'COMBAT' && other.aiTargetActorId === targetId) {
         count++;
@@ -468,7 +479,8 @@ export class NpcPerceptionSystem {
     candidates: readonly PedActor[],
     allActors: readonly PedActor[],
     player: PedActor,
-    worldTime: number
+    worldTime: number,
+    nowPerf = performance.now() * 0.001
   ): PedActor | null {
     const { state } = this;
     const { actor } = state;
@@ -487,7 +499,7 @@ export class NpcPerceptionSystem {
         continue;
       }
 
-      const attackers = this.countFriendlyAttackersOn(c.id, allActors, player, true);
+      const attackers = this.countFriendlyAttackersOn(c.id, allActors, player, true, nowPerf);
       const dist = c.movement.pos.distanceTo(selfPos);
       let score = -dist * 0.52;
 
@@ -519,14 +531,19 @@ export class NpcPerceptionSystem {
     player: PedActor,
     reputation: PlayerReputationState,
     worldTime: number,
-    maxRange: number
+    maxRange: number,
+    shared?: NpcFrameShared
   ): PedActor[] {
     const { state } = this;
     const { actor } = state;
     const selfPos = actor.movement.pos;
-    const nowPerf = performance.now() * 0.001;
-    const hostiles: PedActor[] = [];
-    const seen = new Set<string>();
+    const nowPerf = shared ? shared.nowPerfSec : performance.now() * 0.001;
+    const actorById = shared?.actorById;
+    const hostiles = this.tmpHostiles;
+    const seen = this.tmpSeenIds;
+    hostiles.length = 0;
+    seen.clear();
+    const maxRangeSq = maxRange * maxRange;
     const isPlayerGrove = actor.groupId === 'player_grove';
     const addHostile = (cand: PedActor | null, forceCjPriority = false): void => {
       if (!cand || seen.has(cand.id) || cand.movement.wasted || isFriendlyActor(actor, cand)) {
@@ -538,7 +555,13 @@ export class NpcPerceptionSystem {
         if (cand.postKoPeaceTimer > 0) return;
         if (isTargetDisengaged(state, cand.id, worldTime)) return;
       }
-      if (!forceCjPriority && cand.movement.pos.distanceTo(selfPos) > maxRange) return;
+      if (!forceCjPriority) {
+        const cPos = cand.movement.pos;
+        const dx = cPos.x - selfPos.x;
+        const dy = cPos.y - selfPos.y;
+        const dz = cPos.z - selfPos.z;
+        if (dx * dx + dy * dy + dz * dz > maxRangeSq) return;
+      }
       seen.add(cand.id);
       hostiles.push(cand);
     };
@@ -552,7 +575,7 @@ export class NpcPerceptionSystem {
       if (
         other.aiMood === 'COMBAT' &&
         other.aiTargetActorId !== null &&
-        findActorById(other.aiTargetActorId, allActors)?.groupId === actor.groupId
+        findActorById(other.aiTargetActorId, allActors, actorById)?.groupId === actor.groupId
       ) {
         const targetingCj = other.aiTargetActorId === player.id;
         addHostile(other, targetingCj);
@@ -565,10 +588,16 @@ export class NpcPerceptionSystem {
       if (friend.groupId !== actor.groupId || friend.movement.wasted || friend.postKoPeaceTimer > 0) {
         continue;
       }
-      if (!isPlayerGrove && friend.movement.pos.distanceTo(selfPos) > maxRange) continue;
+      if (!isPlayerGrove) {
+        const fPos = friend.movement.pos;
+        const dx = fPos.x - selfPos.x;
+        const dy = fPos.y - selfPos.y;
+        const dz = fPos.z - selfPos.z;
+        if (dx * dx + dy * dy + dz * dz > maxRangeSq) continue;
+      }
 
       if (friend.aiMood === 'COMBAT' && friend.aiTargetActorId) {
-        addHostile(findActorById(friend.aiTargetActorId, allActors));
+        addHostile(findActorById(friend.aiTargetActorId, allActors, actorById));
       }
       const friendHitOrRagdolled =
         nowPerf - friend.lastHitTimestamp < 4.5 ||
@@ -576,7 +605,7 @@ export class NpcPerceptionSystem {
         friend.movement.ragdollState.active;
       if (friendHitOrRagdolled && friend.lastAttackerDummyId) {
         addHostile(
-          findActorById(friend.lastAttackerDummyId, allActors),
+          findActorById(friend.lastAttackerDummyId, allActors, actorById),
           friend.id === player.id
         );
       }
@@ -592,7 +621,8 @@ export class NpcPerceptionSystem {
         addHostile(
           findActorById(
             player.lastAttackerDummyId ?? reputation.lastPlayerAttackerId,
-            allActors
+            allActors,
+            actorById
           ),
           true
         );
@@ -604,17 +634,17 @@ export class NpcPerceptionSystem {
         worldTime - reputation.lastPlayerTargetTime < 4.5;
       if (cjActivelyFighting) {
         if (worldTime - reputation.lastPlayerTargetTime < 4.5 && reputation.lastPlayerTargetId) {
-          addHostile(findActorById(reputation.lastPlayerTargetId, allActors), true);
+          addHostile(findActorById(reputation.lastPlayerTargetId, allActors, actorById), true);
         }
         if (
           worldTime - reputation.lastViolenceTime < 4.5 &&
           reputation.lastAttackerId === player.id &&
           reputation.lastVictimId
         ) {
-          addHostile(findActorById(reputation.lastVictimId, allActors), true);
+          addHostile(findActorById(reputation.lastVictimId, allActors, actorById), true);
         }
         if (player.combat.lockedTargetDummy) {
-          addHostile(findActorById(player.combat.lockedTargetDummy.id, allActors), true);
+          addHostile(findActorById(player.combat.lockedTargetDummy.id, allActors, actorById), true);
         }
       }
     }
@@ -622,7 +652,8 @@ export class NpcPerceptionSystem {
     // 4. If our crew is already fighting someone from an enemy group (e.g. ballas_crew vs player_grove),
     // also include other nearby non-fleeing fighters of that hostile crew so teammates split targets!
     if (hostiles.length > 0) {
-      const hostileGroups = new Set<string>();
+      const hostileGroups = this.tmpHostileGroups;
+      hostileGroups.clear();
       for (let i = 0; i < hostiles.length; i++) {
         const g = hostiles[i].groupId;
         if (g === 'player_grove' || g === 'ballas_crew') {
@@ -651,26 +682,35 @@ export class NpcPerceptionSystem {
     allActors: readonly PedActor[],
     player: PedActor,
     reputation: PlayerReputationState,
-    worldTime: number
+    worldTime: number,
+    shared?: NpcFrameShared
   ): void {
     const { state } = this;
     const { actor } = state;
     if (actor.groupId !== 'player_grove' && actor.groupId !== 'ballas_crew') return;
 
+    const nowPerf = shared ? shared.nowPerfSec : performance.now() * 0.001;
     const currentAttackers = this.countFriendlyAttackersOn(
       currentTarget.id,
       allActors,
       player,
-      true
+      true,
+      nowPerf
     );
     if (currentAttackers < 2) return;
 
-    const hostiles = this.collectCrewHostiles(allActors, player, reputation, worldTime, 24.0);
+    const hostiles = this.collectCrewHostiles(allActors, player, reputation, worldTime, 24.0, shared);
     if (hostiles.length <= 1) return;
 
-    const better = this.pickSpreadEnemyCandidate(hostiles, allActors, player, worldTime);
+    const better = this.pickSpreadEnemyCandidate(hostiles, allActors, player, worldTime, nowPerf);
     if (better && better.id !== currentTarget.id) {
-      const betterAttackers = this.countFriendlyAttackersOn(better.id, allActors, player, true);
+      const betterAttackers = this.countFriendlyAttackersOn(
+        better.id,
+        allActors,
+        player,
+        true,
+        nowPerf
+      );
       if (betterAttackers < currentAttackers) {
         state.threatActorId = better.id;
         actor.aiTargetActorId = better.id;
@@ -703,7 +743,8 @@ export class NpcPerceptionSystem {
     allActors: readonly PedActor[],
     player: PedActor,
     reputation: PlayerReputationState,
-    worldTime: number
+    worldTime: number,
+    shared?: NpcFrameShared
   ): void {
     const { state } = this;
     const { actor } = state;
@@ -712,13 +753,22 @@ export class NpcPerceptionSystem {
     const isPlayerGrove = actor.groupId === 'player_grove';
     if (actor.aiMood === 'COMBAT') return;
     if (state.easeUpTimer > 0 && !isPlayerGrove) return;
+    if (shared && !shared.anyGroupActivity) return;
 
     const backupRange =
       isPlayerGrove ? 75.0 : actor.groupId === 'ballas_crew' ? 40.0 : 22.0;
-    const hostiles = this.collectCrewHostiles(allActors, player, reputation, worldTime, backupRange);
+    const hostiles = this.collectCrewHostiles(
+      allActors,
+      player,
+      reputation,
+      worldTime,
+      backupRange,
+      shared
+    );
     if (hostiles.length === 0) return;
 
-    const chosen = this.pickSpreadEnemyCandidate(hostiles, allActors, player, worldTime);
+    const nowPerf = shared ? shared.nowPerfSec : performance.now() * 0.001;
+    const chosen = this.pickSpreadEnemyCandidate(hostiles, allActors, player, worldTime, nowPerf);
     if (!chosen) return;
 
     if (actor.temperament === 'timid') {
@@ -736,13 +786,15 @@ export class NpcPerceptionSystem {
           : 'BACKING CJ UP'
         : 'GANGING UP';
     this.engageAllyBackup(chosen, label);
+    if (shared) shared.anyGroupActivity = true;
   }
 
   public evaluateEnvironmentalReactions(
     dt: number,
     allActors: readonly PedActor[],
     reputation: PlayerReputationState,
-    worldTime: number
+    worldTime: number,
+    shared?: NpcFrameShared
   ): void {
     const { state } = this;
     const { actor } = state;
@@ -753,19 +805,28 @@ export class NpcPerceptionSystem {
     }
 
     const mv = actor.movement;
-    const nowPerf = performance.now() * 0.001;
+    const nowPerf = shared ? shared.nowPerfSec : performance.now() * 0.001;
+    const actorById = shared?.actorById;
 
     // 1. Witnessing an actual fight or someone getting ragdolled nearby
     const witnessRange = actor.temperament === 'timid' ? 7.5 : 11.5;
-    const fightNearby =
+    let fightNearby = false;
+    let violenceDistSq = Infinity;
+    if (
       worldTime - reputation.lastViolenceTime < 4.5 &&
-      mv.pos.distanceTo(reputation.lastViolencePos) < witnessRange &&
       reputation.lastVictimId !== actor.id &&
-      reputation.lastVictimGroupId !== actor.groupId;
+      reputation.lastVictimGroupId !== actor.groupId
+    ) {
+      const vdx = mv.pos.x - reputation.lastViolencePos.x;
+      const vdy = mv.pos.y - reputation.lastViolencePos.y;
+      const vdz = mv.pos.z - reputation.lastViolencePos.z;
+      violenceDistSq = vdx * vdx + vdy * vdy + vdz * vdz;
+      fightNearby = violenceDistSq < witnessRange * witnessRange;
+    }
 
     if (fightNearby) {
-      const attacker = findActorById(reputation.lastAttackerId, allActors);
-      const victim = findActorById(reputation.lastVictimId, allActors);
+      const attacker = findActorById(reputation.lastAttackerId, allActors, actorById);
+      const victim = findActorById(reputation.lastVictimId, allActors, actorById);
       if (
         attacker &&
         !attacker.movement.wasted &&
@@ -784,11 +845,7 @@ export class NpcPerceptionSystem {
           actor.aiStatusLabel = victimRagdolled ? 'PANICKED' : 'FLEEING';
         } else if (actor.temperament === 'balanced') {
           const fear = this.computeFearScore(attacker, allActors, reputation);
-          if (
-            victimRagdolled &&
-            fear > 0.64 &&
-            mv.pos.distanceTo(reputation.lastViolencePos) < 6.5
-          ) {
+          if (victimRagdolled && fear > 0.64 && violenceDistSq < 42.25) {
             state.scaredTimer = Math.max(state.scaredTimer, 6.0);
             actor.aiMood = 'SCARED';
             actor.aiStatusLabel = 'STARTLED';
@@ -802,7 +859,7 @@ export class NpcPerceptionSystem {
         } else if (
           actor.temperament === 'aggressive' &&
           victimRagdolled &&
-          mv.pos.distanceTo(reputation.lastViolencePos) < 5.5
+          violenceDistSq < 30.25
         ) {
           state.waryTimer = Math.max(state.waryTimer, 3.6);
           actor.aiStatusLabel = 'WARY';
@@ -814,6 +871,7 @@ export class NpcPerceptionSystem {
     let bestProvoker: PedActor | null = null;
     let bestProvokerDist = 6.0;
     let bestScore = -Infinity;
+    const isNotTimid = actor.temperament !== 'timid';
 
     for (let i = 0; i < allActors.length; i++) {
       const other = allActors[i];
@@ -821,24 +879,42 @@ export class NpcPerceptionSystem {
         other === actor ||
         isFriendlyActor(actor, other) ||
         other.movement.wasted ||
-        other.postKoPeaceTimer > 0 ||
-        isTargetDisengaged(state, other.id, worldTime)
+        other.postKoPeaceTimer > 0
       ) {
         continue;
       }
 
-      const d = other.movement.pos.distanceTo(mv.pos);
-      if (d > 5.5) continue;
+      const oPos = other.movement.pos;
+      const dx = oPos.x - mv.pos.x;
+      const dy = oPos.y - mv.pos.y;
+      const dz = oPos.z - mv.pos.z;
+      const dSq = dx * dx + dy * dy + dz * dz;
+      if (dSq > 30.25) continue;
+
+      const maybeGuard = other.combat.attackModeActive || other.combat.punchTimer > 0;
+      const maybeCharge = dSq < 7.5625 && other.movement.lastResolvedSpeed > 5.3;
+      const maybeHostile = other.aiMood === 'COMBAT';
+      const maybeBeef = other.aiMood === 'CONFRONTING' && other.aiTargetActorId === actor.id;
+      const maybePersonal = isNotTimid && dSq < 2.7225;
+
+      if (!maybeGuard && !maybeCharge && !maybeHostile && !maybeBeef && !maybePersonal) {
+        continue;
+      }
+      if (isTargetDisengaged(state, other.id, worldTime)) {
+        continue;
+      }
+
+      const d = Math.sqrt(dSq);
 
       const guardingAtMe =
         d < 4.1 &&
-        (other.combat.attackModeActive || other.combat.punchTimer > 0) &&
+        maybeGuard &&
         isActorFacingPoint(other, mv.pos.x, mv.pos.z, 0.68);
 
       let chargingAtMe = false;
-      if (d < 2.75 && other.movement.lastResolvedSpeed > 5.3) {
-        const toMeX = mv.pos.x - other.movement.pos.x;
-        const toMeZ = mv.pos.z - other.movement.pos.z;
+      if (maybeCharge) {
+        const toMeX = -dx;
+        const toMeZ = -dz;
         const toMeLen = Math.hypot(toMeX, toMeZ);
         const vLen = Math.hypot(other.movement.vel.x, other.movement.vel.z);
         const moveIntoDot =
@@ -851,14 +927,13 @@ export class NpcPerceptionSystem {
       }
 
       const activeHostile =
-        other.aiMood === 'COMBAT' && (other.aiTargetActorId === actor.id || d < 2.9);
+        maybeHostile && (other.aiTargetActorId === actor.id || d < 2.9);
       const beefingWithMe =
-        other.aiMood === 'CONFRONTING' && other.aiTargetActorId === actor.id && d < 3.0;
+        maybeBeef && d < 3.0;
       const inPersonalSpace =
-        actor.temperament !== 'timid' &&
-        d < 1.65 &&
+        maybePersonal &&
         isActorFacingPoint(other, mv.pos.x, mv.pos.z, 0.55) &&
-        isActorFacingPoint(actor, other.movement.pos.x, other.movement.pos.z, 0.55);
+        isActorFacingPoint(actor, oPos.x, oPos.z, 0.55);
 
       if (!guardingAtMe && !chargingAtMe && !activeHostile && !beefingWithMe && !inPersonalSpace) {
         continue;
@@ -1006,15 +1081,21 @@ export class NpcPerceptionSystem {
     }
   }
 
-  public pickCombatTarget(allActors: readonly PedActor[]): PedActor | null {
+  public pickCombatTarget(
+    allActors: readonly PedActor[],
+    actorById?: ReadonlyMap<string, PedActor>
+  ): PedActor | null {
     const { state } = this;
     const { actor } = state;
     if (state.aggroTimer <= 0 || !state.threatActorId) return null;
-    const candidate = findActorById(state.threatActorId, allActors);
+    const candidate = findActorById(state.threatActorId, allActors, actorById);
     if (!candidate || candidate.movement.wasted || isFriendlyActor(actor, candidate)) return null;
 
     const selfPos = actor.movement.pos;
-    const dist = candidate.movement.pos.distanceTo(selfPos);
+    const cPos = candidate.movement.pos;
+    const dx = cPos.x - selfPos.x;
+    const dy = cPos.y - selfPos.y;
+    const dz = cPos.z - selfPos.z;
     const maxRange =
       actor.groupId === 'player_grove'
         ? 75
@@ -1023,6 +1104,6 @@ export class NpcPerceptionSystem {
         : actor.temperament === 'aggressive'
         ? 26
         : 20;
-    return dist < maxRange ? candidate : null;
+    return dx * dx + dy * dy + dz * dz < maxRange * maxRange ? candidate : null;
   }
 }

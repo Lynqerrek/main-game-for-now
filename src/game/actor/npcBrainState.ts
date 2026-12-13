@@ -250,8 +250,21 @@ export function resetNpcBrainState(state: NpcBrainState): void {
   state.actor.aiTargetActorId = null;
 }
 
-export function findActorById(id: string | null, allActors: readonly PedActor[]): PedActor | null {
+export interface NpcFrameShared {
+  readonly actorById: ReadonlyMap<string, PedActor>;
+  readonly nowPerfSec: number;
+  anyGroupActivity: boolean;
+}
+
+export function findActorById(
+  id: string | null,
+  allActors: readonly PedActor[],
+  actorById?: ReadonlyMap<string, PedActor>
+): PedActor | null {
   if (!id) return null;
+  if (actorById) {
+    return actorById.get(id) ?? null;
+  }
   for (let i = 0; i < allActors.length; i++) {
     if (allActors[i].id === id) return allActors[i];
   }

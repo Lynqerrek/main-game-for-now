@@ -608,8 +608,9 @@ export class NpcNavigationSystem {
 
       const rx = other.x - mv.pos.x;
       const rz = other.z - mv.pos.z;
-      const rDist = Math.hypot(rx, rz);
-      if (rDist < 0.04 || rDist > lookAheadActor) continue;
+      const rDistSq = rx * rx + rz * rz;
+      if (rDistSq < 0.0016 || rDistSq > lookAheadActor * lookAheadActor) continue;
+      const rDist = Math.sqrt(rDistSq);
       if (combatTargetId && other.id === combatTargetId && rDist < 3.1) continue;
 
       const avoidRadius = state.actor.dummy.radius + other.radius + 0.56;

@@ -8,6 +8,7 @@ import {
   PhysicsWorldData,
   WallBlockInfo,
 } from './types';
+import { getColliderGrid } from './colliderGrid';
 
 type HitNorm = { t: number; nx: number; ny: number; nz: number };
 const _aabbOut: HitNorm = { t: 0, nx: 0, ny: 0, nz: 0 };
@@ -253,8 +254,14 @@ export function sampleSupportGroundHeight(
   const rSq = supportRadius * supportRadius;
   const stairRSq = (PHYSICS_CONSTANTS.PLAYER_RADIUS * 0.85) ** 2;
   const useStairR = supportRadius === PHYSICS_CONSTANTS.SUPPORT_RADIUS;
-  for (let i = 0; i < colliders.length; i++) {
-    const box = colliders[i];
+  const grid = getColliderGrid(colliders);
+  const maxR = useStairR
+    ? Math.max(supportRadius, PHYSICS_CONSTANTS.PLAYER_RADIUS * 0.85)
+    : supportRadius;
+  const buf = grid.getSharedBuffer();
+  const count = grid.collectAabb(x - maxR, x + maxR, z - maxR, z + maxR, buf, false);
+  for (let k = 0; k < count; k++) {
+    const box = colliders[buf[k]];
     const cx = THREE.MathUtils.clamp(x, box.minX, box.maxX);
     const cz = THREE.MathUtils.clamp(z, box.minZ, box.maxZ);
     const dx = x - cx;
@@ -301,6 +308,14 @@ export class WorldQuerySolver {
   };
   private readonly ragSphereTmp = { t: 1, nx: 0, ny: 1, nz: 0 };
   private readonly floorOut: { y: number; surface: SurfaceType } = { y: 0, surface: 'asphalt' };
+  private queryBuf: Int32Array | null = null;
+
+  private getQueryBuf(len: number): Int32Array {
+    if (!this.queryBuf || this.queryBuf.length < len) {
+      this.queryBuf = new Int32Array(len);
+    }
+    return this.queryBuf;
+  }
 
   public getBaseFloorY(world: PhysicsWorldData, x: number, z: number): number {
     return world.getBaseSurfaceAt(x, z) === 'asphalt' ? 0.022 : 0.0;
@@ -327,7 +342,13 @@ export class WorldQuerySolver {
     let surface: SurfaceType = world.getBaseSurfaceAt(x, z);
     if (surface === 'asphalt') maxFloor = 0.022;
 
-    for (const box of world.colliders) {
+    const colliders = world.colliders;
+    const grid = getColliderGrid(colliders);
+    const buf = this.getQueryBuf(colliders.length);
+    const maxR = PHYSICS_CONSTANTS.PLAYER_RADIUS * 0.85;
+    const count = grid.collectAabb(x - maxR, x + maxR, z - maxR, z + maxR, buf, true);
+    for (let k = 0; k < count; k++) {
+      const box = colliders[buf[k]];
       const checkRadius = box.isStairStep
         ? PHYSICS_CONSTANTS.PLAYER_RADIUS * 0.85
         : PHYSICS_CONSTANTS.SUPPORT_RADIUS;
@@ -388,10 +409,22 @@ export class WorldQuerySolver {
     const minWallTopY = footFloorY + 0.38;
     const maxWallBotY = footFloorY + 0.85;
 
+    const colliders = world.colliders;
+    const grid = getColliderGrid(colliders);
+    const buf = this.getQueryBuf(colliders.length);
+
     for (let pass = 0; pass < 2; pass++) {
       let passMoved = false;
-      for (let i = 0; i < world.colliders.length; i++) {
-        const box = world.colliders[i];
+      const count = grid.collectAabb(
+        target.x - radius,
+        target.x + radius,
+        target.z - radius,
+        target.z + radius,
+        buf,
+        true
+      );
+      for (let k = 0; k < count; k++) {
+        const box = colliders[buf[k]];
         if (box.isStairStep) continue;
         if (box.maxY <= minWallTopY || box.minY >= maxWallBotY) continue;
 
@@ -537,7 +570,12 @@ export class WorldQuerySolver {
     targetHeight: number
   ): boolean {
     const r = PHYSICS_CONSTANTS.PLAYER_RADIUS * 0.86;
-    for (const box of world.colliders) {
+    const colliders = world.colliders;
+    const grid = getColliderGrid(colliders);
+    const buf = this.getQueryBuf(colliders.length);
+    const count = grid.collectAabb(x - r, x + r, z - r, z + r, buf, false);
+    for (let k = 0; k < count; k++) {
+      const box = colliders[buf[k]];
       if (this.circleOverlapsBox(x, z, r, box)) {
         if (box.minY >= y + 0.32 && box.minY < y + targetHeight) {
           return false;
@@ -554,7 +592,12 @@ export class WorldQuerySolver {
     z: number,
     pad = 0.18
   ): boolean {
-    for (const box of world.colliders) {
+    const colliders = world.colliders;
+    const grid = getColliderGrid(colliders);
+    const buf = this.getQueryBuf(colliders.length);
+    const count = grid.collectAabb(x - pad, x + pad, z - pad, z + pad, buf, false);
+    for (let k = 0; k < count; k++) {
+      const box = colliders[buf[k]];
       if (
         x >= box.minX - pad &&
         x <= box.maxX + pad &&
@@ -590,7 +633,20 @@ export class WorldQuerySolver {
     let bestMinY = 0;
     let hasContact = false;
 
-    for (const box of world.colliders) {
+    const colliders = world.colliders;
+    const grid = getColliderGrid(colliders);
+    const buf = this.getQueryBuf(colliders.length);
+    const count = grid.collectAabb(
+      probeX - checkRadius,
+      probeX + checkRadius,
+      probeZ - checkRadius,
+      probeZ + checkRadius,
+      buf,
+      true
+    );
+
+    for (let k = 0; k < count; k++) {
+      const box = colliders[buf[k]];
       if (box.maxY <= pos.y + stepAllowance || box.minY >= pos.y + height) {
         continue;
       }
@@ -667,8 +723,22 @@ export class WorldQuerySolver {
     const vz = dirZ * maxDist;
     let bestT = 1.0001;
 
-    for (let i = 0; i < world.colliders.length; i++) {
-      const box = world.colliders[i];
+    const colliders = world.colliders;
+    const grid = getColliderGrid(colliders);
+    const buf = this.getQueryBuf(colliders.length);
+    const endX = pos.x + vx;
+    const endZ = pos.z + vz;
+    const count = grid.collectAabb(
+      Math.min(pos.x, endX) - r,
+      Math.max(pos.x, endX) + r,
+      Math.min(pos.z, endZ) - r,
+      Math.max(pos.z, endZ) + r,
+      buf,
+      true
+    );
+
+    for (let k = 0; k < count; k++) {
+      const box = colliders[buf[k]];
       if (box.isStairStep) continue;
       if (box.maxY <= pos.y + stepAllowance || box.minY >= pos.y + height) {
         continue;
@@ -712,7 +782,13 @@ export class WorldQuerySolver {
     const pz = pos.z + fwdZ * 0.42;
     const py = pos.y + 1.05;
 
-    for (const box of world.colliders) {
+    const colliders = world.colliders;
+    const grid = getColliderGrid(colliders);
+    const buf = this.getQueryBuf(colliders.length);
+    const count = grid.collectAabb(px - 0.18, px + 0.18, pz - 0.18, pz + 0.18, buf, false);
+
+    for (let k = 0; k < count; k++) {
+      const box = colliders[buf[k]];
       if (
         px >= box.minX - 0.18 &&
         px <= box.maxX + 0.18 &&
@@ -747,11 +823,27 @@ export class WorldQuerySolver {
     }
 
     const pad = 0.2;
+    const colliders = world.colliders;
+    const grid = getColliderGrid(colliders);
+    const buf = this.getQueryBuf(colliders.length);
+    const p0x = pos.x + fwdX * DIVE_PROBE_DISTS[0];
+    const p1x = pos.x + fwdX * DIVE_PROBE_DISTS[1];
+    const p0z = pos.z + fwdZ * DIVE_PROBE_DISTS[0];
+    const p1z = pos.z + fwdZ * DIVE_PROBE_DISTS[1];
+    const count = grid.collectAabb(
+      Math.min(p0x, p1x) - pad,
+      Math.max(p0x, p1x) + pad,
+      Math.min(p0z, p1z) - pad,
+      Math.max(p0z, p1z) + pad,
+      buf,
+      false
+    );
 
     for (let d = 0; d < DIVE_PROBE_DISTS.length; d++) {
-      const px = pos.x + fwdX * DIVE_PROBE_DISTS[d];
-      const pz = pos.z + fwdZ * DIVE_PROBE_DISTS[d];
-      for (const box of world.colliders) {
+      const px = d === 0 ? p0x : p1x;
+      const pz = d === 0 ? p0z : p1z;
+      for (let k = 0; k < count; k++) {
+        const box = colliders[buf[k]];
         if (box.isStairStep && box.maxY <= pos.y + PHYSICS_CONSTANTS.STEP_UP_MAX_GROUNDED + 0.04) {
           continue;
         }
@@ -781,12 +873,24 @@ export class WorldQuerySolver {
     targetX: number,
     targetZ: number
   ): boolean {
+    const colliders = world.colliders;
+    const grid = getColliderGrid(colliders);
+    const buf = this.getQueryBuf(colliders.length);
+    const count = grid.collectAabb(
+      Math.min(pos.x, targetX) - 0.05,
+      Math.max(pos.x, targetX) + 0.05,
+      Math.min(pos.z, targetZ) - 0.05,
+      Math.max(pos.z, targetZ) + 0.05,
+      buf,
+      false
+    );
     const steps = 6;
     for (let i = 1; i < steps; i++) {
       const t = i / steps;
       const sx = pos.x + (targetX - pos.x) * t;
       const sz = pos.z + (targetZ - pos.z) * t;
-      for (const other of world.colliders) {
+      for (let k = 0; k < count; k++) {
+        const other = colliders[buf[k]];
         if (other === targetBox) continue;
         // A taller wall between the player and the target ledge blocks climbing through it.
         if (
@@ -839,7 +943,20 @@ export class WorldQuerySolver {
 
     let bestT = 1.0001;
 
-    for (const box of world.colliders) {
+    const colliders = world.colliders;
+    const grid = getColliderGrid(colliders);
+    const buf = this.getQueryBuf(colliders.length);
+    const count = grid.collectAabb(
+      Math.min(from.x, to.x) - radius,
+      Math.max(from.x, to.x) + radius,
+      Math.min(from.z, to.z) - radius,
+      Math.max(from.z, to.z) + radius,
+      buf,
+      true
+    );
+
+    for (let k = 0; k < count; k++) {
+      const box = colliders[buf[k]];
       // Skip ground-level support slabs beneath kickable obstacle height
       if (box.maxY <= floorIgnoreY + 0.12) continue;
 
@@ -985,8 +1102,19 @@ export class WorldQuerySolver {
     }
 
     // 2. All static box colliders
-    for (let i = 0; i < world.colliders.length; i++) {
-      const box = world.colliders[i];
+    const colliders = world.colliders;
+    const grid = getColliderGrid(colliders);
+    const buf = this.getQueryBuf(colliders.length);
+    const count = grid.collectAabb(
+      Math.min(from.x, to.x) - radius,
+      Math.max(from.x, to.x) + radius,
+      Math.min(from.z, to.z) - radius,
+      Math.max(from.z, to.z) + radius,
+      buf,
+      true
+    );
+    for (let k = 0; k < count; k++) {
+      const box = colliders[buf[k]];
       const hit = testExpandedAabb(
         from.x,
         from.y,

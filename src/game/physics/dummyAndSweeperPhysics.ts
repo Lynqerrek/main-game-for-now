@@ -95,8 +95,9 @@ export class DummyAndSweeperPhysics {
         const cz = sw.z + armDirZ * proj;
         const dx = dummy.x - cx;
         const dz = dummy.z - cz;
-        const dist = Math.hypot(dx, dz);
-        if (dist < dummy.radius + sw.armRadius) {
+        const hitDist = dummy.radius + sw.armRadius;
+        const distSq = dx * dx + dz * dz;
+        if (distSq < hitDist * hitDist) {
           const nextAllowed = this.dummySweeperNextTime.get(dummy) ?? 0;
           if (worldTime >= nextAllowed) {
             const tanSign = sw.angularSpeed >= 0 ? 1 : -1;
@@ -161,10 +162,11 @@ export class DummyAndSweeperPhysics {
       const cz = sw.z + armDirZ * proj;
       const dx = pos.x - cx;
       const dz = pos.z - cz;
-      const dist = Math.hypot(dx, dz);
       const hitDist = PHYSICS_CONSTANTS.PLAYER_RADIUS + sw.armRadius;
+      const distSq = dx * dx + dz * dz;
 
-      if (dist < hitDist) {
+      if (distSq < hitDist * hitDist) {
+        const dist = Math.sqrt(distSq);
         sw.cooldown = 0.85;
         const tanSign = sw.angularSpeed >= 0 ? 1 : -1;
         const tanX = -Math.sin(sw.angle) * tanSign;
@@ -316,9 +318,10 @@ export class DummyAndSweeperPhysics {
 
         const dx = b.x - a.x;
         const dz = b.z - a.z;
-        const dist = Math.hypot(dx, dz);
         const minDist = a.radius + b.radius;
-        if (dist < minDist) {
+        const distSq = dx * dx + dz * dz;
+        if (distSq < minDist * minDist) {
+          const dist = Math.sqrt(distSq);
           const nx = dist > 1e-5 ? dx / dist : 1;
           const nz = dist > 1e-5 ? dz / dist : 0;
           const pen = minDist - dist;
@@ -396,9 +399,10 @@ export class DummyAndSweeperPhysics {
       }
       const dx = pos.x - dummy.x;
       const dz = pos.z - dummy.z;
-      const dist = Math.hypot(dx, dz);
       const minDist = PHYSICS_CONSTANTS.PLAYER_RADIUS + dummy.radius;
-      if (dist < minDist) {
+      const distSq = dx * dx + dz * dz;
+      if (distSq < minDist * minDist) {
+        const dist = Math.sqrt(distSq);
         const preVx = vel.x;
         const preVy = trueVy;
         const preVz = vel.z;

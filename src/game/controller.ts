@@ -6,6 +6,7 @@ import {
   PedActor,
   PlayerReputationState,
 } from './actor';
+import type { NpcFrameShared } from './actor/npcBrainState';
 import { buildSanAndreasCameraInput, RockstarCameraRig } from './camera';
 import {
   evaluateClipFrame,
@@ -87,6 +88,12 @@ export class SanAndreasController {
   private npcActors: PedActor[] = [];
   private npcBrains: NpcAiBrain[] = [];
   private allActors: PedActor[] = [];
+  private readonly actorById = new Map<string, PedActor>();
+  private readonly npcFrameShared: NpcFrameShared = {
+    actorById: this.actorById,
+    nowPerfSec: 0,
+    anyGroupActivity: false,
+  };
   private playerReputation: PlayerReputationState = createPlayerReputationState();
   private worldTimeSec = 0;
 
@@ -675,6 +682,12 @@ export class SanAndreasController {
     this.npcActors.push(bouncerNpc);
     this.allActors.push(bouncerNpc);
     this.npcBrains.push(new NpcAiBrain(bouncerNpc, this.physics));
+
+    this.actorById.clear();
+    for (let i = 0; i < this.allActors.length; i++) {
+      const a = this.allActors[i];
+      this.actorById.set(a.id, a);
+    }
 
     this.initImpactFx();
 
@@ -1443,13 +1456,52 @@ export class SanAndreasController {
       this.playerActor.step(dt, nowSec);
 
       // 3. Step autonomous NPC brains & step every NPC through the exact same PedActor pipeline
+      const nowPerfSec = performance.now() * 0.001;
+      let anyGroupActivity = false;
+      const pCombat = this.playerActor.combat;
+      if (
+        !this.playerActor.movement.wasted &&
+        (pCombat.attackModeActive ||
+          pCombat.punchTimer > 0 ||
+          nowPerfSec - this.playerActor.lastHitTimestamp < 5.0 ||
+          nowPerfSec - this.playerActor.lastKnockdownTimestamp < 5.0 ||
+          this.worldTimeSec - this.playerReputation.lastPlayerAttackedTime < 6.0 ||
+          this.worldTimeSec - this.playerReputation.lastPlayerTargetTime < 4.5)
+      ) {
+        anyGroupActivity = true;
+      } else {
+        for (let i = 0; i < this.allActors.length; i++) {
+          const a = this.allActors[i];
+          if (a.movement.wasted) continue;
+          if (
+            (a.aiMood === 'COMBAT' && a.aiTargetActorId !== null) ||
+            (a.postKoPeaceTimer <= 0 &&
+              a.lastAttackerDummyId !== null &&
+              (a.movement.ragdollState.active ||
+                nowPerfSec - a.lastHitTimestamp < 4.5 ||
+                nowPerfSec - a.lastKnockdownTimestamp < 4.5))
+          ) {
+            anyGroupActivity = true;
+            break;
+          }
+        }
+      }
+      const shared = this.npcFrameShared as {
+        actorById: ReadonlyMap<string, PedActor>;
+        nowPerfSec: number;
+        anyGroupActivity: boolean;
+      };
+      shared.nowPerfSec = nowPerfSec;
+      shared.anyGroupActivity = anyGroupActivity;
+
       for (let i = 0; i < this.npcBrains.length; i++) {
         this.npcBrains[i].update(
           dt,
           this.playerActor,
           this.allActors,
           this.playerReputation,
-          this.worldTimeSec
+          this.worldTimeSec,
+          this.npcFrameShared
         );
         this.npcBrains[i].actor.step(dt, nowSec);
       }
