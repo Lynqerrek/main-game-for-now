@@ -158,8 +158,12 @@ export class PedActor {
   public socialFocusTimer = 0;
   public socialFocusTargetId: string | null = null;
   public defusedAfterFightUntil = -999;
+  public truceWatchTimer = 0;
+  public postFightDefusesUsed = 0;
   public betrayedTruceUntil = -999;
   public obeyTimer = 0;
+  public obeyingPlayer = false;
+  public obeyOrder: 'NONE' | 'STAND' | 'FOLLOW' | 'SIT' | 'HANDS_UP' = 'NONE';
   public ambientChatCooldown = 3 + Math.random() * 5;
   public combatTrashTalkCooldown = 2.0 + Math.random() * 2.5;
   public losingDefuseAttempted = false;
@@ -198,6 +202,15 @@ export class PedActor {
   private readonly chatTex: THREE.CanvasTexture | null = null;
   private readonly chatMat: THREE.SpriteMaterial | null = null;
   private readonly chatSprite: THREE.Sprite | null = null;
+  private readonly staminaCanvas: HTMLCanvasElement | null = null;
+  private readonly staminaCtx: CanvasRenderingContext2D | null = null;
+  private readonly staminaTex: THREE.CanvasTexture | null = null;
+  private readonly staminaMat: THREE.SpriteMaterial | null = null;
+  private readonly staminaSprite: THREE.Sprite | null = null;
+  private staminaWheelHoldTimer = 0;
+  private staminaWheelFade = 0;
+  private lastDrawnStaminaKey = '';
+  private readonly staminaAnchorTmp = new THREE.Vector3();
   private lastDrawnBubbleKey = '';
   private hudMeterTimer = 0;
   private lastHudMode: ActiveHumanoidRagdoll['mode'] = 'CALM';
@@ -401,6 +414,32 @@ export class PedActor {
     this.chatMat = chatMat;
     this.chatSprite = chatSprite;
 
+    if (this.role === 'player') {
+      const staminaCanvas = document.createElement('canvas');
+      staminaCanvas.width = 160;
+      staminaCanvas.height = 160;
+      const staminaCtx = staminaCanvas.getContext('2d');
+      const staminaTex = new THREE.CanvasTexture(staminaCanvas);
+      staminaTex.colorSpace = THREE.SRGBColorSpace;
+      const staminaMat = new THREE.SpriteMaterial({
+        map: staminaTex,
+        transparent: true,
+        depthTest: false,
+        depthWrite: false,
+      });
+      const staminaSprite = new THREE.Sprite(staminaMat);
+      staminaSprite.position.set(this.spawnPos.x + 0.56, this.spawnPos.y + 1.32, this.spawnPos.z);
+      staminaSprite.scale.set(0.42, 0.42, 1);
+      staminaSprite.visible = false;
+      staminaSprite.renderOrder = 11;
+      this.hudRoot.add(staminaSprite);
+      this.staminaCanvas = staminaCanvas;
+      this.staminaCtx = staminaCtx;
+      this.staminaTex = staminaTex;
+      this.staminaMat = staminaMat;
+      this.staminaSprite = staminaSprite;
+    }
+
     this.dummy = this.createDummyProxy();
     this.movement.selfDummy = this.dummy;
     this.physics.world.dummies.push(this.dummy);
@@ -558,6 +597,43 @@ export class PedActor {
       },
       applyStrikeHit: (hit: StrikeHitPayload): StrikeHitResult => {
         const wasWasted = this.movement.wasted;
+        if (
+          this.role !== 'player' &&
+          hit.attackerDummy?.id === 'player_cj' &&
+          !wasWasted &&
+          !this.movement.ragdollState.active &&
+          this.movement.grounded &&
+          (this.truceWatchTimer > 0 ||
+            this.aiStatusLabel === 'WATCHING YOU' ||
+            this.aiStatusLabel === 'TRYING TO DEFUSE')
+        ) {
+          this.combat.punchTimer = 0;
+          this.combat.attackModeActive = true;
+          this.movement.stamina = Math.max(this.movement.stamina, 42);
+          const dxAtt = hit.attackerDummy.x - this.movement.pos.x;
+          const dzAtt = hit.attackerDummy.z - this.movement.pos.z;
+          if (dxAtt * dxAtt + dzAtt * dzAtt > 1e-4) {
+            this.movement.currentRotation = Math.atan2(dxAtt, dzAtt);
+          }
+        }
+        if (
+          this.role === 'player' &&
+          hit.attackerDummy &&
+          !wasWasted &&
+          !this.movement.ragdollState.active &&
+          this.movement.grounded &&
+          !this.intent.sprintHeld &&
+          this.movement.landHardTimer <= 0 &&
+          this.movement.climbTimer <= 0 &&
+          !this.movement.activeLadder &&
+          this.combat.punchTimer <= 0.04 &&
+          this.combat.predictiveGuardTimer > 0
+        ) {
+          this.combat.attackModeActive = true;
+          if (!this.combat.predictiveThreatDummy) {
+            this.combat.predictiveThreatDummy = hit.attackerDummy;
+          }
+        }
         const res = this.movement.applyIncomingStrikeHit(
           hit,
           this.ragdoll,
@@ -748,7 +824,15 @@ export class PedActor {
 
     this.stepDialogueAndGestures(dt);
     this.syncVisualsAndAnim(dt);
-    this.stepOverheadHud(dt, cameraPos);
+    this.stepOverheadHud(dt, nowSec, cameraPos);
+  }
+
+  public hideWorldStamina(): void {
+    this.staminaWheelHoldTimer = 0;
+    this.staminaWheelFade = 0;
+    if (this.staminaSprite) {
+      this.staminaSprite.visible = false;
+    }
   }
 
   public syncVisualsAndAnim(dt: number): void {
@@ -869,10 +953,14 @@ export class PedActor {
     this.socialFocusTimer = 0;
     this.socialFocusTargetId = null;
     this.defusedAfterFightUntil = -999;
+    this.truceWatchTimer = 0;
     this.obeyTimer = 0;
+    this.obeyingPlayer = false;
+    this.obeyOrder = 'NONE';
     this.losingDefuseAttempted = false;
     this.combatTrashTalkCooldown = 2.0 + Math.random() * 2.5;
     this.postKoPeaceTimer = 18.0;
+    this.hideWorldStamina();
     this.dummy.health = this.movement.maxHealth;
     this.dummy.lastDamageDealt = 0;
     this.dummy.lastHitBodyPart = undefined;
@@ -938,8 +1026,12 @@ export class PedActor {
     this.socialFocusTimer = 0;
     this.socialFocusTargetId = null;
     this.defusedAfterFightUntil = -999;
+    this.truceWatchTimer = 0;
+    this.postFightDefusesUsed = 0;
     this.betrayedTruceUntil = -999;
     this.obeyTimer = 0;
+    this.obeyingPlayer = false;
+    this.obeyOrder = 'NONE';
     this.ambientChatCooldown = 3 + Math.random() * 5;
     this.combatTrashTalkCooldown = 2.0 + Math.random() * 2.5;
     this.losingDefuseAttempted = false;
@@ -951,6 +1043,7 @@ export class PedActor {
     this.pendingReplyTimer = 0;
     this.pendingReplyText = '';
     this.pendingReplyGesture = 'NONE';
+    this.hideWorldStamina();
     if (this.chatSprite) this.chatSprite.visible = false;
     resetPlayerJointsToRest(this.rig.joints);
     this.rig.applyBodyStats(this.settings.muscle, this.settings.fat);
@@ -1037,7 +1130,10 @@ export class PedActor {
         this.socialFocusTargetId = null;
       }
     }
-    if (this.obeyTimer > 0) {
+    if (this.truceWatchTimer > 0) {
+      this.truceWatchTimer = Math.max(0, this.truceWatchTimer - dt);
+    }
+    if (this.obeyTimer > 0 && !this.obeyingPlayer) {
       this.obeyTimer = Math.max(0, this.obeyTimer - dt);
     }
     if (this.ambientChatCooldown > 0) {
@@ -1240,7 +1336,194 @@ export class PedActor {
     this.chatSprite.visible = true;
   }
 
-  private stepOverheadHud(dt: number, cameraPos?: THREE.Vector3): void {
+  private drawWorldStaminaSprite(ratio: number, exhausted: boolean, activeUse: boolean, nowSec: number): void {
+    const ctx = this.staminaCtx;
+    const canvas = this.staminaCanvas;
+    const tex = this.staminaTex;
+    if (!ctx || !canvas || !tex) return;
+
+    const pctKey = Math.round(ratio * 100);
+    const pulseSlice = exhausted ? Math.floor(nowSec * 12) % 8 : 0;
+    const key = `${pctKey}|${exhausted ? 1 : 0}|${activeUse ? 1 : 0}|${pulseSlice}`;
+    if (key === this.lastDrawnStaminaKey) return;
+    this.lastDrawnStaminaKey = key;
+
+    const w = canvas.width;
+    const h = canvas.height;
+    const cx = w * 0.5;
+    const cy = h * 0.5;
+    ctx.clearRect(0, 0, w, h);
+
+    // Outer shadow & RDR2 ledger dial backing
+    ctx.save();
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.78)';
+    ctx.shadowBlur = 14;
+    ctx.shadowOffsetY = 3;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 64, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(15, 13, 12, 0.9)';
+    ctx.fill();
+    ctx.restore();
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, 64, 0, Math.PI * 2);
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(229, 213, 184, 0.36)';
+    ctx.stroke();
+
+    // Background track
+    const ringRadius = 50;
+    ctx.beginPath();
+    ctx.arc(cx, cy, ringRadius, 0, Math.PI * 2);
+    ctx.lineWidth = 11.5;
+    ctx.strokeStyle = exhausted
+      ? 'rgba(201, 52, 52, 0.32)'
+      : ratio < 0.28
+      ? 'rgba(217, 119, 6, 0.26)'
+      : 'rgba(229, 213, 184, 0.16)';
+    ctx.stroke();
+
+    // Active arc (clockwise from 12 o'clock)
+    if (ratio > 0.005) {
+      const startAngle = -Math.PI * 0.5;
+      const endAngle = startAngle + Math.PI * 2 * ratio;
+      let arcColor = '#e5d5b8';
+      if (exhausted) {
+        const pulse = 0.62 + 0.38 * Math.sin(nowSec * 11.5);
+        arcColor = `rgba(217, 56, 56, ${pulse.toFixed(2)})`;
+      } else if (ratio < 0.28) {
+        arcColor = '#d97706';
+      } else if (ratio < 0.99 || activeUse) {
+        arcColor = '#d4a34a';
+      }
+      ctx.beginPath();
+      ctx.arc(cx, cy, ringRadius, startAngle, endAngle, false);
+      ctx.lineWidth = 12;
+      ctx.lineCap = 'butt';
+      ctx.strokeStyle = arcColor;
+      ctx.stroke();
+    }
+
+    // Inner core plate
+    ctx.beginPath();
+    ctx.arc(cx, cy, 37, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(22, 19, 17, 0.96)';
+    ctx.fill();
+    ctx.lineWidth = 2.2;
+    ctx.strokeStyle = 'rgba(229, 213, 184, 0.2)';
+    ctx.stroke();
+
+    // Cardinal watch ticks
+    ctx.lineWidth = 2.6;
+    ctx.strokeStyle = 'rgba(229, 213, 184, 0.48)';
+    ctx.beginPath();
+    ctx.moveTo(cx, 12);
+    ctx.lineTo(cx, 20);
+    ctx.moveTo(cx, h - 12);
+    ctx.lineTo(cx, h - 20);
+    ctx.moveTo(12, cy);
+    ctx.lineTo(20, cy);
+    ctx.moveTo(w - 12, cy);
+    ctx.lineTo(w - 20, cy);
+    ctx.stroke();
+
+    // Center lightning bolt glyph
+    ctx.fillStyle = exhausted ? '#ef4444' : ratio < 0.28 ? '#fbbf24' : '#e5d5b8';
+    ctx.beginPath();
+    ctx.moveTo(cx + 4.5, cy - 21);
+    ctx.lineTo(cx - 12, cy + 2.5);
+    ctx.lineTo(cx - 0.5, cy + 2.5);
+    ctx.lineTo(cx - 4.5, cy + 21);
+    ctx.lineTo(cx + 12, cy - 2.5);
+    ctx.lineTo(cx + 0.5, cy - 2.5);
+    ctx.closePath();
+    ctx.fill();
+
+    tex.needsUpdate = true;
+  }
+
+  private stepWorldStaminaSprite(dt: number, nowSec: number, cameraPos?: THREE.Vector3): void {
+    const sprite = this.staminaSprite;
+    const mat = this.staminaMat;
+    if (!sprite || !mat) return;
+
+    const mv = this.movement;
+    if (mv.wasted || this.intent.lookBehind) {
+      this.hideWorldStamina();
+      return;
+    }
+
+    const ratio = this.settings.infiniteStamina
+      ? 1
+      : THREE.MathUtils.clamp(mv.stamina / Math.max(1, MAX_STAMINA), 0, 1);
+    const activeUse =
+      mv.exhaustedTimer > 0 ||
+      mv.sprintHeld ||
+      mv.state === 'SPRINT' ||
+      mv.state === 'TAP_SPRINT' ||
+      mv.state === 'CLIMB' ||
+      mv.state === 'CLIMB_VAULT' ||
+      mv.state === 'LADDER_CLIMB' ||
+      mv.state === 'LAND_HARD' ||
+      (!this.settings.infiniteStamina && mv.stamina < MAX_STAMINA - 0.5);
+
+    if (activeUse) {
+      this.staminaWheelHoldTimer = 0.95;
+      this.staminaWheelFade = Math.min(1, this.staminaWheelFade + dt * 9);
+    } else if (this.staminaWheelHoldTimer > 0) {
+      this.staminaWheelHoldTimer = Math.max(0, this.staminaWheelHoldTimer - dt);
+      this.staminaWheelFade = Math.min(1, this.staminaWheelFade + dt * 6);
+    } else {
+      this.staminaWheelFade = Math.max(0, this.staminaWheelFade - dt * 3.4);
+    }
+
+    if (this.staminaWheelFade <= 0.01) {
+      sprite.visible = false;
+      return;
+    }
+
+    if (mv.ragdollState.active) {
+      this.ragdoll.getPelvisPosition(this.staminaAnchorTmp);
+      this.staminaAnchorTmp.y += 0.52;
+    } else {
+      this.staminaAnchorTmp.set(
+        mv.pos.x,
+        mv.pos.y + (mv.crouching ? 0.92 : 1.32),
+        mv.pos.z
+      );
+    }
+
+    // Place always on the right side of the player's body relative to camera view
+    let rightX = -Math.cos(mv.currentRotation);
+    let rightZ = Math.sin(mv.currentRotation);
+    if (cameraPos) {
+      const fwdX = this.staminaAnchorTmp.x - cameraPos.x;
+      const fwdZ = this.staminaAnchorTmp.z - cameraPos.z;
+      const len = Math.hypot(fwdX, fwdZ);
+      if (len > 0.05) {
+        rightX = -fwdZ / len;
+        rightZ = fwdX / len;
+      }
+    }
+
+    const targetX = this.staminaAnchorTmp.x + rightX * 0.58;
+    const targetY = this.staminaAnchorTmp.y + 0.06;
+    const targetZ = this.staminaAnchorTmp.z + rightZ * 0.58;
+    if (!sprite.visible) {
+      sprite.position.set(targetX, targetY, targetZ);
+    } else {
+      sprite.position.x = THREE.MathUtils.damp(sprite.position.x, targetX, 26, dt);
+      sprite.position.y = THREE.MathUtils.damp(sprite.position.y, targetY, 22, dt);
+      sprite.position.z = THREE.MathUtils.damp(sprite.position.z, targetZ, 26, dt);
+    }
+
+    const exhausted = !this.settings.infiniteStamina && mv.exhaustedTimer > 0;
+    this.drawWorldStaminaSprite(ratio, exhausted, activeUse, nowSec);
+    mat.opacity = this.staminaWheelFade;
+    sprite.visible = true;
+  }
+
+  private stepOverheadHud(dt: number, nowSec: number, cameraPos?: THREE.Vector3): void {
     const ragActive = this.movement.ragdollState.active;
 
     if (this.hpSprite) {
@@ -1320,6 +1603,10 @@ export class PedActor {
       } else {
         this.chatSprite.visible = false;
       }
+    }
+
+    if (this.staminaSprite) {
+      this.stepWorldStaminaSprite(dt, nowSec, cameraPos);
     }
   }
 
@@ -1510,5 +1797,7 @@ export class PedActor {
     this.hpMat?.dispose();
     this.chatTex?.dispose();
     this.chatMat?.dispose();
+    this.staminaTex?.dispose();
+    this.staminaMat?.dispose();
   }
 }

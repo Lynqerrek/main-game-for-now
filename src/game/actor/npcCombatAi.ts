@@ -203,7 +203,8 @@ export class NpcCombatAiSystem {
 
     if (isLosingBadly) {
       actor.losingDefuseAttempted = true;
-      actor.combat.setAttackModeHeld(false);
+      actor.truceWatchTimer = Math.max(actor.truceWatchTimer, 10.0);
+      actor.combat.setAttackModeHeld(distXZ < 4.0);
       mv.releaseSprint();
       actor.say(pickDialogueLine(LOSING_DEFUSE_LINES[actor.personality]), 'calm', 2.9);
       actor.triggerGesture(

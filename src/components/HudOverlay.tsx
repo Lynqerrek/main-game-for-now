@@ -258,6 +258,14 @@ const ACTION_ROW_STYLES: Record<DialogueAction, string> = {
     'border-amber-500/30 bg-[#201812]/90 text-[#fef3c7] hover:border-amber-400/65 hover:bg-amber-500/16',
   THREATEN:
     'border-[#c93434]/45 bg-[#241212]/92 text-[#fef2f2] hover:border-[#ef4444]/75 hover:bg-[#c93434]/22',
+  ORDER_FOLLOW:
+    'border-emerald-400/30 bg-[#121c17]/92 text-[#ecfdf5] hover:border-emerald-300/65 hover:bg-emerald-500/18',
+  ORDER_SIT:
+    'border-[#d4a34a]/35 bg-[#1b1712]/92 text-[#fef3c7] hover:border-[#d4a34a]/70 hover:bg-[#d4a34a]/18',
+  ORDER_HANDS_UP:
+    'border-sky-300/35 bg-[#131920]/92 text-[#f0f9ff] hover:border-sky-300/65 hover:bg-sky-500/18',
+  ORDER_STOP:
+    'border-[#e5d5b8]/24 bg-[#191714]/90 text-[#e7dfd0] hover:border-[#e5d5b8]/55 hover:bg-[#e5d5b8]/14',
 };
 
 const ACTION_KEYCAP_STYLES: Record<DialogueAction, string> = {
@@ -269,6 +277,10 @@ const ACTION_KEYCAP_STYLES: Record<DialogueAction, string> = {
   TAUNT: 'border-amber-400/50 text-amber-200',
   ANTAGONIZE: 'border-amber-400/50 text-amber-200',
   THREATEN: 'border-[#ef4444]/60 text-red-200',
+  ORDER_FOLLOW: 'border-emerald-400/50 text-emerald-200',
+  ORDER_SIT: 'border-[#d4a34a]/50 text-[#e5c17b]',
+  ORDER_HANDS_UP: 'border-sky-300/50 text-sky-200',
+  ORDER_STOP: 'border-[#e5d5b8]/35 text-[#e7dfd0]',
 };
 
 function getMoodTextColor(moodLabel: string): string {
@@ -278,11 +290,16 @@ function getMoodTextColor(moodLabel: string): string {
   if (moodLabel === 'Confronting' || moodLabel === 'Downed' || moodLabel === 'Getting Up') {
     return 'text-amber-300';
   }
+  if (moodLabel === 'Following') {
+    return 'text-emerald-300';
+  }
   if (
     moodLabel === 'Scared' ||
     moodLabel === 'Cornered' ||
     moodLabel === 'Yielding' ||
-    moodLabel === 'Obeying'
+    moodLabel === 'Obeying' ||
+    moodLabel === 'Sitting' ||
+    moodLabel === 'Hands Up'
   ) {
     return 'text-sky-300';
   }
@@ -392,8 +409,59 @@ export const HudOverlay: React.FC<HudOverlayProps> = React.memo(({
       ? 'text-[#e5c17b]'
       : 'text-[#f3ede0]';
 
+  const crosshairFill =
+    telemetry.crosshairTone === 'hostile'
+      ? '#ef4444'
+      : telemetry.crosshairTone === 'friendly'
+      ? '#86efac'
+      : '#f3ede0';
+  const showCrosshairTicks = Boolean(telemetry.combatGuardActive || telemetry.dialoguePrompt);
+
   return (
     <div className="pointer-events-none fixed inset-0 z-10 flex flex-col justify-between p-5">
+      {/* RDR2-Style Centered Reticle with Crisp Dark Outline */}
+      {!telemetry.wasted && !telemetry.previewClipId && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed left-1/2 top-1/2 z-10 -translate-x-1/2 -translate-y-1/2"
+        >
+          <svg
+            width="28"
+            height="28"
+            viewBox="0 0 28 28"
+            className="block"
+          >
+            {showCrosshairTicks && (
+              <g strokeLinecap="butt">
+                {/* Dark crisp outline under-stroke */}
+                <path
+                  d="M14 3.5 V8 M14 20 V24.5 M3.5 14 H8 M20 14 H24.5"
+                  stroke="#0b0a09"
+                  strokeWidth="3.2"
+                  strokeOpacity="0.9"
+                />
+                {/* Inner tinted reticle ticks */}
+                <path
+                  d="M14 4 V8 M14 20 V24 M4 14 H8 M20 14 H24"
+                  stroke={crosshairFill}
+                  strokeWidth="1.4"
+                  strokeOpacity="0.92"
+                />
+              </g>
+            )}
+            {/* Center dot with crisp dark outline */}
+            <circle
+              cx="14"
+              cy="14"
+              r="2.2"
+              fill={crosshairFill}
+              stroke="#0b0a09"
+              strokeWidth="1.35"
+            />
+          </svg>
+        </div>
+      )}
+
       {/* Subtle Fall-Damage Vignette Flash */}
       {(telemetry.recentDamage > 0 || telemetry.wasted) && (
         <div

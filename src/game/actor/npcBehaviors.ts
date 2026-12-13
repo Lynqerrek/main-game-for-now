@@ -250,21 +250,109 @@ export class NpcBehaviorSystem {
     const { actor } = state;
     const mv = actor.movement;
     mv.releaseSprint();
-    nav.syncTacticalCrouch(false);
 
     const dx = threat.movement.pos.x - mv.pos.x;
     const dz = threat.movement.pos.z - mv.pos.z;
     const distXZ = Math.hypot(dx, dz);
 
-    const isObeying = actor.obeyTimer > 0 || actor.aiStatusLabel === 'OBEYING';
+    const isObeying =
+      actor.obeyingPlayer ||
+      actor.obeyTimer > 0 ||
+      actor.aiStatusLabel === 'OBEYING' ||
+      actor.aiStatusLabel === 'FOLLOWING' ||
+      actor.aiStatusLabel === 'SITTING' ||
+      actor.aiStatusLabel === 'HANDS UP';
+
+    if (isObeying) {
+      actor.combat.setAttackModeHeld(false);
+      if (actor.obeyOrder === 'FOLLOW') {
+        nav.syncTacticalCrouch(false);
+        const pYaw = threat.movement.currentRotation;
+        const sideSign = actor.id.charCodeAt(actor.id.length - 1) % 2 === 0 ? 1 : -1;
+        const followX = threat.movement.pos.x - Math.sin(pYaw) * 2.15 - Math.cos(pYaw) * sideSign * 0.85;
+        const followZ = threat.movement.pos.z - Math.cos(pYaw) * 2.15 + Math.sin(pYaw) * sideSign * 0.85;
+        const fdx = followX - mv.pos.x;
+        const fdz = followZ - mv.pos.z;
+        const fDist = Math.hypot(fdx, fdz);
+        if (fDist > 1.25 && distXZ > 1.85) {
+          nav.steerToward(followX, followZ, distXZ > 7.5, false, dt, distXZ < 3.4);
+          return;
+        }
+        clearMovementIntent(actor);
+        if (distXZ > 1e-3) {
+          const targetYaw = Math.atan2(dx, dz);
+          const diff = shortestAngleDiff(mv.currentRotation, targetYaw);
+          mv.currentRotation += diff * Math.min(1, dt * 6.5);
+          actor.intent.refYaw = mv.currentRotation;
+          updateAimToward(state, threat.movement.pos.x, threat.movement.pos.y + 1.35, threat.movement.pos.z);
+        }
+        return;
+      }
+
+      if (actor.obeyOrder === 'SIT') {
+        clearMovementIntent(actor);
+        mv.setCrouchWanted(true);
+        if (distXZ > 1e-3) {
+          const targetYaw = Math.atan2(dx, dz);
+          const diff = shortestAngleDiff(mv.currentRotation, targetYaw);
+          mv.currentRotation += diff * Math.min(1, dt * 5.0);
+          actor.intent.refYaw = mv.currentRotation;
+          updateAimToward(state, threat.movement.pos.x, threat.movement.pos.y + 1.15, threat.movement.pos.z);
+        }
+        if (actor.gestureType !== 'SIT_DOWN' || actor.gestureTimer <= 0.16) {
+          actor.triggerGesture('SIT_DOWN', 1.35, 0.96);
+        }
+        return;
+      }
+
+      nav.syncTacticalCrouch(false);
+      if (distXZ > 1e-3) {
+        const targetYaw = Math.atan2(dx, dz);
+        const diff = shortestAngleDiff(mv.currentRotation, targetYaw);
+        mv.currentRotation += diff * Math.min(1, dt * 7.5);
+        actor.intent.refYaw = mv.currentRotation;
+        updateAimToward(state, threat.movement.pos.x, threat.movement.pos.y + 1.35, threat.movement.pos.z);
+      }
+      if (
+        (actor.gestureType !== 'HANDS_UP' && actor.gestureType !== 'CALM_PALMS') ||
+        actor.gestureTimer <= 0.14
+      ) {
+        actor.triggerGesture('HANDS_UP', 1.35, 0.94);
+      }
+      if (distXZ < 2.3 && distXZ > 1e-3) {
+        const backX = -dx / distXZ;
+        const backZ = -dz / distXZ;
+        const cliff = mv.grounded && nav.isCliffAhead(mv.pos, backX, backZ, 0.9);
+        const wall = state.physics.probePathObstacle(
+          mv.pos,
+          backX,
+          backZ,
+          0.75,
+          PHYSICS_CONSTANTS.STAND_HEIGHT,
+          PHYSICS_CONSTANTS.STEP_UP_MAX_GROUNDED,
+          state.pathHitOut,
+          0.04
+        );
+        actor.intent.walkHeld = true;
+        actor.intent.moveZ = cliff || (wall.hit && wall.dist < 0.55) ? 0 : -0.68;
+        actor.intent.moveX = 0;
+        return;
+      }
+      clearMovementIntent(actor);
+      return;
+    }
+
+    nav.syncTacticalCrouch(false);
     const isPostFightWatching =
-      actor.aiStatusLabel === 'WATCHING YOU' || actor.aiStatusLabel === 'COOLING OFF';
-    const watchRange = isObeying ? 6.8 : isPostFightWatching ? 8.5 : 4.5;
+      actor.aiStatusLabel === 'WATCHING YOU' ||
+      actor.aiStatusLabel === 'TRYING TO DEFUSE' ||
+      actor.aiStatusLabel === 'COOLING OFF';
+    const watchRange = isPostFightWatching ? 12.5 : 4.5;
 
     if (distXZ < watchRange && distXZ > 1e-3) {
       const targetYaw = Math.atan2(dx, dz);
       const diff = shortestAngleDiff(mv.currentRotation, targetYaw);
-      const turnRate = isPostFightWatching ? 9.5 : isObeying ? 7.5 : 6.0;
+      const turnRate = isPostFightWatching ? 10.5 : 6.0;
       mv.currentRotation += diff * Math.min(1, dt * turnRate);
       actor.intent.refYaw = mv.currentRotation;
       updateAimToward(
@@ -274,39 +362,8 @@ export class NpcBehaviorSystem {
         threat.movement.pos.z
       );
 
-      if (isObeying) {
-        actor.combat.setAttackModeHeld(false);
-        if (
-          (actor.gestureType !== 'HANDS_UP' && actor.gestureType !== 'CALM_PALMS') ||
-          actor.gestureTimer <= 0.14
-        ) {
-          actor.triggerGesture('HANDS_UP', 1.35, 0.94);
-        }
-        if (distXZ < 2.6) {
-          const backX = -dx / distXZ;
-          const backZ = -dz / distXZ;
-          const cliff = mv.grounded && nav.isCliffAhead(mv.pos, backX, backZ, 0.9);
-          const wall = state.physics.probePathObstacle(
-            mv.pos,
-            backX,
-            backZ,
-            0.75,
-            PHYSICS_CONSTANTS.STAND_HEIGHT,
-            PHYSICS_CONSTANTS.STEP_UP_MAX_GROUNDED,
-            state.pathHitOut,
-            0.04
-          );
-          actor.intent.walkHeld = true;
-          actor.intent.moveZ = cliff || (wall.hit && wall.dist < 0.55) ? 0 : -0.68;
-          actor.intent.moveX = 0;
-          return;
-        }
-        clearMovementIntent(actor);
-        return;
-      }
-
       // Step back slowly if threat steps too close while wary (checking cliff & obstacle safety)
-      const backStepDist = isPostFightWatching ? 3.5 : 2.75;
+      const backStepDist = isPostFightWatching ? 3.8 : 2.75;
       if (distXZ < backStepDist) {
         const backX = -dx / distXZ;
         const backZ = -dz / distXZ;
@@ -322,9 +379,9 @@ export class NpcBehaviorSystem {
           0.04
         );
         const threatTargetingMe =
+          isPostFightWatching ||
           threat.combat.punchTimer > 0 ||
           threat.aiTargetActorId === actor.id ||
-          (isPostFightWatching && distXZ < 2.35) ||
           (threat.combat.attackModeActive &&
             (threat.combat.lockedTargetDummy
               ? threat.combat.lockedTargetDummy.id === actor.id
@@ -337,7 +394,7 @@ export class NpcBehaviorSystem {
       }
     }
 
-    actor.combat.setAttackModeHeld(false);
+    actor.combat.setAttackModeHeld(isPostFightWatching && distXZ < 4.2);
     clearMovementIntent(actor);
   }
 

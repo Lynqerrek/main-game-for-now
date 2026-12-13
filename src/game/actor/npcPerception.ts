@@ -225,17 +225,28 @@ export class NpcPerceptionSystem {
     const { actor } = state;
     if (isFriendlyActor(actor, attacker)) return;
 
-    if (attacker.role === 'player' && worldTime < actor.defusedAfterFightUntil) {
+    if (
+      attacker.role === 'player' &&
+      (worldTime < actor.defusedAfterFightUntil ||
+        actor.truceWatchTimer > 0 ||
+        actor.aiStatusLabel === 'WATCHING YOU' ||
+        actor.aiStatusLabel === 'TRYING TO DEFUSE')
+    ) {
       actor.defusedAfterFightUntil = -999;
-      actor.betrayedTruceUntil = worldTime + 45.0;
+      actor.truceWatchTimer = 0;
+      actor.betrayedTruceUntil = worldTime + 120.0;
+      actor.postFightDefusesUsed = Math.max(actor.postFightDefusesUsed, 2);
       actor.obeyTimer = 0;
+      actor.obeyingPlayer = false;
+      actor.obeyOrder = 'NONE';
       state.easeUpTimer = 0;
       state.scaredTimer = 0;
       state.waryTimer = 0;
       state.confrontTimer = 0;
       state.confrontHostileTimer = 0;
-      state.aggroTimer = 18.0;
-      state.guardHoldTimer = 0.9;
+      state.aggroTimer = 22.0;
+      state.guardHoldTimer = 0.95;
+      state.attackCooldown = 0.08;
       state.threatActorId = attacker.id;
       actor.aiMood = 'COMBAT';
       actor.aiStatusLabel = 'BETRAYED';
@@ -323,17 +334,28 @@ export class NpcPerceptionSystem {
     const { actor } = state;
     if (isFriendlyActor(actor, causer)) return;
 
-    if (causer.role === 'player' && worldTime < actor.defusedAfterFightUntil) {
+    if (
+      causer.role === 'player' &&
+      (worldTime < actor.defusedAfterFightUntil ||
+        actor.truceWatchTimer > 0 ||
+        actor.aiStatusLabel === 'WATCHING YOU' ||
+        actor.aiStatusLabel === 'TRYING TO DEFUSE')
+    ) {
       actor.defusedAfterFightUntil = -999;
-      actor.betrayedTruceUntil = worldTime + 45.0;
+      actor.truceWatchTimer = 0;
+      actor.betrayedTruceUntil = worldTime + 120.0;
+      actor.postFightDefusesUsed = Math.max(actor.postFightDefusesUsed, 2);
       actor.obeyTimer = 0;
+      actor.obeyingPlayer = false;
+      actor.obeyOrder = 'NONE';
       state.easeUpTimer = 0;
       state.scaredTimer = 0;
       state.waryTimer = 0;
       state.confrontTimer = 0;
       state.confrontHostileTimer = 0;
-      state.aggroTimer = 18.0;
-      state.guardHoldTimer = 0.9;
+      state.aggroTimer = 22.0;
+      state.guardHoldTimer = 0.95;
+      state.attackCooldown = 0.08;
       state.threatActorId = causer.id;
       actor.aiMood = 'COMBAT';
       actor.aiStatusLabel = 'BETRAYED';
@@ -412,17 +434,27 @@ export class NpcPerceptionSystem {
     if (shover.role !== 'player' || isFriendlyActor(actor, shover)) return;
     if (actor.aiMood === 'COMBAT') return;
 
-    if (worldTime < actor.defusedAfterFightUntil && strength >= 1.5) {
+    if (
+      (worldTime < actor.defusedAfterFightUntil ||
+        actor.truceWatchTimer > 0 ||
+        actor.aiStatusLabel === 'WATCHING YOU') &&
+      strength >= 1.5
+    ) {
       actor.defusedAfterFightUntil = -999;
-      actor.betrayedTruceUntil = worldTime + 45.0;
+      actor.truceWatchTimer = 0;
+      actor.betrayedTruceUntil = worldTime + 120.0;
+      actor.postFightDefusesUsed = Math.max(actor.postFightDefusesUsed, 2);
       actor.obeyTimer = 0;
+      actor.obeyingPlayer = false;
+      actor.obeyOrder = 'NONE';
       state.easeUpTimer = 0;
       state.scaredTimer = 0;
       state.waryTimer = 0;
       state.confrontTimer = 0;
       state.confrontHostileTimer = 0;
-      state.aggroTimer = 18.0;
-      state.guardHoldTimer = 0.85;
+      state.aggroTimer = 22.0;
+      state.guardHoldTimer = 0.95;
+      state.attackCooldown = 0.08;
       state.threatActorId = shover.id;
       actor.aiMood = 'COMBAT';
       actor.aiStatusLabel = 'BETRAYED';
@@ -1253,14 +1285,13 @@ export class NpcPerceptionSystem {
     const fear = this.computeFearScore(bestProvoker, allActors, reputation);
 
     if (actor.temperament === 'timid') {
-      // Timid pedestrians stay calm/wary when CJ merely holds guard at dialogue range,
-      // and flee if punched, rushed, attacked nearby, or crowded up close
+      // Timid pedestrians stay calm/wary when CJ talks or holds guard at dialogue range,
+      // and flee only if punched, rushed, or directly crowded while guarding
       const directThreat =
         bestProvoker.combat.punchTimer > 0 ||
         bestProvoker.aiMood === 'COMBAT' ||
         bestProvoker.movement.lastResolvedSpeed > 4.2 ||
-        (otherGuardingAtMe && bestProvokerDist < 1.85) ||
-        bestProvokerDist < 1.55;
+        (otherGuardingAtMe && bestProvokerDist < 1.45);
 
       if (directThreat) {
         state.threatActorId = bestProvoker.id;

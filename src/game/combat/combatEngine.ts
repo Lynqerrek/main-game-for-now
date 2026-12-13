@@ -62,6 +62,7 @@ export class CombatEngine implements CombatRuntimeState {
   public combatImpactDirWorld = new THREE.Vector3();
   public combatImpactStrength = 0;
   public lockedTargetDummy: FightingDummy | null = null;
+  public predictiveThreatDummy: FightingDummy | null = null;
   public lockedTargetPart: HitBodyPart = 'HEAD';
   public lockedTargetWorld = new THREE.Vector3();
   public lockedTargetHeadWorld = new THREE.Vector3();
@@ -132,6 +133,7 @@ export class CombatEngine implements CombatRuntimeState {
     this.punchLungeVelZ = 0;
     this.punchHitStopTimer = 0;
     this.lockedTargetDummy = null;
+    this.predictiveThreatDummy = null;
     this.combatTargetLower = false;
     this.combatStanceSign = 1;
     this.punchesInCurrentStance = 0;
@@ -200,6 +202,33 @@ export class CombatEngine implements CombatRuntimeState {
       this.canEnterCombatMode(ctx);
     if (this.attackModeHeld || this.attackModeActive || this.punchTimer > 0) {
       this.targetLock.findCombatTarget(this, this.physics, ctx);
+      if (
+        predictiveGuardActive &&
+        !this.lockedTargetDummy &&
+        this.predictiveThreatDummy &&
+        this.predictiveThreatDummy.health > 0
+      ) {
+        this.lockedTargetDummy = this.predictiveThreatDummy;
+        this.lockedTargetPart = 'CHEST';
+        if (this.predictiveThreatDummy.getCombatTargetPoints) {
+          this.predictiveThreatDummy.getCombatTargetPoints(
+            this.lockedTargetHeadWorld,
+            this.lockedTargetChestWorld
+          );
+        } else {
+          this.lockedTargetHeadWorld.set(
+            this.predictiveThreatDummy.x,
+            this.predictiveThreatDummy.baseY + 1.54,
+            this.predictiveThreatDummy.z
+          );
+          this.lockedTargetChestWorld.set(
+            this.predictiveThreatDummy.x,
+            this.predictiveThreatDummy.baseY + 1.16,
+            this.predictiveThreatDummy.z
+          );
+        }
+        this.lockedTargetWorld.copy(this.lockedTargetChestWorld);
+      }
     } else {
       this.lockedTargetDummy = null;
       this.combatTargetLower = false;

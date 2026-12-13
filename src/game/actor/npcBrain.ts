@@ -125,6 +125,8 @@ export class NpcAiBrain {
       actor.aiTargetActorId = null;
       actor.aiStatusLabel = outcome.statusLabel;
       actor.obeyTimer = 0;
+      actor.obeyingPlayer = false;
+      actor.obeyOrder = 'NONE';
       actor.losingDefuseAttempted = false;
     } else if (outcome.nextMood === 'WARY') {
       state.aggroTimer = 0;
@@ -139,7 +141,15 @@ export class NpcAiBrain {
       actor.aiTargetActorId = player.id;
       actor.aiStatusLabel = outcome.statusLabel;
       if (outcome.statusLabel === 'OBEYING') {
+        actor.obeyingPlayer = true;
+        if (actor.obeyOrder === 'NONE') {
+          actor.obeyOrder = 'STAND';
+        }
         actor.obeyTimer = Math.max(actor.obeyTimer, outcome.duration);
+      } else if (outcome.statusLabel !== 'WATCHING YOU') {
+        actor.obeyingPlayer = false;
+        actor.obeyOrder = 'NONE';
+        actor.obeyTimer = 0;
       }
     } else if (outcome.nextMood === 'CONFRONTING') {
       state.easeUpTimer = 0;
@@ -147,6 +157,8 @@ export class NpcAiBrain {
       state.scaredTimer = 0;
       state.waryTimer = 0;
       actor.obeyTimer = 0;
+      actor.obeyingPlayer = false;
+      actor.obeyOrder = 'NONE';
       state.confrontHostileTimer = Math.max(state.confrontHostileTimer, outcome.duration);
       state.threatActorId = player.id;
       actor.aiMood = 'CONFRONTING';
@@ -158,6 +170,8 @@ export class NpcAiBrain {
       state.confrontTimer = 0;
       state.confrontHostileTimer = 0;
       actor.obeyTimer = 0;
+      actor.obeyingPlayer = false;
+      actor.obeyOrder = 'NONE';
       state.scaredTimer = Math.max(state.scaredTimer, outcome.duration);
       state.threatActorId = player.id;
       actor.combat.setAttackModeHeld(false);
@@ -172,6 +186,8 @@ export class NpcAiBrain {
       state.confrontTimer = 0;
       state.confrontHostileTimer = 0;
       actor.obeyTimer = 0;
+      actor.obeyingPlayer = false;
+      actor.obeyOrder = 'NONE';
       state.aggroTimer = Math.max(state.aggroTimer, outcome.duration);
       state.guardHoldTimer = Math.max(state.guardHoldTimer, 0.55);
       state.threatActorId = player.id;
@@ -253,6 +269,10 @@ export class NpcAiBrain {
       state.unreachableTimer = 0;
       state.comboFollowupsLeft = 0;
       state.threatActorId = null;
+      actor.obeyingPlayer = false;
+      actor.obeyOrder = 'NONE';
+      actor.obeyTimer = 0;
+      actor.truceWatchTimer = 0;
       actor.aiMood = 'CALM';
       actor.aiTargetActorId = null;
       actor.aiStatusLabel = 'KO';
@@ -461,21 +481,50 @@ export class NpcAiBrain {
     }
 
     // Determine active priority state: COMBAT > SCARED > CONFRONTING > WARY > PATROL/IDLE
-    const liveThreat = findActorById(state.threatActorId, allActors, actorById);
+    let liveThreat = findActorById(state.threatActorId, allActors, actorById);
     const combatTarget = perception.pickCombatTarget(allActors, actorById);
-    if (!combatTarget && actor.obeyTimer > 0 && state.scaredTimer <= 0) {
+
+    if (actor.obeyingPlayer) {
+      const releaseDist = actor.obeyOrder === 'FOLLOW' ? 26.0 : 15.5;
+      if (combatTarget || state.scaredTimer > 0 || player.movement.wasted || playerDist > releaseDist) {
+        actor.obeyingPlayer = false;
+        actor.obeyOrder = 'NONE';
+        actor.obeyTimer = 0;
+        mv.setCrouchWanted(false);
+        if (!combatTarget && state.scaredTimer <= 0) {
+          state.waryTimer = 0;
+          state.threatActorId = null;
+          liveThreat = null;
+          actor.aiMood = 'CALM';
+          actor.aiStatusLabel = 'FREE TO GO';
+        }
+      } else {
+        state.waryTimer = Math.max(state.waryTimer, 0.5);
+        state.threatActorId = player.id;
+        liveThreat = player;
+        actor.aiStatusLabel =
+          actor.obeyOrder === 'FOLLOW'
+            ? 'FOLLOWING'
+            : actor.obeyOrder === 'SIT'
+            ? 'SITTING'
+            : actor.obeyOrder === 'HANDS_UP'
+            ? 'HANDS UP'
+            : 'OBEYING';
+      }
+    } else if (!combatTarget && actor.obeyTimer > 0 && state.scaredTimer <= 0) {
       state.waryTimer = Math.max(state.waryTimer, 0.25);
       if (!state.threatActorId) state.threatActorId = player.id;
       actor.aiStatusLabel = 'OBEYING';
     } else if (
       !combatTarget &&
       worldTime < actor.defusedAfterFightUntil &&
-      playerDist < 8.5 &&
+      playerDist < 12.5 &&
       !player.movement.wasted &&
       state.scaredTimer <= 0
     ) {
       state.waryTimer = Math.max(state.waryTimer, 0.5);
       state.threatActorId = player.id;
+      liveThreat = player;
       actor.aiStatusLabel = 'WATCHING YOU';
     }
 

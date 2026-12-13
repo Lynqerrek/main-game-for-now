@@ -122,7 +122,11 @@ export type DialogueAction =
   | 'ANTAGONIZE'
   | 'THREATEN'
   | 'TAUNT'
-  | 'DISMISS_NPC';
+  | 'DISMISS_NPC'
+  | 'ORDER_FOLLOW'
+  | 'ORDER_SIT'
+  | 'ORDER_HANDS_UP'
+  | 'ORDER_STOP';
 
 export type GestureType =
   | 'NONE'
@@ -134,6 +138,7 @@ export type GestureType =
   | 'THREATEN_FINGER'
   | 'CHEST_THUMP'
   | 'HANDS_UP'
+  | 'SIT_DOWN'
   | 'DISMISS'
   | 'HANDSHAKE';
 
@@ -193,6 +198,7 @@ export interface HudTelemetry {
   landRollKind?: RollKind | null;
   rollJumpPrimed?: boolean;
   dialoguePrompt?: DialoguePromptTelemetry | null;
+  crosshairTone?: 'neutral' | 'friendly' | 'hostile';
 }
 
 export interface WorldBoxCollider {

@@ -204,6 +204,24 @@ export function applyDialogueGestureOverlay(
       break;
     }
 
+    case 'SIT_DOWN': {
+      TARGET.pelvisY -= 0.14 * w;
+      TARGET.spinePitch += 0.16 * w;
+      TARGET.chestPitch += 0.14 * w;
+      TARGET.headPitch += 0.18 * w;
+      TARGET.lHipX = THREE.MathUtils.lerp(TARGET.lHipX, -1.35, w * 0.65);
+      TARGET.rHipX = THREE.MathUtils.lerp(TARGET.rHipX, -1.35, w * 0.65);
+      TARGET.lKneeX = THREE.MathUtils.lerp(TARGET.lKneeX, 1.98, w * 0.65);
+      TARGET.rKneeX = THREE.MathUtils.lerp(TARGET.rKneeX, 1.98, w * 0.65);
+      TARGET.lShoulderX = THREE.MathUtils.lerp(TARGET.lShoulderX, -0.58, w);
+      TARGET.rShoulderX = THREE.MathUtils.lerp(TARGET.rShoulderX, -0.58, w);
+      TARGET.lShoulderZ = THREE.MathUtils.lerp(TARGET.lShoulderZ, -0.14, w);
+      TARGET.rShoulderZ = THREE.MathUtils.lerp(TARGET.rShoulderZ, 0.14, w);
+      TARGET.lElbowX = THREE.MathUtils.lerp(TARGET.lElbowX, -0.88, w);
+      TARGET.rElbowX = THREE.MathUtils.lerp(TARGET.rElbowX, -0.88, w);
+      break;
+    }
+
     case 'DISMISS': {
       const flick = Math.sin(phase * 1.5);
       TARGET.rShoulderX = THREE.MathUtils.lerp(TARGET.rShoulderX, -0.68, w);

@@ -790,6 +790,7 @@ export class MovementEngine implements MovementRuntimeState {
     const isStomp = hit.strikeType === 'STOMP' || hit.strikeType === 'LEFT_STOMP';
 
     // Guard blocks all frontal/flanking strikes (punches, roundhouses, push kicks, knees) and checks low sweeps
+    const minFacingDot = this.combat.predictiveGuardTimer > 0 ? -0.62 : -0.22;
     const canBlock =
       this.combat.attackModeActive &&
       this.combat.punchTimer <= 0.04 &&
@@ -798,7 +799,7 @@ export class MovementEngine implements MovementRuntimeState {
       this.climbTimer <= 0 &&
       !this.activeLadder &&
       this.stamina > 1.5 &&
-      facingAttackerDot > -0.22 &&
+      facingAttackerDot > minFacingDot &&
       !isStomp;
 
     if (canBlock) {

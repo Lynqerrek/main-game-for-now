@@ -114,6 +114,13 @@ type DialogueCue =
   | 'threat_hands'
   | 'threat_move'
   | 'dismiss_leave'
+  | 'order_follow'
+  | 'order_stay'
+  | 'order_sit'
+  | 'order_stand'
+  | 'order_hands_up'
+  | 'order_hands_down'
+  | 'order_stop'
   | 'rag_ease'
   | 'rag_okay'
   | 'rag_mock'
@@ -282,6 +289,63 @@ const PLAYER_LINES: Record<
       { text: 'Show’s over—go somewhere else.', cue: 'dismiss_leave' },
     ],
   },
+  ORDER_FOLLOW: {
+    friendly: [
+      { text: 'Walk with me—stay right behind my shoulder.', cue: 'order_follow' },
+      { text: 'Come on, follow my lead down the block.', cue: 'order_follow' },
+    ],
+    default: [
+      { text: 'Follow me. Don’t fall behind or try anything.', cue: 'order_follow' },
+      { text: 'Come with me—stay two steps behind my back.', cue: 'order_follow' },
+      { text: 'You’re walking with me now. Keep pace.', cue: 'order_follow' },
+    ],
+  },
+  ORDER_SIT: {
+    friendly: [
+      { text: 'Have a seat right there and catch a breath.', cue: 'order_sit' },
+      { text: 'Squat down right there for a minute.', cue: 'order_sit' },
+    ],
+    default: [
+      { text: 'Sit down right there on the curb. Now.', cue: 'order_sit' },
+      { text: 'Get down low right where you are—sit!', cue: 'order_sit' },
+      { text: 'Drop down and stay planted right there.', cue: 'order_sit' },
+    ],
+  },
+  ORDER_HANDS_UP: {
+    friendly: [
+      { text: 'Keep your palms up where I see ’em.', cue: 'order_hands_up' },
+    ],
+    default: [
+      { text: 'Keep both hands high in the air—don’t drop ’em!', cue: 'order_hands_up' },
+      { text: 'Palms up above your shoulders! Keep ’em visible!', cue: 'order_hands_up' },
+      { text: 'Put those hands straight up and keep ’em there!', cue: 'order_hands_up' },
+    ],
+  },
+  ORDER_STOP: {
+    friendly: [
+      { text: 'Alright, you’re free to go. Stay cool.', cue: 'order_stop' },
+    ],
+    default: [
+      { text: 'Alright, you’re off the hook. Go on about your day.', cue: 'order_stop' },
+      { text: 'We’re done here—stop obeying and clear out.', cue: 'order_stop' },
+      { text: 'You can relax now. Move along and stay out of trouble.', cue: 'order_stop' },
+    ],
+  },
+};
+
+const PLAYER_ORDER_TOGGLE_LINES = {
+  stay: [
+    { text: 'Hold up—stay right here and don’t move!', cue: 'order_stay' as DialogueCue },
+    { text: 'Stop walking. Stay planted on this spot!', cue: 'order_stay' as DialogueCue },
+  ],
+  stand: [
+    { text: 'Get back up on your feet. Slowly.', cue: 'order_stand' as DialogueCue },
+    { text: 'Stand up—keep it steady.', cue: 'order_stand' as DialogueCue },
+  ],
+  handsDown: [
+    { text: 'Alright, lower your hands—just stay sharp.', cue: 'order_hands_down' as DialogueCue },
+    { text: 'You can drop your arms, stay right where you are.', cue: 'order_hands_down' as DialogueCue },
+  ],
 };
 
 const PLAYER_THIRD_PARTY_DEFUSE_ALLY: PlayerDialogueEntry[] = [
@@ -674,6 +738,34 @@ const NPC_CUE_REPLIES: Record<NpcPersonality, CueReplyPool> = {
       calm: ['Sure thing, heading down the block now!', 'Alright, catch you later then!'],
       tense: ['Yeah, yeah—I’m walking away right now!'],
     },
+    order_follow: {
+      calm: ['Right behind you—staying close.', 'Gotcha, following right along!'],
+      tense: ['Okay, okay—walking right behind you!'],
+    },
+    order_stay: {
+      calm: ['Holding right here—not moving an inch.', 'Standing right on this spot!'],
+      tense: ['Staying put! Not budging!'],
+    },
+    order_sit: {
+      calm: ['Sitting down—staying nice and calm.', 'Alright, dropping into a crouch right here!'],
+      tense: ['Okay!! Sitting right down—don’t swing!'],
+    },
+    order_stand: {
+      calm: ['Standing back up slowly—no sudden moves.', 'Up on my feet, hands clear!'],
+      tense: ['Getting up nice and slow!!'],
+    },
+    order_hands_up: {
+      calm: ['Hands straight up—keeping ’em visible!', 'Palms high, just like you asked!'],
+      tense: ['Both hands in the air!! Look!!'],
+    },
+    order_hands_down: {
+      calm: ['Lowering my hands—staying right here.', 'Appreciate that, arms were getting heavy.'],
+      tense: ['Dropping ’em slowly—staying calm!'],
+    },
+    order_stop: {
+      calm: ['Appreciate it—heading on out now.', 'Thanks for letting me go—stay safe!'],
+      tense: ['Thank you!! Walking away clean!'],
+    },
   },
   nervous: {
     greet_homie: {
@@ -751,6 +843,34 @@ const NPC_CUE_REPLIES: Record<NpcPersonality, CueReplyPool> = {
     dismiss_leave: {
       calm: ['Yes sir!! Walking away fast right now!', 'Thank you—I’m leaving immediately!'],
       tense: ['Going!! I’m gone, I’m gone!!'],
+    },
+    order_follow: {
+      calm: ['Okay!! Following right behind you—don’t hurt me!'],
+      tense: ['Y-yes sir!! Staying right on your heels!!'],
+    },
+    order_stay: {
+      calm: ['Stopping!! Not moving a single muscle!!'],
+      tense: ['Frozen right here!! I promise!!'],
+    },
+    order_sit: {
+      calm: ['Sitting down!! Down low right now!!'],
+      tense: ['Getting down!! Please don’t kick me!!'],
+    },
+    order_stand: {
+      calm: ['Standing up super slow!! Look, empty hands!!'],
+      tense: ['Getting up gently!! Don’t hit me!!'],
+    },
+    order_hands_up: {
+      calm: ['Hands sky high!! Holding ’em right up!!'],
+      tense: ['All the way up!! See?!'],
+    },
+    order_hands_down: {
+      calm: ['Okay—putting my arms down slowly…'],
+      tense: ['Dropping my hands gently…'],
+    },
+    order_stop: {
+      calm: ['Oh thank goodness!! Leaving right now!!'],
+      tense: ['Thank you!! Running straight down the block!!'],
     },
   },
   proud: {
@@ -838,6 +958,34 @@ const NPC_CUE_REPLIES: Record<NpcPersonality, CueReplyPool> = {
       calm: ['Don’t act like you’re dismissing me. I leave when I want.', 'Yeah, whatever—I got better places to be anyway.'],
       tense: ['Fine. Watch your back next time we cross paths.'],
     },
+    order_follow: {
+      calm: ['Tch… walking behind you. Don’t push your luck.'],
+      tense: ['Fine, leading the way—let’s make this quick.'],
+    },
+    order_stay: {
+      calm: ['Standing right here. Quit barking.'],
+      tense: ['Holding this spot. Happy?'],
+    },
+    order_sit: {
+      calm: ['Tch… squatting down. Don’t get comfortable.'],
+      tense: ['Fine, dropping low—watch yourself!'],
+    },
+    order_stand: {
+      calm: ['Standing back up. Knees needed a break anyway.'],
+      tense: ['On my feet. Now what?'],
+    },
+    order_hands_up: {
+      calm: ['Hands up. Don’t act like I’m scared.'],
+      tense: ['Palms up—quit yelling already!'],
+    },
+    order_hands_down: {
+      calm: ['Arms down. Smarter than holding ’em up all day.'],
+      tense: ['Dropping my hands—stay back though.'],
+    },
+    order_stop: {
+      calm: ['About time. Catch you around.'],
+      tense: ['Hmph. Remember I won’t forget this.'],
+    },
   },
   stoic: {
     greet_homie: {
@@ -923,6 +1071,34 @@ const NPC_CUE_REPLIES: Record<NpcPersonality, CueReplyPool> = {
     dismiss_leave: {
       calm: ['Fine. Moving along.', 'Understood.'],
       tense: ['Smart choice ending this cleanly.'],
+    },
+    order_follow: {
+      calm: ['Understood. Following two paces back.'],
+      tense: ['Keeping pace behind you.'],
+    },
+    order_stay: {
+      calm: ['Understood. Holding position here.'],
+      tense: ['Standing still.'],
+    },
+    order_sit: {
+      calm: ['Dropping down as ordered.'],
+      tense: ['Sitting low. No sudden moves.'],
+    },
+    order_stand: {
+      calm: ['Standing up slowly.'],
+      tense: ['Back on my feet. Hands visible.'],
+    },
+    order_hands_up: {
+      calm: ['Hands raised cleanly.'],
+      tense: ['Palms up and clear.'],
+    },
+    order_hands_down: {
+      calm: ['Lowering my hands.'],
+      tense: ['Hands down. Standing ready.'],
+    },
+    order_stop: {
+      calm: ['Understood. Moving along now.'],
+      tense: ['Fair enough. Stepping off.'],
     },
   },
   grumpy: {
@@ -1010,6 +1186,34 @@ const NPC_CUE_REPLIES: Record<NpcPersonality, CueReplyPool> = {
       calm: ['Good—gladly getting away from you!', 'Yeah, yeah, I’m walking!'],
       tense: ['Hmph. Better off without this headache.'],
     },
+    order_follow: {
+      calm: ['Yeah, yeah, dragging my bad knees behind you…'],
+      tense: ['Alright, walking! Don’t walk too fast!'],
+    },
+    order_stay: {
+      calm: ['Fine! Glad to stop walking anyway!'],
+      tense: ['Standing still! Quit hollering!'],
+    },
+    order_sit: {
+      calm: ['Sitting down—my hip’s gonna complain tomorrow!'],
+      tense: ['Down, down—happy now?!'],
+    },
+    order_stand: {
+      calm: ['Ughh, standing up… knees popping like popcorn…'],
+      tense: ['I’m up, I’m up!'],
+    },
+    order_hands_up: {
+      calm: ['Hands up—shoulders ache enough already!'],
+      tense: ['Palms up! Happy?!'],
+    },
+    order_hands_down: {
+      calm: ['Thank God—arms were cramping up!'],
+      tense: ['Lowering ’em—don’t twitch!'],
+    },
+    order_stop: {
+      calm: ['Good! Finally left in peace!'],
+      tense: ['About damn time—see ya never!'],
+    },
   },
 };
 
@@ -1067,6 +1271,22 @@ const NPC_REPLIES: Record<
       calm: ['Alright, catch you later then.', 'Sure thing, heading out.'],
       tense: ['Yeah, yeah—I’m walking away right now.'],
     },
+    ORDER_FOLLOW: {
+      calm: ['Following right behind you.'],
+      tense: ['Okay, walking with you!'],
+    },
+    ORDER_SIT: {
+      calm: ['Sitting down right here.'],
+      tense: ['Okay, sitting down!'],
+    },
+    ORDER_HANDS_UP: {
+      calm: ['Keeping both hands up.'],
+      tense: ['Hands are up!'],
+    },
+    ORDER_STOP: {
+      calm: ['Alright, heading out now.'],
+      tense: ['Thank you—clearing out!'],
+    },
   },
   nervous: {
     GREET: {
@@ -1115,6 +1335,22 @@ const NPC_REPLIES: Record<
       calm: ['Yes sir! Walking away right now!', 'Thank you—I’m gone!'],
       tense: ['Going! I’m gone, I’m gone!'],
     },
+    ORDER_FOLLOW: {
+      calm: ['Following right behind you!!'],
+      tense: ['Y-yes sir, walking right behind you!!'],
+    },
+    ORDER_SIT: {
+      calm: ['Sitting down right now!!'],
+      tense: ['Down low!! Not moving!!'],
+    },
+    ORDER_HANDS_UP: {
+      calm: ['Hands sky high!!'],
+      tense: ['Keeping ’em straight up!!'],
+    },
+    ORDER_STOP: {
+      calm: ['Thank you!! Leaving right now!!'],
+      tense: ['I’m gone!! Stay safe!!'],
+    },
   },
   proud: {
     GREET: {
@@ -1160,6 +1396,22 @@ const NPC_REPLIES: Record<
       calm: ['Don’t act like you’re dismissing me.', 'Yeah, whatever—I got places to be.'],
       tense: ['Fine. Watch your back next time.'],
     },
+    ORDER_FOLLOW: {
+      calm: ['Walking behind you. Keep moving.'],
+      tense: ['Fine, following. Don’t push it.'],
+    },
+    ORDER_SIT: {
+      calm: ['Dropping low. Make it quick.'],
+      tense: ['Sitting. Quit barking orders.'],
+    },
+    ORDER_HANDS_UP: {
+      calm: ['Hands up. Happy?'],
+      tense: ['Palms up—ease off!'],
+    },
+    ORDER_STOP: {
+      calm: ['About time. Moving along.'],
+      tense: ['Catch you around.'],
+    },
   },
   stoic: {
     GREET: {
@@ -1194,6 +1446,22 @@ const NPC_REPLIES: Record<
       calm: ['Fine. Moving along.', 'Understood.'],
       tense: ['Smart choice ending this.'],
     },
+    ORDER_FOLLOW: {
+      calm: ['Following two paces back.'],
+      tense: ['Keeping pace behind you.'],
+    },
+    ORDER_SIT: {
+      calm: ['Sitting down cleanly.'],
+      tense: ['Down low. Hands clear.'],
+    },
+    ORDER_HANDS_UP: {
+      calm: ['Hands raised clearly.'],
+      tense: ['Palms visible.'],
+    },
+    ORDER_STOP: {
+      calm: ['Understood. Moving along.'],
+      tense: ['Stepping off cleanly.'],
+    },
   },
   grumpy: {
     GREET: {
@@ -1227,6 +1495,22 @@ const NPC_REPLIES: Record<
     DISMISS_NPC: {
       calm: ['Good—gladly getting away from you.', 'Yeah, yeah, I’m walking!'],
       tense: ['Hmph. Better off without this headache.'],
+    },
+    ORDER_FOLLOW: {
+      calm: ['Yeah, yeah—walking right behind you…'],
+      tense: ['Coming, coming—quit barking!'],
+    },
+    ORDER_SIT: {
+      calm: ['Sitting down—my knees hate you…'],
+      tense: ['I’m sitting! Happy?!'],
+    },
+    ORDER_HANDS_UP: {
+      calm: ['Hands up—shoulders hurt already!'],
+      tense: ['Palms up! Quit yelling!'],
+    },
+    ORDER_STOP: {
+      calm: ['Finally—leaving in peace!'],
+      tense: ['See ya never!'],
     },
   },
 };
@@ -1646,18 +1930,33 @@ export function buildDialoguePrompt(
   const isFriendlyHomie = Boolean(target.groupId && target.groupId === player.groupId);
   const isRagdolled = target.movement.ragdollState.active;
   const targetFightingOther = isTargetFightingAnotherNpc(player, target);
-  const betrayed = !isFriendlyHomie && !targetFightingOther && worldTime < target.betrayedTruceUntil;
+  const postFightExhausted =
+    !isFriendlyHomie &&
+    !targetFightingOther &&
+    target.postFightDefusesUsed >= 1 &&
+    (target.aiMood === 'COMBAT' ||
+      target.aiMood === 'CONFRONTING' ||
+      worldTime - target.lastHitByPlayerTime < 25.0);
+  const betrayed =
+    !isFriendlyHomie &&
+    !targetFightingOther &&
+    (worldTime < target.betrayedTruceUntil || postFightExhausted);
   const fightParticipants = getActiveNpcFightParticipants(player, target, npcActors);
   const targetInNpcFight =
     fightParticipants.includes(target) ||
     (fightParticipants.length >= 2 && target.movement.pos.distanceTo(player.movement.pos) <= 5.2);
 
+  const isObeying =
+    target.obeyingPlayer ||
+    target.aiStatusLabel === 'OBEYING' ||
+    target.aiStatusLabel === 'FOLLOWING' ||
+    target.aiStatusLabel === 'SITTING' ||
+    target.aiStatusLabel === 'HANDS UP';
   const isScaredOrYielding =
     target.aiMood === 'SCARED' ||
     target.aiMood === 'CORNERED' ||
     target.aiStatusLabel === 'TRYING TO DEFUSE' ||
-    target.aiStatusLabel === 'YIELDING' ||
-    target.aiStatusLabel === 'OBEYING';
+    target.aiStatusLabel === 'YIELDING';
   const isTense = target.aiMood !== 'CALM' || target.dialogueIrritation >= 25;
   const onCooldown = player.dialogueCooldown > 0.05;
 
@@ -1706,13 +2005,48 @@ export function buildDialoguePrompt(
       { slot: 3, action: 'ANTAGONIZE', label: 'Antagonize', keyHint: '3', disabled: onCooldown },
       { slot: 4, action: 'THREATEN', label: 'Threaten', keyHint: '4', disabled: onCooldown },
     ];
+  } else if (isObeying) {
+    moodLabel =
+      target.obeyOrder === 'FOLLOW'
+        ? 'Following'
+        : target.obeyOrder === 'SIT'
+        ? 'Sitting'
+        : target.obeyOrder === 'HANDS_UP'
+        ? 'Hands Up'
+        : 'Obeying';
+    options = [
+      {
+        slot: 1,
+        action: 'ORDER_FOLLOW',
+        label: target.obeyOrder === 'FOLLOW' ? 'Stay Put' : 'Follow Me',
+        keyHint: '1',
+        disabled: onCooldown,
+      },
+      {
+        slot: 2,
+        action: 'ORDER_SIT',
+        label: target.obeyOrder === 'SIT' ? 'Stand Up' : 'Sit Down',
+        keyHint: '2',
+        disabled: onCooldown,
+      },
+      {
+        slot: 3,
+        action: 'ORDER_HANDS_UP',
+        label: target.obeyOrder === 'HANDS_UP' ? 'Hands Down' : 'Hands Up',
+        keyHint: '3',
+        disabled: onCooldown,
+      },
+      {
+        slot: 4,
+        action: 'ORDER_STOP',
+        label: 'Stop Obeying',
+        keyHint: '4',
+        disabled: onCooldown,
+      },
+    ];
   } else if (isScaredOrYielding) {
     moodLabel =
-      target.aiStatusLabel === 'OBEYING'
-        ? 'Obeying'
-        : target.aiStatusLabel === 'TRYING TO DEFUSE'
-        ? 'Yielding'
-        : MOOD_LABELS[target.aiMood];
+      target.aiStatusLabel === 'TRYING TO DEFUSE' ? 'Yielding' : MOOD_LABELS[target.aiMood];
     options = [
       {
         slot: 1,
@@ -1914,27 +2248,6 @@ function triggerNearbyGroupReactions(
         other.personality === 'friendly' ? 'WAVE' : 'NOD',
         2.3
       );
-    } else if (action === 'THREATEN' && other.aiMood !== 'COMBAT') {
-      const sameNonFriendlyCrew =
-        Boolean(other.groupId && other.groupId === primaryTarget.groupId) &&
-        other.groupId !== player.groupId;
-      if (other.personality === 'nervous' || (other.personality === 'friendly' && !sameNonFriendlyCrew)) {
-        extras++;
-        other.socialFocusTimer = 3.4;
-        other.socialFocusTargetId = player.id;
-        onApplyBrainOutcome(
-          other,
-          { nextMood: 'WARY', duration: 6.0, statusLabel: 'OBEYING' },
-          player
-        );
-        other.queueReply(
-          0.65 + extras * 0.28,
-          'Whoa, chill!! Hands up—we hear you!',
-          'scared',
-          'HANDS_UP',
-          2.4
-        );
-      }
     } else if (action === 'ANTAGONIZE' && other.aiMood === 'CALM') {
       const targetCrew =
         Boolean(other.groupId && other.groupId === primaryTarget.groupId) &&
@@ -2004,6 +2317,12 @@ export function executePlayerDialogueAction(
   let spokenEntry: PlayerDialogueEntry;
   if (isRagdolled && PLAYER_RAGDOLL_LINES[action]?.length) {
     spokenEntry = pickEntry(PLAYER_RAGDOLL_LINES[action]!);
+  } else if (action === 'ORDER_FOLLOW' && target.obeyOrder === 'FOLLOW') {
+    spokenEntry = pickEntry(PLAYER_ORDER_TOGGLE_LINES.stay);
+  } else if (action === 'ORDER_SIT' && target.obeyOrder === 'SIT') {
+    spokenEntry = pickEntry(PLAYER_ORDER_TOGGLE_LINES.stand);
+  } else if (action === 'ORDER_HANDS_UP' && target.obeyOrder === 'HANDS_UP') {
+    spokenEntry = pickEntry(PLAYER_ORDER_TOGGLE_LINES.handsDown);
   } else if (action === 'DEFUSE' && targetFightingOther && !isFriendlyGroup) {
     const useAllyIntervention = target.groupId !== 'ballas_crew' && target.dialogueRapport >= -10;
     spokenEntry = pickEntry(
@@ -2020,8 +2339,13 @@ export function executePlayerDialogueAction(
   const playerTone: ChatBubbleTone =
     action === 'GREET' || action === 'SMALL_TALK'
       ? 'friendly'
-      : action === 'DEFUSE' || action === 'DISMISS_NPC' || action === 'BREAK_UP_FIGHT'
+      : action === 'DEFUSE' ||
+        action === 'DISMISS_NPC' ||
+        action === 'BREAK_UP_FIGHT' ||
+        action === 'ORDER_STOP'
       ? 'calm'
+      : action === 'ORDER_FOLLOW' || action === 'ORDER_SIT' || action === 'ORDER_HANDS_UP'
+      ? 'scared'
       : 'hostile';
 
   let playerGesture: GestureType = 'NOD';
@@ -2040,10 +2364,12 @@ export function executePlayerDialogueAction(
         : isRagdolled
         ? 'POINT'
         : 'NOD';
-  } else if (action === 'DEFUSE' || action === 'BREAK_UP_FIGHT') {
+  } else if (action === 'DEFUSE' || action === 'BREAK_UP_FIGHT' || action === 'ORDER_STOP') {
     playerGesture = 'CALM_PALMS';
   } else if (action === 'DISMISS_NPC') {
     playerGesture = 'DISMISS';
+  } else if (action === 'ORDER_FOLLOW' || action === 'ORDER_SIT' || action === 'ORDER_HANDS_UP') {
+    playerGesture = action === 'ORDER_FOLLOW' ? 'POINT' : 'THREATEN_FINGER';
   } else if (action === 'ANTAGONIZE' || action === 'TAUNT') {
     playerGesture = dist < 1.9 && action === 'ANTAGONIZE' ? 'POINT' : 'DISMISS';
   } else if (action === 'THREATEN') {
@@ -2058,20 +2384,147 @@ export function executePlayerDialogueAction(
   let replyGesture: GestureType = 'NOD';
   let outcome: SocialOutcome | null = null;
 
+  if (
+    action === 'ORDER_FOLLOW' ||
+    action === 'ORDER_SIT' ||
+    action === 'ORDER_HANDS_UP' ||
+    action === 'ORDER_STOP'
+  ) {
+    if (action === 'ORDER_STOP') {
+      clearReputationLinksForTarget(reputation, target.id);
+      target.obeyingPlayer = false;
+      target.obeyOrder = 'NONE';
+      target.obeyTimer = 0;
+      target.movement.setCrouchWanted(false);
+      target.dialogueFear = Math.max(0, target.dialogueFear - 30);
+      target.dialogueIrritation = Math.max(0, target.dialogueIrritation - 22);
+      target.combat.setAttackModeHeld(false);
+      const replyText = getCueReply(p, 'ORDER_STOP', 'order_stop', isTense);
+      target.queueReply(
+        0.32,
+        replyText,
+        p === 'nervous' ? 'scared' : 'calm',
+        p === 'nervous' ? 'HANDS_UP' : 'NOD',
+        2.6
+      );
+      onApplyBrainOutcome(
+        target,
+        {
+          nextMood: 'CALM',
+          duration: 7.5,
+          statusLabel: 'FREE TO GO',
+          standDownTargetId: target.id,
+        },
+        player
+      );
+      return;
+    }
+
+    target.obeyingPlayer = true;
+    target.obeyTimer = 999;
+    target.combat.setAttackModeHeld(false);
+
+    if (action === 'ORDER_FOLLOW') {
+      const nextFollow = target.obeyOrder !== 'FOLLOW';
+      target.obeyOrder = nextFollow ? 'FOLLOW' : 'STAND';
+      target.movement.setCrouchWanted(false);
+      const replyText = getCueReply(
+        p,
+        'ORDER_FOLLOW',
+        nextFollow ? 'order_follow' : 'order_stay',
+        isTense
+      );
+      target.queueReply(0.32, replyText, 'scared', nextFollow ? 'NOD' : 'CALM_PALMS', 2.5);
+    } else if (action === 'ORDER_SIT') {
+      const nextSit = target.obeyOrder !== 'SIT';
+      target.obeyOrder = nextSit ? 'SIT' : 'STAND';
+      target.movement.setCrouchWanted(nextSit);
+      const replyText = getCueReply(
+        p,
+        'ORDER_SIT',
+        nextSit ? 'order_sit' : 'order_stand',
+        isTense
+      );
+      target.queueReply(0.32, replyText, 'scared', nextSit ? 'SIT_DOWN' : 'NOD', 2.5);
+    } else {
+      const nextHandsUp = target.obeyOrder !== 'HANDS_UP';
+      target.obeyOrder = nextHandsUp ? 'HANDS_UP' : 'STAND';
+      target.movement.setCrouchWanted(false);
+      const replyText = getCueReply(
+        p,
+        'ORDER_HANDS_UP',
+        nextHandsUp ? 'order_hands_up' : 'order_hands_down',
+        isTense
+      );
+      target.queueReply(0.32, replyText, 'scared', nextHandsUp ? 'HANDS_UP' : 'CALM_PALMS', 2.5);
+    }
+
+    onApplyBrainOutcome(
+      target,
+      {
+        nextMood: 'WARY',
+        duration: 999,
+        statusLabel: 'OBEYING',
+        standDownTargetId: target.id,
+      },
+      player
+    );
+    return;
+  }
+
   if (isRagdolled) {
     if (action === 'DEFUSE') {
-      if (!isFriendlyGroup && worldTime < target.betrayedTruceUntil) {
+      const ragPostFightExhausted =
+        !isFriendlyGroup &&
+        target.postFightDefusesUsed >= 1 &&
+        (target.aiMood === 'COMBAT' || worldTime - target.lastHitByPlayerTime < 25.0);
+      if (!isFriendlyGroup && (worldTime < target.betrayedTruceUntil || ragPostFightExhausted)) {
         target.queueReply(0.36, 'Get lost… cheap shot bastard…', 'hostile', 'NONE', 2.6);
+        onApplyBrainOutcome(
+          target,
+          { nextMood: 'COMBAT', duration: 16.0, statusLabel: 'BETRAYED' },
+          player
+        );
         return;
+      }
+      const playerFoughtRag =
+        !isFriendlyGroup &&
+        (target.aiMood === 'COMBAT' ||
+          target.aiMood === 'CONFRONTING' ||
+          (worldTime > 0 && worldTime - target.lastHitByPlayerTime < 25.0) ||
+          target.timesKnockedOut > 0);
+      if (playerFoughtRag) {
+        const ragChance = computeDefuseSuccessChance(player, target, isFriendlyGroup, false);
+        if (Math.random() >= ragChance) {
+          target.dialogueIrritation = THREE.MathUtils.clamp(target.dialogueIrritation + 12, 0, 100);
+          target.queueReply(
+            0.34,
+            pickDialogueLine(REFUSAL_DEFUSE_LINES[p]),
+            'hostile',
+            'NONE',
+            2.6
+          );
+          onApplyBrainOutcome(
+            target,
+            { nextMood: 'COMBAT', duration: 14.0, statusLabel: 'HOSTILE' },
+            player
+          );
+          return;
+        }
       }
       target.dialogueIrritation = Math.max(0, target.dialogueIrritation - 40);
       target.dialogueFear = Math.max(0, target.dialogueFear - 30);
+      target.obeyingPlayer = false;
+      target.obeyOrder = 'NONE';
+      target.obeyTimer = 0;
       target.combat.setAttackModeHeld(false);
-      if (!isFriendlyGroup && worldTime - target.lastHitByPlayerTime < 22.0) {
-        target.defusedAfterFightUntil = worldTime + 18.0;
+      if (!isFriendlyGroup && playerFoughtRag) {
+        target.postFightDefusesUsed++;
+        target.defusedAfterFightUntil = worldTime + 28.0;
+        target.truceWatchTimer = 28.0;
         outcome = {
           nextMood: 'WARY',
-          duration: 14.0,
+          duration: 24.0,
           statusLabel: 'WATCHING YOU',
           standDownTargetId: target.id,
         };
@@ -2226,7 +2679,18 @@ export function executePlayerDialogueAction(
   }
 
   if (action === 'DEFUSE') {
-    if (!isFriendlyGroup && !targetFightingOther && worldTime < target.betrayedTruceUntil) {
+    const postFightExhausted =
+      !isFriendlyGroup &&
+      !targetFightingOther &&
+      target.postFightDefusesUsed >= 1 &&
+      (target.aiMood === 'COMBAT' ||
+        target.aiMood === 'CONFRONTING' ||
+        worldTime - target.lastHitByPlayerTime < 25.0);
+    if (
+      !isFriendlyGroup &&
+      !targetFightingOther &&
+      (worldTime < target.betrayedTruceUntil || postFightExhausted)
+    ) {
       target.queueReply(
         0.34,
         'Fool me once! Not falling for that cheap truce again!',
@@ -2236,7 +2700,7 @@ export function executePlayerDialogueAction(
       );
       onApplyBrainOutcome(
         target,
-        { nextMood: 'COMBAT', duration: 14.0, statusLabel: 'BETRAYED' },
+        { nextMood: 'COMBAT', duration: 18.0, statusLabel: 'BETRAYED' },
         player
       );
       return;
@@ -2284,13 +2748,16 @@ export function executePlayerDialogueAction(
       !targetFightingOther &&
       (target.aiMood === 'COMBAT' ||
         target.aiMood === 'CONFRONTING' ||
-        (worldTime > 0 && worldTime - target.lastHitByPlayerTime < 22.0) ||
+        (worldTime > 0 && worldTime - target.lastHitByPlayerTime < 25.0) ||
         (target.timesKnockedOut > 0 && target.postKoPeaceTimer > 0));
 
     target.dialogueIrritation = Math.max(0, target.dialogueIrritation - calmBonus);
     target.dialogueFear = Math.max(0, target.dialogueFear - 38);
     target.dialogueRapport = THREE.MathUtils.clamp(target.dialogueRapport + 12, -100, 100);
     target.losingDefuseAttempted = false;
+    target.obeyingPlayer = false;
+    target.obeyOrder = 'NONE';
+    target.obeyTimer = 0;
     target.combat.setAttackModeHeld(false);
 
     if (isFriendlyGroup) {
@@ -2320,10 +2787,12 @@ export function executePlayerDialogueAction(
     } else {
       clearReputationLinksForTarget(reputation, target.id);
       if (playerFoughtTarget) {
-        target.defusedAfterFightUntil = worldTime + 18.0;
+        target.postFightDefusesUsed++;
+        target.defusedAfterFightUntil = worldTime + 28.0;
+        target.truceWatchTimer = 28.0;
         outcome = {
           nextMood: 'WARY',
-          duration: 14.0,
+          duration: 24.0,
           statusLabel: 'WATCHING YOU',
           standDownTargetId: target.id,
         };
@@ -2379,7 +2848,10 @@ export function executePlayerDialogueAction(
     clearReputationLinksForTarget(reputation, target.id);
     target.dialogueIrritation = Math.max(0, target.dialogueIrritation - 28);
     target.dialogueFear = Math.max(0, target.dialogueFear - 30);
+    target.obeyingPlayer = false;
+    target.obeyOrder = 'NONE';
     target.obeyTimer = 0;
+    target.movement.setCrouchWanted(false);
     target.combat.setAttackModeHeld(false);
     outcome = {
       nextMood: 'CALM',
@@ -2530,9 +3002,12 @@ export function executePlayerDialogueAction(
         thGesture = 'HANDS_UP';
         thTone = 'scared';
       } else if (shouldObey) {
+        th.obeyingPlayer = true;
+        th.obeyOrder = 'STAND';
+        th.obeyTimer = 999;
         thOutcome = {
           nextMood: 'WARY',
-          duration: 8.0,
+          duration: 999,
           statusLabel: 'OBEYING',
           standDownTargetId: th.id,
         };
