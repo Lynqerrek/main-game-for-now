@@ -84,7 +84,7 @@ export class NpcBehaviorSystem {
     }
 
     // Use watchtower ladder to climb to high safety if selected
-    if (state.escapeClimbTimer > 0 && state.escapeClimbLadderIndex >= 0) {
+    if (!actor.handsTied && state.escapeClimbTimer > 0 && state.escapeClimbLadderIndex >= 0) {
       const ladder = state.physics.world.ladders?.[state.escapeClimbLadderIndex];
       if (ladder && mv.pos.y < ladder.topY - 1.2) {
         actor.aiMood = 'SCARED';
@@ -110,7 +110,7 @@ export class NpcBehaviorSystem {
 
     if (backBlocked.hit && backBlocked.dist < 0.85 && dist < 3.0) {
       const relTop = backBlocked.maxBoxY - mv.pos.y;
-      if (backBlocked.climbable && relTop >= 0.34 && relTop <= 2.12) {
+      if (!actor.handsTied && backBlocked.climbable && relTop >= 0.34 && relTop <= 2.12) {
         // Climb/vault straight over the fence or crate blocking escape instead of getting cornered
         actor.aiMood = 'SCARED';
         actor.aiStatusLabel = 'VAULTING AWAY';
@@ -169,8 +169,9 @@ export class NpcBehaviorSystem {
       actor.aiStatusLabel = 'CORNERED';
       this.maybeSpeakScaredLine(true);
       mv.releaseSprint();
-      actor.combat.setAttackModeHeld(true);
+      actor.combat.setAttackModeHeld(!actor.handsTied);
       const wantCounterKick =
+        !actor.handsTied &&
         actor.temperament === 'balanced' &&
         dist < 1.65 &&
         state.attackCooldown <= 0 &&
@@ -183,7 +184,7 @@ export class NpcBehaviorSystem {
       );
       actor.intent.refYaw = threatYaw;
       actor.intent.aimYaw = threatYaw;
-      actor.intent.walkHeld = false;
+      actor.intent.walkHeld = true;
       actor.intent.moveZ = -0.25;
       actor.intent.moveX = state.strafeSign * 0.85;
       updateAimToward(state, threat.movement.pos.x, threat.movement.pos.y + 1.3, threat.movement.pos.z);
@@ -199,7 +200,7 @@ export class NpcBehaviorSystem {
     actor.combat.setAttackModeHeld(false);
     this.maybeSpeakScaredLine(false);
 
-    if (state.escapeClimbTimer > 0 && state.escapeClimbLadderIndex < 0) {
+    if (!actor.handsTied && state.escapeClimbTimer > 0 && state.escapeClimbLadderIndex < 0) {
       const toClimbDist = Math.hypot(
         state.escapeClimbPointX - mv.pos.x,
         state.escapeClimbPointZ - mv.pos.z
@@ -264,8 +265,9 @@ export class NpcBehaviorSystem {
       );
     }
 
-    actor.combat.setAttackModeHeld(true);
+    actor.combat.setAttackModeHeld(!actor.handsTied);
     if (
+      !actor.handsTied &&
       !actor.gestureType &&
       actor.combat.punchTimer <= 0 &&
       threatDist < 4.5 &&
@@ -302,6 +304,36 @@ export class NpcBehaviorSystem {
 
     if (isObeying) {
       actor.combat.setAttackModeHeld(false);
+      if (
+        actor.obeyingPlayer &&
+        (actor.obeyUnderThreat || actor.handsTied) &&
+        distXZ < 13.0 &&
+        !mv.ragdollState.active &&
+        !mv.wasted &&
+        actor.bubbleTimer <= 0 &&
+        actor.pendingReplyTimer <= 0 &&
+        actor.captiveWaitTalkCooldown <= 0
+      ) {
+        const tiedWaitLines = [
+          'How long am I gonna wait tied up like this?!',
+          'My wrists hurt—how long do I wait?!',
+          'You gonna untie me or keep me waiting all day?!',
+          'Come on, how long am I supposed to wait with my hands tied?!',
+        ];
+        const untiedWaitLines = [
+          'How long do I have to wait here?!',
+          'What are we waiting for—are you letting me go or what?',
+          'Come on, how long am I supposed to stay like this?',
+          'Are you gonna do something or just leave me waiting?',
+          'How much longer do I gotta wait?!',
+        ];
+        const pool = actor.handsTied ? tiedWaitLines : untiedWaitLines;
+        actor.say(pool[Math.floor(Math.random() * pool.length)], 'scared', 2.6);
+        actor.captiveWaitTalkCooldown = 7.5 + Math.random() * 5.0;
+        if (!actor.obeyHandsUp && !actor.handsTied && actor.sittingBenchId === null) {
+          actor.triggerGesture('SHRUG', 0.85, 0.85);
+        }
+      }
       const moveMode =
         actor.obeyMoveMode !== 'NONE'
           ? actor.obeyMoveMode
@@ -317,7 +349,7 @@ export class NpcBehaviorSystem {
 
       if (moveMode === 'FOLLOW') {
         const dyFollow = threat.movement.pos.y - mv.pos.y;
-        if (Math.abs(dyFollow) > 1.75) {
+        if (!actor.handsTied && Math.abs(dyFollow) > 1.75) {
           const ladder = nav.findNearestLadder(mv.pos.x, mv.pos.z);
           if (ladder) {
             const ladderDist = Math.hypot(ladder.rungX - mv.pos.x, ladder.rungZ - mv.pos.z);
@@ -496,7 +528,7 @@ export class NpcBehaviorSystem {
             (threat.combat.lockedTargetDummy
               ? threat.combat.lockedTargetDummy.id === actor.id
               : isActorFacingPoint(threat, mv.pos.x, mv.pos.z, 0.88)));
-        actor.combat.setAttackModeHeld(threatTargetingMe);
+        actor.combat.setAttackModeHeld(threatTargetingMe && !actor.handsTied);
         actor.intent.walkHeld = true;
         actor.intent.moveZ = cliff || (wall.hit && wall.dist < 0.55) ? 0 : -0.75;
         actor.intent.moveX = state.strafeSign * 0.28;
@@ -504,43 +536,114 @@ export class NpcBehaviorSystem {
       }
     }
 
-    actor.combat.setAttackModeHeld(isPostFightWatching && distXZ < 4.2);
+    actor.combat.setAttackModeHeld(isPostFightWatching && distXZ < 4.2 && !actor.handsTied);
     clearMovementIntent(actor);
   }
 
-  public sampleSidewalkRoamCandidate(useSidewalk: boolean): { x: number; z: number } {
-    const mv = this.state.actor.movement;
-    if (!useSidewalk) {
-      const north = mv.pos.z < 0;
-      return {
-        x: THREE.MathUtils.clamp(-24 + Math.random() * 38, -28, 14),
-        z: north ? -7.2 - Math.random() * 2.4 : 7.2 + Math.random() * 2.4,
-      };
-    }
+  public sampleSidewalkRoamCandidate(
+    useSidewalk: boolean,
+    forcedTurf?: 'NORTH_RTS' | 'SOUTH_LKS' | null
+  ): { x: number; z: number } {
+    const actor = this.state.actor;
+    const mv = actor.movement;
+    const turfBias: 'NORTH_RTS' | 'SOUTH_LKS' | null =
+      forcedTurf !== undefined
+        ? forcedTurf
+        : actor.groupId === 'player_lks'
+        ? 'SOUTH_LKS'
+        : actor.groupId === 'rts_crew'
+        ? 'NORTH_RTS'
+        : null;
 
-    // North sidewalk: z in [-10.4, -6.5], x in [-28, 16.5] (skipping swinging door posts x in [0.8, 4.2])
-    // South sidewalk: z in [6.6, 10.3], x in [-28, 13.5]
-    let pickNorth = Math.random() < 0.5;
-    if (mv.pos.z <= -4.0) {
-      pickNorth = Math.random() < 0.96;
+    let pickNorth: boolean;
+    if (turfBias === 'SOUTH_LKS') {
+      pickNorth = false;
+    } else if (turfBias === 'NORTH_RTS') {
+      pickNorth = true;
+    } else if (mv.pos.z <= -4.0) {
+      pickNorth = Math.random() < 0.90;
     } else if (mv.pos.z >= 4.0) {
-      pickNorth = Math.random() < 0.04;
+      pickNorth = Math.random() < 0.10;
     } else {
       pickNorth = mv.pos.z < 0;
     }
 
-    if (pickNorth) {
-      let tx = -28 + Math.random() * 44.5;
-      if (tx >= 0.8 && tx <= 4.2) {
-        tx = tx < 2.5 ? 0.2 : 4.8;
-      }
-      const tz = -10.3 + Math.random() * 3.5;
-      return { x: tx, z: tz };
+    const snapOutOfAvenue = (rawX: number): number => {
+      let x = THREE.MathUtils.clamp(rawX, -126, 126);
+      if (x > -64.5 && x < -51.5) x = x < -58 ? -65.0 : -51.0;
+      if (x > 57.5 && x < 70.5) x = x < 64 ? 57.0 : 71.0;
+      return x;
+    };
+
+    if (!useSidewalk) {
+      const rx = snapOutOfAvenue(
+        THREE.MathUtils.clamp(mv.pos.x + (Math.random() - 0.5) * 32, -124, 124)
+      );
+      return {
+        x: rx,
+        z: pickNorth ? -7.2 - Math.random() * 2.6 : 7.2 + Math.random() * 2.6,
+      };
     }
 
-    const tx = -28 + Math.random() * 41.5;
-    const tz = 6.8 + Math.random() * 3.4;
-    return { x: tx, z: tz };
+    // Bias toward local neighborhood within ~38m so NPCs patrol naturally instead of ping-ponging across 260m
+    const localCenter = THREE.MathUtils.clamp(mv.pos.x, -116, 116);
+    const zoneRoll = Math.random();
+
+    if (pickNorth) {
+      if (zoneRoll < 0.62) {
+        // North Boulevard Sidewalk (RTS)
+        let tx = snapOutOfAvenue(localCenter + (Math.random() - 0.5) * 64);
+        if (tx >= 0.8 && tx <= 4.2) tx = tx < 2.5 ? 0.2 : 4.8;
+        return { x: tx, z: -10.3 + Math.random() * 3.4 };
+      }
+      if (zoneRoll < 0.80) {
+        // North-South Avenue Sidewalks on RTS side
+        const aveChoices = [-65.0, -51.0, 57.0, 71.0];
+        const ax = aveChoices[Math.floor(Math.random() * aveChoices.length)] + (Math.random() - 0.5) * 1.4;
+        const az = -14.0 - Math.random() * 62.0;
+        return { x: ax, z: az };
+      }
+      if (zoneRoll < 0.91 && mv.pos.x < -55) {
+        // NW RTS Skate/Parkour Courtyard walk zone
+        return {
+          x: -112 + Math.random() * 36,
+          z: -36 + Math.random() * 14,
+        };
+      }
+      // North Ring Sidewalk
+      const tx = snapOutOfAvenue(localCenter + (Math.random() - 0.5) * 68);
+      return { x: tx, z: Math.random() < 0.5 ? -84.2 + Math.random() * 2.2 : -97.8 + Math.random() * 2.2 };
+    }
+
+    // South ŁKS Turf Sidewalks & Plazas
+    if (zoneRoll < 0.58) {
+      // South Boulevard Sidewalk (ŁKS)
+      const tx = snapOutOfAvenue(localCenter + (Math.random() - 0.5) * 64);
+      return { x: tx, z: 6.9 + Math.random() * 3.3 };
+    }
+    if (zoneRoll < 0.78) {
+      // North-South Avenue Sidewalks on ŁKS side
+      const aveChoices = [-65.0, -51.0, 57.0, 71.0];
+      const ax = aveChoices[Math.floor(Math.random() * aveChoices.length)] + (Math.random() - 0.5) * 1.4;
+      const az = 14.0 + Math.random() * 62.0;
+      return { x: ax, z: az };
+    }
+    if (zoneRoll < 0.90) {
+      // SW ŁKS Polesie Park Courtyard & South-Central Courtyard walkways
+      if (mv.pos.x < -30 || Math.random() < 0.55) {
+        return {
+          x: -108 + Math.random() * 32,
+          z: 36 + Math.random() * 26,
+        };
+      }
+      return {
+        x: -24 + Math.random() * 58,
+        z: 34 + Math.random() * 10,
+      };
+    }
+    // South Ring Sidewalk
+    const tx = snapOutOfAvenue(localCenter + (Math.random() - 0.5) * 68);
+    return { x: tx, z: Math.random() < 0.5 ? 82.0 + Math.random() * 2.2 : 95.8 + Math.random() * 2.2 };
   }
 
   private isSidewalkPointClear(tx: number, tz: number): boolean {
@@ -565,12 +668,17 @@ export class NpcBehaviorSystem {
     const mv = state.actor.movement;
     const sidewalkChance = 0.98;
 
-    const north = mv.pos.z < 0;
-    let bestX = THREE.MathUtils.clamp(mv.pos.x + (mv.pos.x > awayX ? 7.5 : -7.5), -27, 13);
+    const north =
+      state.actor.groupId === 'rts_crew'
+        ? true
+        : state.actor.groupId === 'player_lks'
+        ? false
+        : mv.pos.z < 0;
+    let bestX = THREE.MathUtils.clamp(mv.pos.x + (mv.pos.x > awayX ? 8.5 : -8.5), -126, 126);
     let bestZ = north ? -8.4 : 8.4;
     let bestScore = -Infinity;
 
-    for (let attempt = 0; attempt < 20; attempt++) {
+    for (let attempt = 0; attempt < 22; attempt++) {
       const cand = this.sampleSidewalkRoamCandidate(Math.random() < sidewalkChance);
       const tx = cand.x;
       const tz = cand.z;
@@ -578,7 +686,7 @@ export class NpcBehaviorSystem {
       const awayDist = Math.hypot(tx - awayX, tz - awayZ);
       const moveDist = Math.hypot(tx - mv.pos.x, tz - mv.pos.z);
       if (moveDist < 3.5) continue;
-      const score = awayDist + (awayDist >= minAwayDist ? 4.0 : 0) - Math.abs(moveDist - 9.0) * 0.22;
+      const score = awayDist + (awayDist >= minAwayDist ? 4.0 : 0) - Math.abs(moveDist - 12.0) * 0.20;
       if (score > bestScore) {
         bestScore = score;
         bestX = tx;
@@ -595,27 +703,40 @@ export class NpcBehaviorSystem {
 
   public pickSafeRoamPoint(): void {
     const { state } = this;
-    const mv = state.actor.movement;
+    const actor = state.actor;
+    const mv = actor.movement;
+    const needsTurfReturn =
+      (actor.groupId === 'player_lks' && mv.pos.z < 5.0) ||
+      (actor.groupId === 'rts_crew' && mv.pos.z > -5.0);
+    const maxStepDist = needsTurfReturn ? 55.0 : 28.0;
 
-    for (let attempt = 0; attempt < 24; attempt++) {
+    for (let attempt = 0; attempt < 28; attempt++) {
       const cand = this.sampleSidewalkRoamCandidate(true);
       const tx = cand.x;
       const tz = cand.z;
       const moveDist = Math.hypot(tx - mv.pos.x, tz - mv.pos.z);
-      if (moveDist < 4.5 || moveDist > 19.0) continue;
+      if (moveDist < 4.5 || moveDist > maxStepDist) continue;
       if (!this.isSidewalkPointClear(tx, tz)) continue;
       state.roamTargetX = tx;
       state.roamTargetZ = tz;
-      state.wanderTimer = 7.0 + Math.random() * 5.0;
+      state.wanderTimer = needsTurfReturn ? 12.0 : 7.0 + Math.random() * 5.0;
       state.roamInitialized = true;
       return;
     }
 
-    const north = mv.pos.z < 0;
-    const shift = mv.pos.x > 0 ? -8.0 : 8.0;
-    state.roamTargetX = THREE.MathUtils.clamp(mv.pos.x + shift, -27, 13);
+    const north =
+      actor.groupId === 'rts_crew'
+        ? true
+        : actor.groupId === 'player_lks'
+        ? false
+        : mv.pos.z < 0;
+    const shift = mv.pos.x > 0 ? -9.0 : 9.0;
+    let fallbackX = THREE.MathUtils.clamp(mv.pos.x + shift, -126, 126);
+    if (fallbackX > -64.5 && fallbackX < -51.5) fallbackX = -50.5;
+    if (fallbackX > 57.5 && fallbackX < 70.5) fallbackX = 56.5;
+    state.roamTargetX = fallbackX;
     state.roamTargetZ = north ? -8.4 : 8.4;
-    state.wanderTimer = 6.0;
+    state.wanderTimer = 8.0;
     state.roamInitialized = true;
   }
 
@@ -779,7 +900,12 @@ export class NpcBehaviorSystem {
       actor.intent.aimPitch = 0;
     }
 
-    if (!state.roamInitialized) {
+    // Keep calm ŁKS on South turf & calm RTS on North turf unless fighting/following
+    const wrongTurfGoal =
+      (actor.groupId === 'player_lks' && (mv.pos.z < 2.0 || state.roamTargetZ < 5.5)) ||
+      (actor.groupId === 'rts_crew' && (mv.pos.z > -2.0 || state.roamTargetZ > -5.5));
+    if (!state.roamInitialized || wrongTurfGoal) {
+      if (wrongTurfGoal) state.roamPauseTimer = 0;
       this.pickSafeRoamPoint();
     }
 
@@ -794,7 +920,7 @@ export class NpcBehaviorSystem {
     const toTargetDist = Math.hypot(state.roamTargetX - mv.pos.x, state.roamTargetZ - mv.pos.z);
 
     if (toTargetDist < 1.05 || state.wanderTimer <= 0) {
-      // Occasionally sit on a nearby free bench when finishing a sidewalk stroll
+      // Occasionally sit on a nearby free bench on home turf when finishing a sidewalk stroll
       if (state.ambientBenchCooldown <= 0 && actor.socialFocusTimer <= 0) {
         let totalBenchSeated = 0;
         for (let b = 0; b < benches.length; b++) {
@@ -803,9 +929,16 @@ export class NpcBehaviorSystem {
           }
         }
         state.ambientBenchCooldown = 26.0 + Math.random() * 24.0;
-        if (totalBenchSeated < 2 && Math.random() < 0.24) {
+        if (totalBenchSeated < 4 && Math.random() < 0.24) {
           const freeBench = mv.findNearestFreeBenchForPoint(mv.pos.x, mv.pos.y, mv.pos.z, 13.5);
-          if (freeBench) {
+          const benchOnHomeTurf =
+            !freeBench ||
+            (actor.groupId === 'player_lks'
+              ? freeBench.bench.z > 2.0
+              : actor.groupId === 'rts_crew'
+              ? freeBench.bench.z < -2.0
+              : true);
+          if (freeBench && benchOnHomeTurf) {
             freeBench.seat.occupantId = actor.id;
             state.ambientBenchId = freeBench.bench.id;
             state.ambientSeatIdx = freeBench.seatIdx;

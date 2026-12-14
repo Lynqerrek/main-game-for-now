@@ -252,9 +252,10 @@ export class LocomotionController {
     animRuntime: AnimRuntimeState,
     onTriggerAirKick?: () => void
   ): void {
-    const climbPlan = state.airKickChordQueued
-      ? null
-      : this.climb.tryFindClimbableLedge(state, physics, false, settings);
+    const climbPlan =
+      state.airKickChordQueued || state.handsTied
+        ? null
+        : this.climb.tryFindClimbableLedge(state, physics, false, settings);
     if (climbPlan) {
       this.climb.startClimb(state, climbPlan, animRuntime);
       return;
@@ -827,7 +828,7 @@ export class LocomotionController {
       dt,
       animRuntime,
     } = params;
-    const { targetSpeed } = params;
+    let resolvedTargetSpeed = params.targetSpeed;
 
     if (state.landHardTimer > 0) {
       const rollP = THREE.MathUtils.clamp(
@@ -898,17 +899,37 @@ export class LocomotionController {
       }
       state.aimingRotation = desiredYaw;
       const angleDiff = shortestAngleDiff(state.currentRotation, state.aimingRotation);
+      const absAngleDiff = Math.abs(angleDiff);
 
-      const turnRate = !state.grounded
+      let turnRate = !state.grounded
         ? 12.5
         : currentHorizSpeed < 1.8
         ? 20.0
         : currentHorizSpeed > 4.8
         ? 15.5
         : 18.0;
+      if (state.grounded && !movingBackward && !combat.attackModeActive && combat.punchTimer <= 0) {
+        if (absAngleDiff > 1.35) {
+          turnRate = Math.max(turnRate, 28.0);
+        } else if (absAngleDiff > 0.85) {
+          turnRate = Math.max(turnRate, 23.0);
+        }
+      }
       state.currentRotation = normalizeAngle(
         state.currentRotation + angleDiff * Math.min(1, turnRate * dt)
       );
+      if (state.grounded && !movingBackward && !combat.attackModeActive && combat.punchTimer <= 0) {
+        const facingAlign =
+          desiredDirX * Math.sin(state.currentRotation) +
+          desiredDirZ * Math.cos(state.currentRotation);
+        if (facingAlign < 0.25) {
+          const alignScale = THREE.MathUtils.clamp((facingAlign + 0.45) / 0.7, 0.18, 1.0);
+          resolvedTargetSpeed *= alignScale;
+          if (facingAlign < -0.05) {
+            state.moveBlendRatio = Math.min(state.moveBlendRatio, 0.95);
+          }
+        }
+      }
       animRuntime.turnLean =
         blockedAgainstWall || combat.attackModeActive || combat.punchTimer > 0
           ? THREE.MathUtils.damp(animRuntime.turnLean, 0, 14, dt)
@@ -932,7 +953,7 @@ export class LocomotionController {
       animRuntime.turnLean = THREE.MathUtils.damp(animRuntime.turnLean, 0, 12, dt);
     }
 
-    return targetSpeed;
+    return resolvedTargetSpeed;
   }
 
   public handleSweepSupportAndLanding(
@@ -1103,6 +1124,7 @@ export class LocomotionController {
       }
       state.airborneTime += dt;
       if (
+        !state.handsTied &&
         this.ladder.tryAutoGrabLadderInAir(
           state,
           physics,
@@ -1271,6 +1293,16 @@ export class LocomotionController {
         state.landStepDirZ * Math.cos(state.currentRotation) <
         -0.35;
 
+    const fwdX = Math.sin(state.currentRotation);
+    const fwdZ = Math.cos(state.currentRotation);
+    const dispX = state.pos.x - preStepX;
+    const dispZ = state.pos.z - preStepZ;
+    const dispLen = Math.hypot(dispX, dispZ);
+    const actualMovingBackward =
+      (dispLen > 0.002 && (dispX * fwdX + dispZ * fwdZ) / dispLen < -0.22) ||
+      (effectiveSpeed > 0.35 &&
+        (state.vel.x * fwdX + state.vel.z * fwdZ) / Math.max(0.01, finalHorizSpeed) < -0.22);
+
     const isStationary =
       effectiveSpeed < 0.08 ||
       (effectiveSpeed < 0.22 &&
@@ -1316,7 +1348,12 @@ export class LocomotionController {
         state.idleQuirkTimer = 0;
         state.state = 'IDLE';
       }
-    } else if (movingBackward || isBackwardLandingStep || (state.moveBlendRatio <= 1.15 && effectiveSpeed < 1.95)) {
+    } else if (
+      movingBackward ||
+      isBackwardLandingStep ||
+      actualMovingBackward ||
+      (state.moveBlendRatio <= 1.15 && effectiveSpeed < 1.95)
+    ) {
       state.idleQuirkTimer = 0;
       state.nextQuirkAt = 10.0;
       state.state = 'WALK';

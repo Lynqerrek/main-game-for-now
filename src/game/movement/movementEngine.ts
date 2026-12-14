@@ -76,6 +76,7 @@ export class MovementEngine implements MovementRuntimeState {
   public recentDamageTimer = 0;
   public wasted = false;
   public wastedTimer = 0;
+  public handsTied = false;
   public stamina = MAX_STAMINA;
   public exhaustedTimer = 0;
   public lastInputTime = 0;
@@ -394,6 +395,7 @@ export class MovementEngine implements MovementRuntimeState {
     this.ladderDropQueued = false;
     this.ladderSliding = false;
     this.spaceMountQueued = false;
+    this.handsTied = false;
     this.sprintRollQueued = false;
     this.manualRagdollQueued = false;
     this.releaseBenchSeat(false);
@@ -550,7 +552,7 @@ export class MovementEngine implements MovementRuntimeState {
   }
 
   public queueSpaceMount(): void {
-    if (!this.ragdollState.active && !this.wasted) {
+    if (!this.ragdollState.active && !this.wasted && !this.handsTied) {
       this.spaceMountQueued = true;
     }
   }
@@ -665,10 +667,16 @@ export class MovementEngine implements MovementRuntimeState {
     }
 
     if (isJumpControlCode(code, settings)) {
+      if (this.ragdollState.active && playerRagdoll.forceGetUpIfReady()) {
+        return;
+      }
       this.queueJump(movingBackward);
     }
 
     if (code === 'KeyC') {
+      if (this.ragdollState.active && playerRagdoll.forceGetUpIfReady()) {
+        return;
+      }
       this.queueCrouchDiveOrDrop(movingBackward);
     }
 
@@ -1424,7 +1432,7 @@ export class MovementEngine implements MovementRuntimeState {
         ctx
       )
     ) {
-      if (this.ragdollState.active && !this.wasted) {
+      if (this.ragdollState.active && !this.wasted && !this.handsTied) {
         this.ladder.tryAutoGrabLadderFromRagdoll(
           this,
           this.physics,
@@ -1799,7 +1807,7 @@ export class MovementEngine implements MovementRuntimeState {
     this.sprintRollQueued = false;
 
     // 6. Space-to-Mount Ladder / Jump / Climb / Combat Roll Trigger
-    if (this.spaceMountQueued && this.landHardTimer <= 0 && !this.combat.attackModeActive) {
+    if (this.spaceMountQueued && !this.handsTied && this.landHardTimer <= 0 && !this.combat.attackModeActive) {
       this.spaceMountQueued = false;
       const mounted = this.ladder.tryMountLadderWithSpace(
         this,
@@ -1884,7 +1892,8 @@ export class MovementEngine implements MovementRuntimeState {
           }
           const canJumpStamina =
             canActionStamina ||
-            Boolean(this.climb.tryFindClimbableLedge(this, this.physics, false, ctx.settings));
+            (!this.handsTied &&
+              Boolean(this.climb.tryFindClimbableLedge(this, this.physics, false, ctx.settings)));
           if (!this.crouching && canJumpStamina) {
             const cycle = ((ctx.animRuntime.gaitPhase / (Math.PI * 2)) % 1 + 1) % 1;
             ctx.animRuntime.jumpLaunchFoot = (cycle + 0.367) % 1 >= 0.5 ? 1 : 0;
@@ -1900,6 +1909,7 @@ export class MovementEngine implements MovementRuntimeState {
     // Airborne ladder auto-grab (triggers before mid-air ledge climb when eligible)
     if (
       !this.grounded &&
+      !this.handsTied &&
       this.ladder.tryAutoGrabLadderInAir(
         this,
         this.physics,
@@ -1914,7 +1924,7 @@ export class MovementEngine implements MovementRuntimeState {
 
     // Mid-air jumped ledge catch vs ragdoll impact arbitration
     let climbRejectedForRagdoll = false;
-    if (!this.grounded && this.vel.y > -7.2 && this.vel.y < 7.2) {
+    if (!this.grounded && !this.handsTied && this.vel.y > -7.2 && this.vel.y < 7.2) {
       const climbEval = this.climb.evaluateAirClimbOrRagdoll(this, this.physics, ctx.settings);
       if (climbEval.plan && dir.hasMoveInput && climbEval.plan.ledgeTopY - this.pos.y <= 1.85) {
         this.climb.startClimb(this, climbEval.plan, ctx.animRuntime);

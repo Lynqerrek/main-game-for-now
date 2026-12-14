@@ -23,6 +23,7 @@ export type LimpEntryStyle =
 export type StairRampVolume = NonNullable<WorldBoxCollider['stairRamp']>;
 
 export const RAGDOLL_RECOVER_DURATION = 1.95;
+export const RAGDOLL_WORLD_BOUND = 136;
 
 export interface ActiveRagdollOptions {
   startCalm?: boolean;
@@ -182,6 +183,7 @@ export interface RagdollInternalContext {
   readonly spawnYaw: number;
 
   allowAutoGetUp: boolean;
+  handsTied: boolean;
   mode: ActiveRagdollMode;
 
   // Dynamic rig bone offsets (matches current muscle/fat physique 1:1)
@@ -322,6 +324,7 @@ export interface RagdollInternalContext {
   readonly _ptChestRight: THREE.Vector3;
   readonly _ptSpineTop: THREE.Vector3;
   readonly _ptPelvisBack: THREE.Vector3;
+  readonly _ptPelvisTieAnchor: THREE.Vector3;
   readonly _ptPelvisFront: THREE.Vector3;
   readonly _ptHeadCrown: THREE.Vector3;
   readonly _ptHeadChin: THREE.Vector3;
@@ -436,6 +439,7 @@ export function createRagdollContext(
     spawnZ,
     spawnYaw,
     allowAutoGetUp: options?.autoGetUp ?? true,
+    handsTied: false,
     mode: 'CALM',
 
     lHipOffX: 0.096,
@@ -575,6 +579,7 @@ export function createRagdollContext(
     _ptChestRight: new THREE.Vector3(-0.11, 0.04, 0),
     _ptSpineTop: new THREE.Vector3(0, 0.08, 0),
     _ptPelvisBack: new THREE.Vector3(0, 0.02, -0.055),
+    _ptPelvisTieAnchor: new THREE.Vector3(0, -0.02, -0.18),
     _ptPelvisFront: new THREE.Vector3(0, 0.02, 0.055),
     _ptHeadCrown: new THREE.Vector3(0, 0.08, 0),
     _ptHeadChin: new THREE.Vector3(0, -0.06, 0.045),

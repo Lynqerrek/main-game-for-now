@@ -272,6 +272,37 @@ export class NpcPerceptionSystem {
       if (duelingCj) return;
     }
 
+    // Tied or post-KO obeying captives stay captive instead of breaking free to sprint away
+    if (actor.handsTied || (actor.obeyingPlayer && actor.postKoPeaceTimer > 0 && actor.timesKnockedOut >= 1)) {
+      state.aggroTimer = 0;
+      state.confrontTimer = 0;
+      state.confrontHostileTimer = 0;
+      if (actor.obeyingPlayer) {
+        state.scaredTimer = 0;
+        state.waryTimer = Math.max(state.waryTimer, 2.5);
+        state.threatActorId = 'player_cj';
+        actor.obeyTimer = Math.max(actor.obeyTimer, 999);
+        if (!actor.handsTied) actor.obeyHandsUp = true;
+        actor.aiMood = 'WARY';
+        actor.aiStatusLabel = actor.handsTied ? 'TIED UP' : 'OBEYING';
+        actor.aiTargetActorId = 'player_cj';
+        if (actor.bubbleTimer <= 0) {
+          actor.say(
+            actor.handsTied ? "Please! My hands are tied!" : "Ow—alright, I'm not moving!",
+            'scared',
+            2.2
+          );
+        }
+      } else {
+        state.threatActorId = attacker.id;
+        state.scaredTimer = Math.max(state.scaredTimer, 8.0);
+        actor.aiMood = 'SCARED';
+        actor.aiStatusLabel = 'TIED UP';
+        actor.aiTargetActorId = attacker.id;
+      }
+      return;
+    }
+
     // If this NPC was already knocked out recently, don't keep fighting — disengage/escape!
     if (actor.postKoPeaceTimer > 0 && actor.timesKnockedOut >= 1) {
       state.aggroTimer = 0;
@@ -373,6 +404,29 @@ export class NpcPerceptionSystem {
       }
     }
 
+    if (actor.handsTied || (actor.obeyingPlayer && actor.postKoPeaceTimer > 0 && actor.timesKnockedOut >= 1)) {
+      state.aggroTimer = 0;
+      state.confrontTimer = 0;
+      state.confrontHostileTimer = 0;
+      if (actor.obeyingPlayer) {
+        state.scaredTimer = 0;
+        state.waryTimer = Math.max(state.waryTimer, 2.5);
+        state.threatActorId = 'player_cj';
+        actor.obeyTimer = Math.max(actor.obeyTimer, 999);
+        if (!actor.handsTied) actor.obeyHandsUp = true;
+        actor.aiMood = 'WARY';
+        actor.aiStatusLabel = actor.handsTied ? 'TIED UP' : 'OBEYING';
+        actor.aiTargetActorId = 'player_cj';
+      } else {
+        state.threatActorId = causer.id;
+        state.scaredTimer = Math.max(state.scaredTimer, 8.0);
+        actor.aiMood = 'SCARED';
+        actor.aiStatusLabel = 'TIED UP';
+        actor.aiTargetActorId = causer.id;
+      }
+      return;
+    }
+
     if (actor.postKoPeaceTimer > 0 && actor.timesKnockedOut >= 1) {
       state.aggroTimer = 0;
       state.confrontTimer = 0;
@@ -462,6 +516,22 @@ export class NpcPerceptionSystem {
       actor.aiTargetActorId = shover.id;
       if (actor.bubbleTimer <= 0) {
         actor.say('Thought we called peace?! Watch this!', 'hostile', 2.4);
+      }
+      return;
+    }
+
+    if (actor.handsTied || actor.obeyingPlayer) {
+      state.aggroTimer = 0;
+      if (actor.obeyingPlayer) {
+        state.scaredTimer = 0;
+        state.waryTimer = Math.max(state.waryTimer, 2.0);
+        state.threatActorId = shover.id;
+        actor.aiMood = 'WARY';
+      } else {
+        state.threatActorId = shover.id;
+        state.scaredTimer = Math.max(state.scaredTimer, 5.5);
+        actor.aiMood = 'SCARED';
+        actor.aiStatusLabel = 'TIED UP';
       }
       return;
     }
@@ -574,7 +644,13 @@ export class NpcPerceptionSystem {
     for (let i = 0; i < allActors.length; i++) {
       const other = allActors[i];
       if (excludeSelf && other === actor) continue;
-      if (other.groupId !== groupId || other.movement.wasted || other.postKoPeaceTimer > 0) {
+      if (
+        other.groupId !== groupId ||
+        other.movement.wasted ||
+        other.postKoPeaceTimer > 0 ||
+        other.obeyingPlayer ||
+        other.handsTied
+      ) {
         continue;
       }
       if (other.id === player.id) {
@@ -606,7 +682,14 @@ export class NpcPerceptionSystem {
     for (let i = 0; i < allActors.length; i++) {
       const other = allActors[i];
       if (other === actor || other.groupId !== groupId) continue;
-      if (other.movement.wasted || other.postKoPeaceTimer > 0) continue;
+      if (
+        other.movement.wasted ||
+        other.postKoPeaceTimer > 0 ||
+        other.obeyingPlayer ||
+        other.handsTied
+      ) {
+        continue;
+      }
 
       const d = other.movement.pos.distanceTo(tPos);
       if (other.id === player.id) {
@@ -642,9 +725,8 @@ export class NpcPerceptionSystem {
       const c = candidates[i];
       if (
         c.movement.wasted ||
-        c.postKoPeaceTimer > 0 ||
         isFriendlyActor(actor, c) ||
-        isTargetDisengaged(state, c.id, worldTime)
+        (c.postKoPeaceTimer > 0 && c.aiMood !== 'COMBAT' && c.combat.punchTimer <= 0)
       ) {
         continue;
       }
@@ -700,15 +782,24 @@ export class NpcPerceptionSystem {
     hostiles.length = 0;
     seen.clear();
     const maxRangeSq = maxRange * maxRange;
-    const addHostile = (cand: PedActor | null): void => {
+    const addHostile = (cand: PedActor | null, forceActive = false): void => {
       if (
         !cand ||
         seen.has(cand.id) ||
         cand.movement.wasted ||
-        cand.postKoPeaceTimer > 0 ||
-        isFriendlyActor(actor, cand) ||
-        isTargetDisengaged(state, cand.id, worldTime)
+        isFriendlyActor(actor, cand)
       ) {
+        return;
+      }
+      const activelyFighting =
+        forceActive ||
+        cand.aiMood === 'COMBAT' ||
+        cand.aiMood === 'CONFRONTING' ||
+        cand.combat.punchTimer > 0;
+      if (cand.postKoPeaceTimer > 0 && !activelyFighting) {
+        return;
+      }
+      if (!activelyFighting && isTargetDisengaged(state, cand.id, worldTime)) {
         return;
       }
       const cPos = cand.movement.pos;
@@ -720,25 +811,35 @@ export class NpcPerceptionSystem {
       hostiles.push(cand);
     };
 
-    // 1. Enemies actively fighting/targeting any ally in our group
+    // 1. Enemies actively fighting/confronting/striking any free ally in our group
     for (let i = 0; i < allActors.length; i++) {
       const other = allActors[i];
       if (isFriendlyActor(actor, other) || other.movement.wasted) {
         continue;
       }
       if (
-        other.aiMood === 'COMBAT' &&
-        other.aiTargetActorId !== null &&
-        findActorById(other.aiTargetActorId, allActors, actorById)?.groupId === actor.groupId
+        other.aiMood === 'COMBAT' ||
+        other.aiMood === 'CONFRONTING' ||
+        other.combat.punchTimer > 0
       ) {
-        addHostile(other);
+        const tgt = other.aiTargetActorId
+          ? findActorById(other.aiTargetActorId, allActors, actorById)
+          : null;
+        if (tgt && tgt.groupId === actor.groupId && !tgt.obeyingPlayer && !tgt.handsTied) {
+          addHostile(other, true);
+        }
       }
     }
 
-    // 2. Enemies hit by or hitting any friendly teammate recently
+    // 2. Enemies hit by or hitting any non-captive friendly teammate recently
     for (let i = 0; i < allActors.length; i++) {
       const friend = allActors[i];
-      if (friend.groupId !== actor.groupId || friend.movement.wasted || friend.postKoPeaceTimer > 0) {
+      if (
+        friend.groupId !== actor.groupId ||
+        friend.movement.wasted ||
+        friend.obeyingPlayer ||
+        friend.handsTied
+      ) {
         continue;
       }
       const fPos = friend.movement.pos;
@@ -748,34 +849,91 @@ export class NpcPerceptionSystem {
       if (dx * dx + dy * dy + dz * dz > maxRangeSq) continue;
 
       if (friend.aiMood === 'COMBAT' && friend.aiTargetActorId) {
-        addHostile(findActorById(friend.aiTargetActorId, allActors, actorById));
+        addHostile(findActorById(friend.aiTargetActorId, allActors, actorById), true);
       }
       const friendHitOrRagdolled =
-        nowPerf - friend.lastHitTimestamp < 4.5 ||
-        nowPerf - friend.lastKnockdownTimestamp < 4.5 ||
+        nowPerf - friend.lastHitTimestamp < 6.0 ||
+        nowPerf - friend.lastKnockdownTimestamp < 6.0 ||
         friend.movement.ragdollState.active;
       if (friendHitOrRagdolled && friend.lastAttackerDummyId) {
-        addHostile(findActorById(friend.lastAttackerDummyId, allActors, actorById));
+        addHostile(findActorById(friend.lastAttackerDummyId, allActors, actorById), true);
       }
     }
 
-    // 3. For ŁKS homies, also lock onto whoever player is currently attacking or struck recently,
-    // plus any nearby RTS rivals actively confronting or fighting ŁKS members
+    // 3. For ŁKS homies, help CJ whenever CJ is fighting or attacked nearby, plus any rival attacking ŁKS
     if (actor.groupId === 'player_lks' && !player.movement.wasted) {
-      if (player.combat.punchTimer > 0 && player.combat.lockedTargetDummy) {
-        addHostile(findActorById(player.combat.lockedTargetDummy.id, allActors, actorById));
-      }
-      if (
-        _reputation.lastPlayerTargetId &&
-        worldTime - _reputation.lastPlayerTargetTime < 6.0
-      ) {
-        addHostile(findActorById(_reputation.lastPlayerTargetId, allActors, actorById));
-      }
-      if (
-        _reputation.lastPlayerAttackerId &&
-        worldTime - _reputation.lastPlayerAttackedTime < 6.0
-      ) {
-        addHostile(findActorById(_reputation.lastPlayerAttackerId, allActors, actorById));
+      const pDx = player.movement.pos.x - selfPos.x;
+      const pDy = player.movement.pos.y - selfPos.y;
+      const pDz = player.movement.pos.z - selfPos.z;
+      const playerClose = pDx * pDx + pDy * pDy + pDz * pDz <= 32.0 * 32.0;
+
+      if (playerClose) {
+        if (player.combat.punchTimer > 0) {
+          if (player.combat.lockedTargetDummy) {
+            addHostile(findActorById(player.combat.lockedTargetDummy.id, allActors, actorById), true);
+          } else {
+            const pFwdX = Math.sin(player.movement.currentRotation);
+            const pFwdZ = Math.cos(player.movement.currentRotation);
+            let swingTarget: PedActor | null = null;
+            let bestSwingScore = -Infinity;
+            for (let i = 0; i < allActors.length; i++) {
+              const cand = allActors[i];
+              if (cand === player || cand.movement.wasted || isFriendlyActor(actor, cand)) continue;
+              const cdx = cand.movement.pos.x - player.movement.pos.x;
+              const cdy = Math.abs(cand.movement.pos.y - player.movement.pos.y);
+              const cdz = cand.movement.pos.z - player.movement.pos.z;
+              if (cdy > 1.8) continue;
+              const cDist = Math.hypot(cdx, cdz);
+              if (cDist > 2.75) continue;
+              const dot = cDist > 1e-3 ? (cdx * pFwdX + cdz * pFwdZ) / cDist : 1;
+              if (dot < 0.25 && cDist > 1.25) continue;
+              const s =
+                (3.0 - cDist) +
+                dot * 1.4 +
+                (cand.obeyingPlayer || cand.handsTied ? 1.5 : 0);
+              if (s > bestSwingScore) {
+                bestSwingScore = s;
+                swingTarget = cand;
+              }
+            }
+            if (swingTarget) {
+              addHostile(swingTarget, true);
+            }
+          }
+        }
+        if (
+          _reputation.lastPlayerTargetId &&
+          worldTime - _reputation.lastPlayerTargetTime < 8.0
+        ) {
+          addHostile(findActorById(_reputation.lastPlayerTargetId, allActors, actorById), true);
+        }
+        for (let i = 0; i < allActors.length; i++) {
+          const cand = allActors[i];
+          if (
+            cand !== player &&
+            !cand.movement.wasted &&
+            !isFriendlyActor(actor, cand) &&
+            cand.lastAttackerDummyId === player.id &&
+            nowPerf - cand.lastHitTimestamp < 8.0 &&
+            cand.movement.pos.distanceToSquared(player.movement.pos) <= 20.0 * 20.0
+          ) {
+            addHostile(cand, true);
+          }
+        }
+        if (
+          _reputation.lastPlayerAttackerId &&
+          worldTime - _reputation.lastPlayerAttackedTime < 6.5
+        ) {
+          addHostile(findActorById(_reputation.lastPlayerAttackerId, allActors, actorById), true);
+        }
+        if (
+          player.lastAttackerDummyId &&
+          (player.movement.ragdollState.active ||
+            nowPerf - player.lastHitTimestamp < 5.0 ||
+            nowPerf - player.lastKnockdownTimestamp < 5.0)
+        ) {
+          addHostile(findActorById(player.lastAttackerDummyId, allActors, actorById), true);
+        }
       }
       for (let i = 0; i < allActors.length; i++) {
         const other = allActors[i];
@@ -785,38 +943,46 @@ export class NpcPerceptionSystem {
           : null;
         if (
           (other.aiMood === 'COMBAT' || other.aiMood === 'CONFRONTING' || other.combat.punchTimer > 0) &&
-          targetActor?.groupId === 'player_lks'
+          targetActor?.groupId === 'player_lks' &&
+          !targetActor.obeyingPlayer &&
+          !targetActor.handsTied
         ) {
-          addHostile(other);
+          addHostile(other, true);
         }
       }
     }
 
-    // Include nearby active ŁKS Homies and attacking player in RTS awareness
-    if (actor.groupId === 'rts_crew' && !player.movement.wasted) {
+    // 4. For RTS crew, back up any attacked teammate against ŁKS homies, CJ, or aggressive pedestrians
+    if (actor.groupId === 'rts_crew') {
       for (let i = 0; i < allActors.length; i++) {
         const other = allActors[i];
-        if (other.groupId !== 'player_lks') continue;
+        if (other.groupId === 'rts_crew' || other.movement.wasted) continue;
         if (other.id === player.id) {
           const lockedTarget = other.combat.lockedTargetDummy
             ? findActorById(other.combat.lockedTargetDummy.id, allActors, actorById)
             : null;
-          if (
-            other.combat.punchTimer > 0 ||
-            (other.combat.attackModeActive && lockedTarget?.groupId === 'rts_crew')
-          ) {
-            if (other.movement.pos.distanceToSquared(actor.movement.pos) <= 30.25) {
-              addHostile(other);
-            }
+          const playerThreateningRts =
+            (other.combat.punchTimer > 0 &&
+              (!lockedTarget ||
+                (lockedTarget.groupId === 'rts_crew' &&
+                  !lockedTarget.obeyingPlayer &&
+                  !lockedTarget.handsTied))) ||
+            (other.combat.attackModeActive &&
+              lockedTarget?.groupId === 'rts_crew' &&
+              !lockedTarget.obeyingPlayer &&
+              !lockedTarget.handsTied);
+          if (playerThreateningRts && other.movement.pos.distanceToSquared(selfPos) <= 100.0) {
+            addHostile(other, true);
           }
           continue;
         }
         if (
-          other.aiMood === 'COMBAT' ||
-          other.aiMood === 'CONFRONTING' ||
-          other.combat.punchTimer > 0
+          other.groupId === 'player_lks' &&
+          (other.aiMood === 'COMBAT' ||
+            other.aiMood === 'CONFRONTING' ||
+            other.combat.punchTimer > 0)
         ) {
-          addHostile(other);
+          addHostile(other, true);
         }
       }
     }
@@ -933,11 +1099,11 @@ export class NpcPerceptionSystem {
   ): void {
     const { state } = this;
     const { actor } = state;
-    if (actor.postKoPeaceTimer > 0) return;
     const isPlayerGrove = actor.groupId === 'player_lks';
     const isBallas = actor.groupId === 'rts_crew';
     if (!isPlayerGrove && !isBallas) return;
-    if (actor.aiMood === 'COMBAT' || state.easeUpTimer > 0) return;
+    if (actor.obeyingPlayer || actor.handsTied || actor.movement.wasted) return;
+    if (actor.aiMood === 'COMBAT') return;
 
     // If CJ is just holding guard (not punching), homies stay aware/on-guard toward CJ's target without starting a fight
     if (
@@ -945,7 +1111,7 @@ export class NpcPerceptionSystem {
       !player.movement.wasted &&
       player.combat.attackModeActive &&
       player.combat.punchTimer <= 0 &&
-      actor.temperament !== 'timid' &&
+      state.easeUpTimer <= 0 &&
       player.movement.pos.distanceTo(actor.movement.pos) < 12.0
     ) {
       const locked = player.combat.lockedTargetDummy
@@ -964,14 +1130,12 @@ export class NpcPerceptionSystem {
       }
     }
 
-    if (shared && !shared.anyGroupActivity) return;
-
     const hostiles = this.collectCrewHostiles(
       allActors,
       player,
       reputation,
       worldTime,
-      isPlayerGrove ? 75.0 : 20.0,
+      isPlayerGrove ? 75.0 : 35.0,
       shared
     );
     if (hostiles.length === 0) return;
@@ -980,14 +1144,7 @@ export class NpcPerceptionSystem {
     const chosen = this.pickSpreadEnemyCandidate(hostiles, allActors, player, worldTime, nowPerf);
     if (!chosen) return;
 
-    if (actor.temperament === 'timid') {
-      state.threatActorId = chosen.id;
-      state.scaredTimer = Math.max(state.scaredTimer, 8.5);
-      actor.aiMood = 'SCARED';
-      actor.aiStatusLabel = 'SCARED';
-      return;
-    }
-
+    actor.postKoPeaceTimer = 0;
     this.engageAllyBackup(chosen, isPlayerGrove ? 'BACKING YOU' : 'GANGING UP');
     if (shared) shared.anyGroupActivity = true;
   }
@@ -1003,6 +1160,7 @@ export class NpcPerceptionSystem {
     const { actor } = state;
     if (
       actor.obeyingPlayer ||
+      actor.handsTied ||
       actor.aiMood === 'COMBAT' ||
       state.easeUpTimer > 0 ||
       actor.postKoPeaceTimer > 0
@@ -1436,7 +1594,8 @@ export class NpcPerceptionSystem {
     const dx = cPos.x - selfPos.x;
     const dy = cPos.y - selfPos.y;
     const dz = cPos.z - selfPos.z;
-    const maxRange = actor.groupId === 'player_lks' ? 75.0 : 25.0;
+    const maxRange =
+      actor.groupId === 'player_lks' ? 75.0 : actor.groupId === 'rts_crew' ? 35.0 : 25.0;
     return dx * dx + dy * dy + dz * dz < maxRange * maxRange ? candidate : null;
   }
 }

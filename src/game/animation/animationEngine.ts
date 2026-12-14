@@ -277,13 +277,15 @@ export function updatePlayerAnimation(
   );
   joints.head.rotation.z = THREE.MathUtils.damp(joints.head.rotation.z, 0, effLambda, dt);
 
-  dampRot(joints.leftShoulder.rotation, TARGET.lShoulderX, 0, TARGET.lShoulderZ, effLambda, dt);
-  dampRot(joints.leftElbow.rotation, TARGET.lElbowX, 0, 0, effLambda, dt);
-  dampRot(joints.leftHand.rotation, TARGET.lHandX, 0, 0, effLambda, dt);
+  const armLambda = input.handsTied ? Math.max(effLambda, 42.0) : effLambda;
 
-  dampRot(joints.rightShoulder.rotation, TARGET.rShoulderX, 0, TARGET.rShoulderZ, effLambda, dt);
-  dampRot(joints.rightElbow.rotation, TARGET.rElbowX, 0, 0, effLambda, dt);
-  dampRot(joints.rightHand.rotation, TARGET.rHandX, 0, 0, effLambda, dt);
+  dampRot(joints.leftShoulder.rotation, TARGET.lShoulderX, 0, TARGET.lShoulderZ, armLambda, dt);
+  dampRot(joints.leftElbow.rotation, TARGET.lElbowX, 0, 0, armLambda, dt);
+  dampRot(joints.leftHand.rotation, TARGET.lHandX, 0, 0, armLambda, dt);
+
+  dampRot(joints.rightShoulder.rotation, TARGET.rShoulderX, 0, TARGET.rShoulderZ, armLambda, dt);
+  dampRot(joints.rightElbow.rotation, TARGET.rElbowX, 0, 0, armLambda, dt);
+  dampRot(joints.rightHand.rotation, TARGET.rHandX, 0, 0, armLambda, dt);
 
   anim.fkLHipX = THREE.MathUtils.damp(anim.fkLHipX, TARGET.lHipX, effLambda, dt);
   anim.fkLHipY = THREE.MathUtils.damp(anim.fkLHipY, TARGET.lHipY, effLambda, dt);
@@ -349,12 +351,14 @@ export function updatePlayerAnimation(
   }
 
   // 3) Procedural 2-Bone Analytical Hand-Grabbing IK on Tall Ledge / Fence Top + Door Reach + Spring Combat Guard/Strike
-  if (applyClimbHandIK(joints, anim, state, ctx)) {
-    // Climb / Vault hand IK applied
-  } else if (applyDoorReachArmIK(joints, anim, input, doorCtx)) {
-    // Door reach arm IK applied
-  } else if (combatCtx.guardW > 0.004 && combatCtx.canCombatOverlay) {
-    applyCombatArmSpringIK(joints, anim, input, ctx, combatCtx);
+  if (!input.handsTied) {
+    if (applyClimbHandIK(joints, anim, state, ctx)) {
+      // Climb / Vault hand IK applied
+    } else if (applyDoorReachArmIK(joints, anim, input, doorCtx)) {
+      // Door reach arm IK applied
+    } else if (combatCtx.guardW > 0.004 && combatCtx.canCombatOverlay) {
+      applyCombatArmSpringIK(joints, anim, input, ctx, combatCtx);
+    }
   }
   cleanupDoorReachState(anim, doorCtx.canReachDoor);
 

@@ -61,6 +61,8 @@ export interface PedActorConfig {
   style?: PlayerRigStyleOptions;
   muscle: number;
   fat: number;
+  muscleRange?: [number, number];
+  fatRange?: [number, number];
   showOverheadHud: boolean;
   infiniteHealth?: boolean;
   infiniteStamina?: boolean;
@@ -169,9 +171,12 @@ export class PedActor {
   public unwatchedEscapeThreshold = 3.2;
   public sittingBenchId: string | null = null;
   public sittingSeatIdx = -1;
+  private readonly muscleRange?: [number, number];
+  private readonly fatRange?: [number, number];
   public ambientChatCooldown = 3 + Math.random() * 5;
   public combatTrashTalkCooldown = 2.0 + Math.random() * 2.5;
   public scaredTalkCooldown = 0.8 + Math.random() * 1.4;
+  public captiveWaitTalkCooldown = 5.5 + Math.random() * 3.5;
   public lastThankedPlayerTime = -999;
   public losingDefuseAttempted = false;
   public bubbleText = '';
@@ -243,6 +248,13 @@ export class PedActor {
     return this.physics.sampleSurfaceAtFoot(x, z, refY, supportRadius);
   };
 
+  private sampleStatFromRange(fallback: number, range?: [number, number]): number {
+    if (!range) return fallback;
+    const min = Math.min(range[0], range[1]);
+    const max = Math.max(range[0], range[1]);
+    return Math.round(min + Math.random() * (max - min));
+  }
+
   private readonly resetAnimRuntime = (
     nextState: MovementState,
     preservedPelvisY?: number,
@@ -270,6 +282,10 @@ export class PedActor {
     this.animRuntime.transitionDuration = 0.34;
     this.animRuntime.transitionTimer = 0.34;
     this.animRuntime.lastState = nextState;
+    if (this.handsTied) {
+      this.animRuntime.handsTiedBlend = 1;
+      this.rig.setHandsTied(true);
+    }
   };
 
   constructor(cfg: PedActorConfig) {
@@ -323,10 +339,15 @@ export class PedActor {
 
     this.spawnPos.copy(cfg.spawnPos);
     this.spawnYaw = cfg.spawnYaw;
+    this.muscleRange = cfg.muscleRange;
+    this.fatRange = cfg.fatRange;
+
+    const initialMuscle = this.sampleStatFromRange(cfg.muscle, cfg.muscleRange);
+    const initialFat = this.sampleStatFromRange(cfg.fat, cfg.fatRange);
 
     this.settings = {
-      muscle: cfg.muscle,
-      fat: cfg.fat,
+      muscle: initialMuscle,
+      fat: initialFat,
       controlScheme: cfg.controlScheme ?? 'modern',
       language: cfg.language ?? getGameLanguage(),
       infiniteStamina: Boolean(cfg.infiniteStamina),
@@ -609,6 +630,13 @@ export class PedActor {
         this.rig.joints.rightKnee.getWorldPosition(out.R_LEG);
       },
       applyStrikeHit: (hit: StrikeHitPayload): StrikeHitResult => {
+        if (
+          this.groupId &&
+          hit.attackerDummy?.groupId &&
+          this.groupId === hit.attackerDummy.groupId
+        ) {
+          return { dealtDamage: 0, knockdown: false, blocked: false };
+        }
         const wasWasted = this.movement.wasted;
         if (
           this.role !== 'player' &&
@@ -850,10 +878,14 @@ export class PedActor {
 
   public setHandsTied(tied: boolean): void {
     this.handsTied = tied;
+    this.movement.handsTied = tied;
+    this.ragdoll.setHandsTied(tied);
     this.rig.setHandsTied(tied);
     if (tied) {
       this.obeyHandsUp = false;
       this.combat.setAttackModeHeld(false);
+      this.gestureTimer = 0;
+      this.gestureType = 'NONE';
     }
     this.updateOverheadHud(true);
   }
@@ -975,8 +1007,35 @@ export class PedActor {
   }
 
   public reviveInPlace(): void {
+    const wasTied = this.handsTied;
+    const wasCaptive = wasTied || this.obeyingPlayer;
+    const prevObeyOrder = this.obeyOrder;
+    const prevObeyMoveMode = this.obeyMoveMode;
+    const prevObeyHandsUp = this.obeyHandsUp;
+    const prevObeyUnderThreat = this.obeyUnderThreat;
+    const prevObeyTimer = this.obeyTimer;
+    const prevTimesKnockedOut = this.timesKnockedOut;
+
     if (this.movement.pos.y < -3 || Number.isNaN(this.movement.pos.y)) {
       this.reset();
+      if (wasCaptive) {
+        this.timesKnockedOut = Math.max(1, prevTimesKnockedOut);
+        this.postKoPeaceTimer = 18.0;
+        this.setHandsTied(wasTied);
+        this.obeyingPlayer = true;
+        this.obeyOrder = prevObeyOrder !== 'NONE' ? prevObeyOrder : 'STAND';
+        this.obeyMoveMode = prevObeyMoveMode !== 'NONE' ? prevObeyMoveMode : 'STAND';
+        this.obeyHandsUp = wasTied ? false : prevObeyHandsUp;
+        this.obeyUnderThreat = prevObeyUnderThreat || wasTied;
+        this.obeyTimer = Math.max(prevObeyTimer, 999);
+        this.unwatchedCaptiveTimer = 0;
+        this.aiMood = 'WARY';
+        this.aiStatusLabel = wasTied ? 'TIED UP' : 'OBEYING';
+        if (wasTied) {
+          this.animRuntime.handsTiedBlend = 1;
+        }
+        this.updateOverheadHud(true);
+      }
       return;
     }
     this.movement.wasted = false;
@@ -993,20 +1052,11 @@ export class PedActor {
     this.lastImpulseKnocked = false;
     this.lastImpulseStrength = 0;
     this.aiTargetActorId = null;
-    this.aiMood = 'CALM';
     this.socialFocusTimer = 0;
     this.socialFocusTargetId = null;
     this.socialFocusPassiveOnly = false;
     this.defusedAfterFightUntil = -999;
     this.truceWatchTimer = 0;
-    this.obeyTimer = 0;
-    this.obeyingPlayer = false;
-    this.obeyOrder = 'NONE';
-    this.obeyMoveMode = 'NONE';
-    this.obeyHandsUp = false;
-    this.setHandsTied(false);
-    this.obeyUnderThreat = false;
-    this.unwatchedCaptiveTimer = 0;
     this.sittingBenchId = null;
     this.sittingSeatIdx = -1;
     this.movement.releaseBenchSeat(false);
@@ -1014,6 +1064,30 @@ export class PedActor {
     this.combatTrashTalkCooldown = 2.0 + Math.random() * 2.5;
     this.scaredTalkCooldown = 0.8 + Math.random() * 1.4;
     this.postKoPeaceTimer = 18.0;
+    if (wasCaptive) {
+      this.setHandsTied(wasTied);
+      this.obeyingPlayer = true;
+      this.obeyOrder = prevObeyOrder !== 'NONE' ? prevObeyOrder : 'STAND';
+      this.obeyMoveMode = prevObeyMoveMode !== 'NONE' ? prevObeyMoveMode : 'STAND';
+      this.obeyHandsUp = wasTied ? false : prevObeyHandsUp;
+      this.obeyUnderThreat = prevObeyUnderThreat || wasTied;
+      this.obeyTimer = Math.max(prevObeyTimer, 999);
+      this.unwatchedCaptiveTimer = 0;
+      this.aiMood = 'WARY';
+      this.aiStatusLabel = wasTied ? 'TIED UP' : 'OBEYING';
+      if (wasTied) {
+        this.animRuntime.handsTiedBlend = 1;
+      }
+    } else {
+      this.aiMood = 'CALM';
+      this.obeyTimer = 0;
+      this.obeyingPlayer = false;
+      this.obeyOrder = 'NONE';
+      this.obeyMoveMode = 'NONE';
+      this.obeyHandsUp = false;
+      this.obeyUnderThreat = false;
+      this.unwatchedCaptiveTimer = 0;
+    }
     this.hideWorldStamina();
     this.dummy.health = this.movement.maxHealth;
     this.dummy.lastDamageDealt = 0;
@@ -1098,6 +1172,7 @@ export class PedActor {
     this.ambientChatCooldown = 3 + Math.random() * 5;
     this.combatTrashTalkCooldown = 2.0 + Math.random() * 2.5;
     this.scaredTalkCooldown = 0.8 + Math.random() * 1.4;
+    this.captiveWaitTalkCooldown = 5.5 + Math.random() * 3.5;
     this.lastThankedPlayerTime = -999;
     this.losingDefuseAttempted = false;
     this.bubbleText = '';
@@ -1111,6 +1186,11 @@ export class PedActor {
     this.hideWorldStamina();
     if (this.chatSprite) this.chatSprite.visible = false;
     resetPlayerJointsToRest(this.rig.joints);
+    if (this.muscleRange || this.fatRange) {
+      this.settings.muscle = this.sampleStatFromRange(this.settings.muscle, this.muscleRange);
+      this.settings.fat = this.sampleStatFromRange(this.settings.fat, this.fatRange);
+      this.movement.initHealth(this.settings.muscle, this.settings.fat);
+    }
     this.rig.applyBodyStats(this.settings.muscle, this.settings.fat);
     this.rig.joints.root.position.copy(this.movement.pos);
     this.rig.joints.root.rotation.set(0, this.movement.currentRotation, 0);
@@ -1137,7 +1217,7 @@ export class PedActor {
   }
 
   private getHudActionTag(): string {
-    if (this.movement.wasted || this.dummy.health <= 0) return 'KO';
+    if (this.movement.wasted || this.dummy.health <= 0) return this.handsTied ? 'KO · TIED' : 'KO';
     if (this.movement.ragdollState.active) {
       return this.ragdoll.mode === 'GET_UP' ? 'GETTING UP' : 'LOST BALANCE';
     }
@@ -1198,6 +1278,9 @@ export class PedActor {
     }
     if (this.scaredTalkCooldown > 0) {
       this.scaredTalkCooldown = Math.max(0, this.scaredTalkCooldown - dt);
+    }
+    if (this.obeyingPlayer && this.captiveWaitTalkCooldown > 0) {
+      this.captiveWaitTalkCooldown = Math.max(0, this.captiveWaitTalkCooldown - dt);
     }
     if (this.truceWatchTimer > 0) {
       this.truceWatchTimer = Math.max(0, this.truceWatchTimer - dt);

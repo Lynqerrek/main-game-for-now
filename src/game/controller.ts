@@ -321,9 +321,9 @@ export class SanAndreasController {
     this.scene = new THREE.Scene();
     const skyColor = new THREE.Color(0xd7ba93);
     this.scene.background = skyColor;
-    this.scene.fog = new THREE.FogExp2(0xd7ba93, 0.0082);
+    this.scene.fog = new THREE.FogExp2(0xd7ba93, 0.0042);
 
-    this.camera = new THREE.PerspectiveCamera(58, width / height, 0.1, 280);
+    this.camera = new THREE.PerspectiveCamera(58, width / height, 0.1, 440);
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -392,10 +392,10 @@ export class SanAndreasController {
     });
     this.allActors.push(this.playerActor);
 
-    // 2. Rival RTS Crew (Widzewiacy on North sidewalk; crimson RTS shirts)
+    // 2. Rival RTS Crew (Widzewiak on North sidewalk; crimson RTS shirts)
     const fighterNpc = new PedActor({
       id: 'npc_fighter_1',
-      title: 'WIDZEWIACY',
+      title: 'WIDZEWIAK',
       role: 'fighter_npc',
       groupId: 'rts_crew',
       temperament: 'aggressive',
@@ -422,6 +422,8 @@ export class SanAndreasController {
       },
       muscle: 74,
       fat: 22,
+      muscleRange: [22, 95],
+      fatRange: [10, 82],
       showOverheadHud: true,
       infiniteHealth: false,
       infiniteStamina: false,
@@ -442,7 +444,7 @@ export class SanAndreasController {
 
     const rtsFriendNpc = new PedActor({
       id: 'npc_fighter_2',
-      title: 'WIDZEWIACY',
+      title: 'WIDZEWIAK',
       role: 'fighter_npc',
       groupId: 'rts_crew',
       temperament: 'balanced',
@@ -471,6 +473,8 @@ export class SanAndreasController {
       },
       muscle: 58,
       fat: 20,
+      muscleRange: [18, 92],
+      fatRange: [10, 86],
       showOverheadHud: true,
       infiniteHealth: false,
       infiniteStamina: false,
@@ -521,6 +525,8 @@ export class SanAndreasController {
       },
       muscle: 68,
       fat: 22,
+      muscleRange: [22, 95],
+      fatRange: [8, 80],
       showOverheadHud: true,
       infiniteHealth: false,
       infiniteStamina: false,
@@ -568,6 +574,8 @@ export class SanAndreasController {
       },
       muscle: 54,
       fat: 28,
+      muscleRange: [20, 92],
+      fatRange: [10, 85],
       showOverheadHud: true,
       infiniteHealth: false,
       infiniteStamina: false,
@@ -585,6 +593,154 @@ export class SanAndreasController {
     this.npcActors.push(lksHomie2);
     this.allActors.push(lksHomie2);
     this.npcBrains.push(new NpcAiBrain(lksHomie2, this.physics));
+
+    // Additional District Gang Patrols across 3x City (RTS North & ŁKS South)
+    const districtGangSpecs: Array<{
+      id: string;
+      title: string;
+      groupId: 'rts_crew' | 'player_lks';
+      temperament: 'balanced' | 'aggressive';
+      personality: NpcPersonality;
+      bravery: number;
+      playerAffinity: number;
+      spawnPos: THREE.Vector3;
+      spawnYaw: number;
+      showCap: boolean;
+      showShades: boolean;
+    }> = [
+      {
+        id: 'npc_fighter_3',
+        title: 'WIDZEWIAK',
+        groupId: 'rts_crew',
+        temperament: 'aggressive',
+        personality: 'proud',
+        bravery: 0.88,
+        playerAffinity: -0.8,
+        spawnPos: new THREE.Vector3(-82.0, 0.14, -8.8),
+        spawnYaw: Math.PI / 2,
+        showCap: true,
+        showShades: false,
+      },
+      {
+        id: 'npc_fighter_4',
+        title: 'WIDZEWIAK',
+        groupId: 'rts_crew',
+        temperament: 'balanced',
+        personality: 'grumpy',
+        bravery: 0.78,
+        playerAffinity: -0.8,
+        spawnPos: new THREE.Vector3(88.0, 0.14, -8.4),
+        spawnYaw: -Math.PI / 2,
+        showCap: false,
+        showShades: true,
+      },
+      {
+        id: 'npc_fighter_5',
+        title: 'WIDZEWIAK',
+        groupId: 'rts_crew',
+        temperament: 'aggressive',
+        personality: 'stoic',
+        bravery: 0.84,
+        playerAffinity: -0.8,
+        spawnPos: new THREE.Vector3(-22.0, 0.14, -83.0),
+        spawnYaw: 0,
+        showCap: true,
+        showShades: true,
+      },
+      {
+        id: 'npc_homie_3',
+        title: 'EŁKAESIAK',
+        groupId: 'player_lks',
+        temperament: 'aggressive',
+        personality: 'friendly',
+        bravery: 0.90,
+        playerAffinity: 1.0,
+        spawnPos: new THREE.Vector3(-86.0, 0.14, 8.6),
+        spawnYaw: Math.PI / 2,
+        showCap: true,
+        showShades: false,
+      },
+      {
+        id: 'npc_homie_4',
+        title: 'RODOWITY ŁODZIANIN',
+        groupId: 'player_lks',
+        temperament: 'balanced',
+        personality: 'stoic',
+        bravery: 0.86,
+        playerAffinity: 1.0,
+        spawnPos: new THREE.Vector3(84.0, 0.14, 8.4),
+        spawnYaw: -Math.PI / 2,
+        showCap: false,
+        showShades: true,
+      },
+      {
+        id: 'npc_homie_5',
+        title: 'EŁKAESIAK',
+        groupId: 'player_lks',
+        temperament: 'aggressive',
+        personality: 'proud',
+        bravery: 0.92,
+        playerAffinity: 1.0,
+        spawnPos: new THREE.Vector3(-90.0, 0.14, 42.0),
+        spawnYaw: Math.PI,
+        showCap: true,
+        showShades: true,
+      },
+    ];
+
+    for (const g of districtGangSpecs) {
+      const isRts = g.groupId === 'rts_crew';
+      const gangNpc = new PedActor({
+        id: g.id,
+        title: g.title,
+        role: 'fighter_npc',
+        groupId: g.groupId,
+        temperament: g.temperament,
+        personality: g.personality,
+        bravery: g.bravery,
+        playerAffinity: g.playerAffinity,
+        combatSkillRange: [0.28, 0.94],
+        spawnPos: g.spawnPos,
+        spawnYaw: g.spawnYaw,
+        style: {
+          skinColor: isRts ? 0x915f41 : 0x966647,
+          headTint: 0xe8d0be,
+          shirtColor: isRts ? 0xc8102e : 0xf4f4f6,
+          shirtClub: isRts ? 'RTS' : 'LKS',
+          jeansColor: 0x1e222a,
+          waistbandColor: isRts ? 0xf8fafc : 0xd61f26,
+          shoeColor: isRts ? 0xc8102e : 0xf4f4f6,
+          shoeLaceColor: isRts ? 0xffffff : 0xd61f26,
+          capColor: isRts ? 0xc8102e : 0xf4f4f6,
+          capBrimUnderColor: isRts ? 0xffffff : 0xd61f26,
+          showCap: g.showCap,
+          showShades: g.showShades,
+          hairStyle: 'cornrows',
+          topStyle: 'gang_tee',
+          hideWaistband: false,
+        },
+        muscle: 62,
+        fat: 26,
+        muscleRange: [20, 94],
+        fatRange: [10, 84],
+        showOverheadHud: true,
+        infiniteHealth: false,
+        infiniteStamina: false,
+        outgoingDamageMult: 0.32,
+        outgoingBalanceMult: 0.58,
+        textures: this.textures,
+        physics: this.physics,
+        ragdollEngine: this.ragdollEngine,
+        scene: this.scene,
+        onSpawnImpactFx: this.spawnFloorImpact,
+        onCameraImpactVel: NOOP_CAMERA_VEL,
+        onStrikeReceived: this.handleNpcStrikeReceived,
+        onImpulseReceived: this.handleNpcImpulseReceived,
+      });
+      this.npcActors.push(gangNpc);
+      this.allActors.push(gangNpc);
+      this.npcBrains.push(new NpcAiBrain(gangNpc, this.physics));
+    }
 
     // 3. Sidewalk Pedestrians (distinct civilian looks, sidewalk spawns, dynamic who-started-it affinities)
     const sidewalkPeds: Array<{
@@ -882,6 +1038,8 @@ export class SanAndreasController {
         style: pedCfg.style,
         muscle: pedCfg.muscle,
         fat: pedCfg.fat,
+        muscleRange: [8, 92],
+        fatRange: [8, 92],
         showOverheadHud: true,
         infiniteHealth: false,
         infiniteStamina: false,
@@ -1220,7 +1378,13 @@ export class SanAndreasController {
       this.playerReputation.shovesAndBarges++;
     }
 
-    if (knockdown || strength >= 1.75) {
+    if (
+      knockdown ||
+      strength >= 1.75 ||
+      (causer === this.playerActor &&
+        strength >= 1.25 &&
+        (victim.obeyingPlayer || victim.handsTied))
+    ) {
       const sameGroup = Boolean(victim.groupId && causer.groupId === victim.groupId);
       if (!sameGroup) {
         victim.lastAttackerDummyId = causer.id;
@@ -2176,7 +2340,7 @@ export class SanAndreasController {
           nowPerfSec - this.playerActor.lastHitTimestamp < 5.0 ||
           nowPerfSec - this.playerActor.lastKnockdownTimestamp < 5.0 ||
           this.worldTimeSec - this.playerReputation.lastPlayerAttackedTime < 6.0 ||
-          this.worldTimeSec - this.playerReputation.lastPlayerTargetTime < 4.5)
+          this.worldTimeSec - this.playerReputation.lastPlayerTargetTime < 6.0)
       ) {
         anyGroupActivity = true;
       } else if (!anyGroupActivity) {
@@ -2185,11 +2349,11 @@ export class SanAndreasController {
           if (a.movement.wasted) continue;
           if (
             (a.aiMood === 'COMBAT' && a.aiTargetActorId !== null) ||
-            (a.postKoPeaceTimer <= 0 &&
-              a.lastAttackerDummyId !== null &&
+            (a.aiMood === 'CONFRONTING' && a.aiTargetActorId !== null) ||
+            (a.lastAttackerDummyId !== null &&
               (a.movement.ragdollState.active ||
-                nowPerfSec - a.lastHitTimestamp < 4.5 ||
-                nowPerfSec - a.lastKnockdownTimestamp < 4.5))
+                nowPerfSec - a.lastHitTimestamp < 5.0 ||
+                nowPerfSec - a.lastKnockdownTimestamp < 5.0))
           ) {
             anyGroupActivity = true;
             break;
@@ -2414,13 +2578,12 @@ export class SanAndreasController {
       return null;
     }
     let best: PedActor | null = null;
-    let bestDist = 2.05;
+    let bestScore = Infinity;
     for (let i = 0; i < this.npcActors.length; i++) {
       const npc = this.npcActors[i];
       if (
-        !npc.obeyingPlayer ||
+        npc.groupId === 'player_lks' ||
         npc.movement.wasted ||
-        npc.movement.ragdollState.active ||
         npc.movement.activeLadder
       ) {
         continue;
@@ -2428,14 +2591,31 @@ export class SanAndreasController {
       const dx = pmv.pos.x - npc.movement.pos.x;
       const dz = pmv.pos.z - npc.movement.pos.z;
       const dy = Math.abs(pmv.pos.y - npc.movement.pos.y);
-      if (dy > 1.05) continue;
+      if (dy > 1.35) continue;
       const dist = Math.hypot(dx, dz);
-      if (dist > 2.0 || dist < 0.15) continue;
+      if (dist > 2.45 || dist < 0.08) continue;
+
       const npcFwdX = Math.sin(npc.movement.currentRotation);
       const npcFwdZ = Math.cos(npc.movement.currentRotation);
       const dotBehind = (dx / dist) * npcFwdX + (dz / dist) * npcFwdZ;
-      if (dotBehind <= -0.15 && dist < bestDist) {
-        bestDist = dist;
+      const isDowned = npc.movement.ragdollState.active;
+      const isYieldingOrStunned =
+        npc.aiMood === 'SCARED' ||
+        npc.aiMood === 'CORNERED' ||
+        npc.aiStatusLabel === 'TRYING TO DEFUSE' ||
+        npc.movement.hitStaggerTimer > 0 ||
+        npc.dialogueFear >= 45;
+      const canTieFromAnyAngle =
+        npc.handsTied || npc.obeyingPlayer || isDowned || isYieldingOrStunned;
+
+      if (!canTieFromAnyAngle && dotBehind > -0.10) {
+        continue;
+      }
+
+      const priorityOffset = npc.handsTied ? -0.4 : isDowned || npc.obeyingPlayer ? -0.25 : 0;
+      const score = dist + priorityOffset;
+      if (score < bestScore) {
+        bestScore = score;
         best = npc;
       }
     }
@@ -2448,7 +2628,29 @@ export class SanAndreasController {
     const nextTied = !target.handsTied;
     target.setHandsTied(nextTied);
     target.unwatchedCaptiveTimer = 0;
+    target.captiveWaitTalkCooldown = 6.5 + Math.random() * 3.5;
+
     if (nextTied) {
+      target.obeyHandsUp = false;
+      target.obeyingPlayer = true;
+      target.obeyUnderThreat = true;
+      if (target.obeyMoveMode === 'NONE') {
+        target.obeyMoveMode = 'STAND';
+      }
+      target.obeyOrder =
+        target.obeyMoveMode === 'SIT'
+          ? 'SIT'
+          : target.obeyMoveMode === 'FOLLOW'
+          ? 'FOLLOW'
+          : 'STAND';
+      target.obeyTimer = Math.max(target.obeyTimer, 999);
+      target.aiMood = 'WARY';
+      target.aiStatusLabel = 'TIED UP';
+      target.aiTargetActorId = null;
+      target.dialogueFear = Math.max(target.dialogueFear, 68);
+      target.combat.setAttackModeHeld(false);
+      target.combat.cancel();
+      target.movement.releaseSprint();
       target.say(
         target.personality === 'nervous'
           ? 'Easy with that rope!!'
@@ -2463,6 +2665,9 @@ export class SanAndreasController {
         0.55
       );
     } else {
+      if (target.obeyingPlayer && target.aiStatusLabel === 'TIED UP') {
+        target.aiStatusLabel = 'OBEYING';
+      }
       target.say('Alright... thanks for cutting me loose.', 'calm', 2.2);
     }
     return true;

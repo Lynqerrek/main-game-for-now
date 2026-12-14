@@ -223,6 +223,8 @@ const ACTION_ROW_STYLES: Record<DialogueAction, string> = {
     'border-sky-300/35 bg-[#131920]/92 text-[#f0f9ff] hover:border-sky-300/65 hover:bg-sky-500/18',
   ORDER_STOP:
     'border-[#e5d5b8]/24 bg-[#191714]/90 text-[#e7dfd0] hover:border-[#e5d5b8]/55 hover:bg-[#e5d5b8]/14',
+  TOGGLE_TIE:
+    'border-amber-400/35 bg-[#1e1812]/92 text-[#fef3c7] hover:border-amber-300/70 hover:bg-amber-500/18',
 };
 
 const ACTION_KEYCAP_STYLES: Record<DialogueAction, string> = {
@@ -238,6 +240,7 @@ const ACTION_KEYCAP_STYLES: Record<DialogueAction, string> = {
   ORDER_SIT: 'border-[#d4a34a]/50 text-[#e5c17b]',
   ORDER_HANDS_UP: 'border-sky-300/50 text-sky-200',
   ORDER_STOP: 'border-[#e5d5b8]/35 text-[#e7dfd0]',
+  TOGGLE_TIE: 'border-amber-400/55 text-amber-200',
 };
 
 function getMoodTextColor(moodTone: DialogueMoodTone | undefined, moodLabel: string): string {

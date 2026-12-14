@@ -115,6 +115,7 @@ export interface MovementRuntimeState {
   recentDamageTimer: number;
   wasted: boolean;
   wastedTimer: number;
+  handsTied: boolean;
   stamina: number;
   exhaustedTimer: number;
   lastInputTime: number;

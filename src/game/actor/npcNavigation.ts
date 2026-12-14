@@ -239,6 +239,7 @@ export class NpcNavigationSystem {
     dt: number
   ): boolean {
     const { state } = this;
+    if (state.actor.handsTied) return false;
     const mv = state.actor.movement;
     state.actor.combat.setAttackModeHeld(false);
 
@@ -481,6 +482,7 @@ export class NpcNavigationSystem {
     const centerRelBot = centerHit.minBoxY - mv.pos.y;
     const centerClimbableStep =
       centerHitValid &&
+      !state.actor.handsTied &&
       allowClimbJump &&
       !wantCrouchNow &&
       !mv.crouching &&
@@ -689,6 +691,7 @@ export class NpcNavigationSystem {
       const relBot = block.minBoxY - mv.pos.y;
       const fwdDotDir = Math.sin(mv.currentRotation) * dirX + Math.cos(mv.currentRotation) * dirZ;
       const canJumpStep =
+        !state.actor.handsTied &&
         allowClimbJump &&
         !wantCrouchNow &&
         !mv.crouching &&
@@ -774,6 +777,10 @@ export class NpcNavigationSystem {
     const { state } = this;
     const mv = state.actor.movement;
     state.escapeClimbLadderIndex = -1;
+    if (state.actor.handsTied) {
+      state.escapeClimbTimer = 0;
+      return;
+    }
 
     // 1. If close to a watchtower ladder on an escape path, climb up to safety
     const ladders = state.physics.world.ladders;

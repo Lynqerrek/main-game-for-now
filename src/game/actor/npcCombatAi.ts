@@ -162,20 +162,55 @@ export class NpcCombatAiSystem {
       state.unreachableTimer = Math.max(0, state.unreachableTimer - dt * 1.5);
     }
 
-    // Disengage cleanly if target fled or ran far away (never quit randomly during close combat)
+    const isGangMember = actor.groupId === 'player_lks' || actor.groupId === 'rts_crew';
+    let allyInActiveFight = false;
+    if (actor.groupId === 'rts_crew') {
+      for (let i = 0; i < allActors.length; i++) {
+        const ally = allActors[i];
+        if (
+          ally === actor ||
+          ally.groupId !== actor.groupId ||
+          ally.movement.wasted ||
+          ally.obeyingPlayer ||
+          ally.handsTied
+        ) {
+          continue;
+        }
+        if (ally.aiMood === 'COMBAT' && ally.aiTargetActorId === target.id) {
+          allyInActiveFight = true;
+          break;
+        }
+      }
+    }
+    const playerStillBeatingTarget =
+      actor.groupId === 'player_lks' &&
+      !player.movement.wasted &&
+      ((player.combat.punchTimer > 0 && player.combat.lockedTargetDummy?.id === target.id) ||
+        (target.lastAttackerDummyId === player.id && nowPerf - target.lastHitTimestamp < 7.5) ||
+        ((target.obeyingPlayer || target.handsTied) &&
+          player.movement.pos.distanceToSquared(tMv.pos) <= 14.0 * 14.0));
     const opponentFleeing =
-      (target.aiMood === 'SCARED' || target.aiMood === 'CORNERED') && distXZ > 6.5;
+      (target.aiMood === 'SCARED' || target.aiMood === 'CORNERED') &&
+      distXZ > (playerStillBeatingTarget ? 22.0 : 6.5);
     const playerLeftHelpFight =
       isHelpingPlayer &&
       actor.groupId !== 'player_lks' &&
+      !allyInActiveFight &&
       (player.movement.wasted || playerDist > 16.0);
-    const hardLeash = actor.groupId === 'player_lks' ? distXZ > 72.0 : distXZ > 24.0;
+    const hardLeash =
+      actor.groupId === 'player_lks'
+        ? distXZ > 72.0
+        : actor.groupId === 'rts_crew'
+        ? distXZ > 36.0
+        : distXZ > 24.0;
     const stalemate =
-      actor.groupId !== 'player_lks' &&
+      !isGangMember &&
       distXZ > 9.5 &&
       state.noExchangeTimer >= 14.0;
     const unreachable =
-      (actor.groupId !== 'player_lks' && state.unreachableTimer >= 2.5) || hardLeash;
+      (!isGangMember && state.unreachableTimer >= 2.5) ||
+      (actor.groupId === 'rts_crew' && !allyInActiveFight && state.unreachableTimer >= 4.0) ||
+      hardLeash;
 
     if (playerLeftHelpFight || opponentFleeing || stalemate || unreachable) {
       perception.enterEaseUp(
@@ -239,19 +274,21 @@ export class NpcCombatAiSystem {
     updateAimToward(state, tMv.pos.x, tMv.pos.y + 1.25, tMv.pos.z);
 
     // 1. Vertical navigation: climb ladder up/down if target is on a watchtower or below
-    if (dy > 2.4) {
-      const ladder = nav.findNearestLadder(tMv.pos.x, tMv.pos.z);
-      if (ladder) {
-        mv.setCrouchWanted(false);
-        nav.tryMountLadderNear(ladder, 'up', dt);
-        return;
-      }
-    } else if (dy < -2.2 && mv.pos.y > 2.6) {
-      const ladder = nav.findNearestLadder(mv.pos.x, mv.pos.z);
-      if (ladder) {
-        mv.setCrouchWanted(false);
-        nav.tryMountLadderNear(ladder, 'down', dt);
-        return;
+    if (!actor.handsTied) {
+      if (dy > 2.4) {
+        const ladder = nav.findNearestLadder(tMv.pos.x, tMv.pos.z);
+        if (ladder) {
+          mv.setCrouchWanted(false);
+          nav.tryMountLadderNear(ladder, 'up', dt);
+          return;
+        }
+      } else if (dy < -2.2 && mv.pos.y > 2.6) {
+        const ladder = nav.findNearestLadder(mv.pos.x, mv.pos.z);
+        if (ladder) {
+          mv.setCrouchWanted(false);
+          nav.tryMountLadderNear(ladder, 'down', dt);
+          return;
+        }
       }
     }
 
@@ -452,7 +489,6 @@ export class NpcCombatAiSystem {
       : targetBlocking
       ? 1.36 + spacingBias
       : 1.22 + spacingBias;
-    actor.intent.walkHeld = recoveringStamina;
 
     const flankDrive = targetBlocking
       ? THREE.MathUtils.lerp(0.50, 0.84, skill)
@@ -469,6 +505,7 @@ export class NpcCombatAiSystem {
       moveZ = -0.68;
       moveX = state.strafeSign * 0.55;
     }
+    actor.intent.walkHeld = recoveringStamina || moveZ < -0.05;
 
     const cFwdX = Math.sin(targetYaw);
     const cFwdZ = Math.cos(targetYaw);

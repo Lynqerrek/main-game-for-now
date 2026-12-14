@@ -192,6 +192,7 @@ export class LadderController {
     floorY?: number
   ): LadderVolume | null {
     if (
+      state.handsTied ||
       state.ladderCooldownTimer > 0 ||
       state.grounded ||
       state.wasted ||
@@ -258,6 +259,7 @@ export class LadderController {
     combat?: CombatEngine
   ): LadderVolume | null {
     if (
+      state.handsTied ||
       state.ladderCooldownTimer > 0 ||
       state.wasted ||
       !state.ragdollState.active ||
@@ -372,7 +374,7 @@ export class LadderController {
     settings: ControllerSettings,
     onCameraImpactVel: (delta: number) => void
   ): LadderVolume | null {
-    if (state.ladderCooldownTimer > 0 || state.crouching) return null;
+    if (state.handsTied || state.ladderCooldownTimer > 0 || state.crouching) return null;
 
     const ladders = physics.world.ladders;
     if (!ladders || ladders.length === 0) return null;

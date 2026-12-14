@@ -339,6 +339,15 @@ const PLAYER_LINES: Record<
       { text: 'You can relax now. Move along and stay out of trouble.', cue: 'order_stop' },
     ],
   },
+  TOGGLE_TIE: {
+    friendly: [
+      { text: 'Hold still—wrapping the rope around your wrists.', cue: 'order_hands_up' },
+    ],
+    default: [
+      { text: 'Wrists together—locking that rope tight.', cue: 'order_hands_up' },
+      { text: 'Don’t squirm—securing your hands right now.', cue: 'order_hands_up' },
+    ],
+  },
 };
 
 const PLAYER_ORDER_TOGGLE_LINES = {
@@ -1295,6 +1304,10 @@ const NPC_REPLIES: Record<
       calm: ['Alright, heading out now.'],
       tense: ['Thank you—clearing out!'],
     },
+    TOGGLE_TIE: {
+      calm: ['Alright, keeping my wrists still.'],
+      tense: ['Easy with that rope!!'],
+    },
   },
   nervous: {
     GREET: {
@@ -1359,6 +1372,10 @@ const NPC_REPLIES: Record<
       calm: ['Thank you!! Leaving right now!!'],
       tense: ['I’m gone!! Stay safe!!'],
     },
+    TOGGLE_TIE: {
+      calm: ['Easy, easy—don’t pull it too tight!!'],
+      tense: ['Please!! My wrists—I won’t run!!'],
+    },
   },
   proud: {
     GREET: {
@@ -1420,6 +1437,10 @@ const NPC_REPLIES: Record<
       calm: ['About time. Moving along.'],
       tense: ['Catch you around.'],
     },
+    TOGGLE_TIE: {
+      calm: ['Tch… watch the knots, pal.'],
+      tense: ['You’ll regret putting rope on me!!'],
+    },
   },
   stoic: {
     GREET: {
@@ -1470,6 +1491,10 @@ const NPC_REPLIES: Record<
       calm: ['Understood. Moving along.'],
       tense: ['Stepping off cleanly.'],
     },
+    TOGGLE_TIE: {
+      calm: ['Keeping wrists still.'],
+      tense: ['Loose enough to breathe, alright?'],
+    },
   },
   grumpy: {
     GREET: {
@@ -1519,6 +1544,10 @@ const NPC_REPLIES: Record<
     ORDER_STOP: {
       calm: ['Finally—leaving in peace!'],
       tense: ['See ya never!'],
+    },
+    TOGGLE_TIE: {
+      calm: ['Ow—careful with that rope, man!'],
+      tense: ['Hey—don’t pull my shoulders out!!'],
     },
   },
 };
@@ -1990,46 +2019,85 @@ export function buildDialoguePrompt(
 
   if (isRagdolled) {
     moodLabel = target.ragdoll.mode === 'GET_UP' ? 'Getting Up' : 'Downed';
-    options = [
-      {
-        slot: 1,
-        action: 'DEFUSE',
-        label: betrayed ? 'No Trust' : 'Ease Up',
-        keyHint: '1',
-        disabled: onCooldown || betrayed,
-      },
-      { slot: 2, action: 'SMALL_TALK', label: 'You Good?', keyHint: '2', disabled: onCooldown },
-      { slot: 3, action: 'TAUNT', label: 'Mock Down', keyHint: '3', disabled: onCooldown },
-      { slot: 4, action: 'THREATEN', label: 'Stay Down', keyHint: '4', disabled: onCooldown },
-    ];
+    options = isFriendlyHomie
+      ? [
+          {
+            slot: 1,
+            action: 'DEFUSE',
+            label: 'Ease Up',
+            keyHint: '1',
+            disabled: onCooldown,
+          },
+          { slot: 2, action: 'SMALL_TALK', label: 'You Good?', keyHint: '2', disabled: onCooldown },
+        ]
+      : [
+          {
+            slot: 1,
+            action: 'DEFUSE',
+            label: betrayed ? 'No Trust' : 'Ease Up',
+            keyHint: '1',
+            disabled: onCooldown || betrayed,
+          },
+          { slot: 2, action: 'SMALL_TALK', label: 'You Good?', keyHint: '2', disabled: onCooldown },
+          {
+            slot: 3,
+            action: 'TOGGLE_TIE',
+            label: target.handsTied ? 'Untie Rope' : 'Tie Hands',
+            keyHint: '3',
+            disabled: onCooldown,
+          },
+          { slot: 4, action: 'THREATEN', label: 'Stay Down', keyHint: '4', disabled: onCooldown },
+        ];
   } else if (targetInNpcFight && fightParticipants.length >= 2) {
     moodLabel = fightParticipants.some((f) => f.aiMood === 'COMBAT') ? 'Brawl' : 'Fighting';
-    options = [
-      {
-        slot: 1,
-        action: 'BREAK_UP_FIGHT',
-        label: 'Break Up Fight',
-        keyHint: '1',
-        disabled: onCooldown,
-      },
-      { slot: 2, action: 'TAUNT', label: 'Egg Them On', keyHint: '2', disabled: onCooldown },
-      { slot: 3, action: 'ANTAGONIZE', label: 'Antagonize', keyHint: '3', disabled: onCooldown },
-      { slot: 4, action: 'THREATEN', label: 'Threaten Both', keyHint: '4', disabled: onCooldown },
-    ];
+    options = isFriendlyHomie
+      ? [
+          {
+            slot: 1,
+            action: 'BREAK_UP_FIGHT',
+            label: 'Break Up Fight',
+            keyHint: '1',
+            disabled: onCooldown,
+          },
+          { slot: 2, action: 'SMALL_TALK', label: 'You Good?', keyHint: '2', disabled: onCooldown },
+        ]
+      : [
+          {
+            slot: 1,
+            action: 'BREAK_UP_FIGHT',
+            label: 'Break Up Fight',
+            keyHint: '1',
+            disabled: onCooldown,
+          },
+          { slot: 2, action: 'TAUNT', label: 'Egg Them On', keyHint: '2', disabled: onCooldown },
+          { slot: 3, action: 'ANTAGONIZE', label: 'Antagonize', keyHint: '3', disabled: onCooldown },
+          { slot: 4, action: 'THREATEN', label: 'Threaten Both', keyHint: '4', disabled: onCooldown },
+        ];
   } else if (targetFightingOther) {
     moodLabel = target.aiMood === 'COMBAT' ? 'Fighting Other' : 'Beefing';
-    options = [
-      {
-        slot: 1,
-        action: 'DEFUSE',
-        label: isFriendlyHomie ? 'Call Off' : 'Step In / Calm',
-        keyHint: '1',
-        disabled: onCooldown,
-      },
-      { slot: 2, action: 'TAUNT', label: 'Taunt', keyHint: '2', disabled: onCooldown },
-      { slot: 3, action: 'ANTAGONIZE', label: 'Antagonize', keyHint: '3', disabled: onCooldown },
-      { slot: 4, action: 'THREATEN', label: 'Threaten', keyHint: '4', disabled: onCooldown },
-    ];
+    options = isFriendlyHomie
+      ? [
+          {
+            slot: 1,
+            action: 'DEFUSE',
+            label: 'Call Off',
+            keyHint: '1',
+            disabled: onCooldown,
+          },
+          { slot: 2, action: 'SMALL_TALK', label: 'You Good?', keyHint: '2', disabled: onCooldown },
+        ]
+      : [
+          {
+            slot: 1,
+            action: 'DEFUSE',
+            label: 'Step In / Calm',
+            keyHint: '1',
+            disabled: onCooldown,
+          },
+          { slot: 2, action: 'TAUNT', label: 'Taunt', keyHint: '2', disabled: onCooldown },
+          { slot: 3, action: 'ANTAGONIZE', label: 'Antagonize', keyHint: '3', disabled: onCooldown },
+          { slot: 4, action: 'THREATEN', label: 'Threaten', keyHint: '4', disabled: onCooldown },
+        ];
   } else if (isObeying) {
     const isFollowing = target.obeyMoveMode === 'FOLLOW' || target.obeyOrder === 'FOLLOW';
     const isSitting = target.obeyMoveMode === 'SIT' || target.obeyOrder === 'SIT';
@@ -2081,10 +2149,10 @@ export function buildDialoguePrompt(
       },
       {
         slot: 3,
-        action: 'ORDER_HANDS_UP',
-        label: target.handsTied ? 'Tied (Rope)' : hasHandsUp ? 'Hands Down' : 'Hands Up',
+        action: target.handsTied ? 'TOGGLE_TIE' : 'ORDER_HANDS_UP',
+        label: target.handsTied ? 'Untie Rope' : hasHandsUp ? 'Hands Down' : 'Hands Up',
         keyHint: '3',
-        disabled: onCooldown || target.handsTied,
+        disabled: onCooldown,
       },
       {
         slot: 4,
@@ -2097,18 +2165,23 @@ export function buildDialoguePrompt(
   } else if (isScaredOrYielding) {
     moodLabel =
       target.aiStatusLabel === 'TRYING TO DEFUSE' ? 'Yielding' : MOOD_LABELS[target.aiMood];
-    options = [
-      {
-        slot: 1,
-        action: 'DEFUSE',
-        label: betrayed ? 'No Trust' : 'Defuse',
-        keyHint: '1',
-        disabled: onCooldown || betrayed,
-      },
-      { slot: 2, action: 'DISMISS_NPC', label: 'Dismiss', keyHint: '2', disabled: onCooldown },
-      { slot: 3, action: 'ANTAGONIZE', label: 'Antagonize', keyHint: '3', disabled: onCooldown },
-      { slot: 4, action: 'THREATEN', label: 'Threaten', keyHint: '4', disabled: onCooldown },
-    ];
+    options = isFriendlyHomie
+      ? [
+          { slot: 1, action: 'DEFUSE', label: 'Call Off', keyHint: '1', disabled: onCooldown },
+          { slot: 2, action: 'SMALL_TALK', label: 'Hype Up', keyHint: '2', disabled: onCooldown },
+        ]
+      : [
+          {
+            slot: 1,
+            action: 'DEFUSE',
+            label: betrayed ? 'No Trust' : 'Defuse',
+            keyHint: '1',
+            disabled: onCooldown || betrayed,
+          },
+          { slot: 2, action: 'DISMISS_NPC', label: 'Dismiss', keyHint: '2', disabled: onCooldown },
+          { slot: 3, action: 'ANTAGONIZE', label: 'Antagonize', keyHint: '3', disabled: onCooldown },
+          { slot: 4, action: 'THREATEN', label: 'Threaten', keyHint: '4', disabled: onCooldown },
+        ];
   } else if (isTense) {
     moodLabel =
       target.aiStatusLabel === 'BETRAYED'
@@ -2116,32 +2189,42 @@ export function buildDialoguePrompt(
         : target.aiStatusLabel === 'WATCHING YOU'
         ? 'Watching'
         : MOOD_LABELS[target.aiMood];
-    options = [
-      {
-        slot: 1,
-        action: 'DEFUSE',
-        label: betrayed ? 'No Trust' : isFriendlyHomie ? 'Call Off' : 'Defuse',
-        keyHint: '1',
-        disabled: onCooldown || betrayed,
-      },
-      { slot: 2, action: 'TAUNT', label: 'Taunt', keyHint: '2', disabled: onCooldown },
-      { slot: 3, action: 'ANTAGONIZE', label: 'Antagonize', keyHint: '3', disabled: onCooldown },
-      { slot: 4, action: 'THREATEN', label: 'Threaten', keyHint: '4', disabled: onCooldown },
-    ];
+    options = isFriendlyHomie
+      ? [
+          { slot: 1, action: 'DEFUSE', label: 'Call Off', keyHint: '1', disabled: onCooldown },
+          { slot: 2, action: 'SMALL_TALK', label: 'Hype Up', keyHint: '2', disabled: onCooldown },
+        ]
+      : [
+          {
+            slot: 1,
+            action: 'DEFUSE',
+            label: betrayed ? 'No Trust' : 'Defuse',
+            keyHint: '1',
+            disabled: onCooldown || betrayed,
+          },
+          { slot: 2, action: 'TAUNT', label: 'Taunt', keyHint: '2', disabled: onCooldown },
+          { slot: 3, action: 'ANTAGONIZE', label: 'Antagonize', keyHint: '3', disabled: onCooldown },
+          { slot: 4, action: 'THREATEN', label: 'Threaten', keyHint: '4', disabled: onCooldown },
+        ];
   } else {
     moodLabel = MOOD_LABELS[target.aiMood];
-    options = [
-      { slot: 1, action: 'GREET', label: 'Greet', keyHint: '1', disabled: onCooldown },
-      {
-        slot: 2,
-        action: 'SMALL_TALK',
-        label: isFriendlyHomie ? 'Hype Up' : 'Small Talk',
-        keyHint: '2',
-        disabled: onCooldown,
-      },
-      { slot: 3, action: 'ANTAGONIZE', label: 'Antagonize', keyHint: '3', disabled: onCooldown },
-      { slot: 4, action: 'THREATEN', label: 'Threaten', keyHint: '4', disabled: onCooldown },
-    ];
+    options = isFriendlyHomie
+      ? [
+          { slot: 1, action: 'GREET', label: 'Greet', keyHint: '1', disabled: onCooldown },
+          { slot: 2, action: 'SMALL_TALK', label: 'Hype Up', keyHint: '2', disabled: onCooldown },
+        ]
+      : [
+          { slot: 1, action: 'GREET', label: 'Greet', keyHint: '1', disabled: onCooldown },
+          {
+            slot: 2,
+            action: 'SMALL_TALK',
+            label: 'Small Talk',
+            keyHint: '2',
+            disabled: onCooldown,
+          },
+          { slot: 3, action: 'ANTAGONIZE', label: 'Antagonize', keyHint: '3', disabled: onCooldown },
+          { slot: 4, action: 'THREATEN', label: 'Threaten', keyHint: '4', disabled: onCooldown },
+        ];
   }
 
   const resolveMoodTone = (rawMood: string): DialogueMoodTone => {
@@ -2392,9 +2475,6 @@ export function executePlayerDialogueAction(
     return;
   }
 
-  // Enforce strict 2-second dialogue cooldown so player cannot spam interactions
-  player.dialogueCooldown = 2.0;
-
   const pPos = player.movement.pos;
   const tPos = target.movement.pos;
   const dist = Math.hypot(tPos.x - pPos.x, tPos.z - pPos.z);
@@ -2407,6 +2487,18 @@ export function executePlayerDialogueAction(
     !isRagdolled &&
     fightParticipants.length >= 2 &&
     (fightParticipants.includes(target) || dist <= 5.2);
+
+  if (
+    isFriendlyGroup &&
+    (action === 'ANTAGONIZE' ||
+      action === 'TAUNT' ||
+      (action === 'THREATEN' && !isFightContext))
+  ) {
+    return;
+  }
+
+  // Enforce strict 2-second dialogue cooldown so player cannot spam interactions
+  player.dialogueCooldown = 2.0;
 
   turnActorToward(player, tPos.x, tPos.z, 0.85);
   if (!isRagdolled && target.aiMood !== 'SCARED' && target.aiMood !== 'CORNERED') {
@@ -2485,6 +2577,63 @@ export function executePlayerDialogueAction(
   let replyGesture: GestureType = 'NOD';
   let outcome: SocialOutcome | null = null;
 
+  if (action === 'TOGGLE_TIE' && !isFriendlyGroup) {
+    const nextTied = !target.handsTied;
+    target.setHandsTied(nextTied);
+    target.unwatchedCaptiveTimer = 0;
+    target.captiveWaitTalkCooldown = 6.5 + Math.random() * 3.5;
+    if (nextTied) {
+      target.obeyingPlayer = true;
+      target.obeyUnderThreat = true;
+      target.obeyHandsUp = false;
+      if (target.obeyMoveMode === 'NONE') {
+        target.obeyMoveMode = 'STAND';
+      }
+      target.obeyOrder =
+        target.obeyMoveMode === 'SIT'
+          ? 'SIT'
+          : target.obeyMoveMode === 'FOLLOW'
+          ? 'FOLLOW'
+          : 'STAND';
+      target.obeyTimer = Math.max(target.obeyTimer, 999);
+      target.dialogueFear = Math.max(target.dialogueFear, 68);
+      target.aiTargetActorId = null;
+      target.combat.setAttackModeHeld(false);
+      target.combat.cancel();
+      target.movement.releaseSprint();
+      target.queueReply(
+        0.24,
+        p === 'nervous' ? 'Easy with that rope!!' : "Hey—don't tie my hands!!",
+        'scared',
+        'NONE',
+        2.3
+      );
+      onApplyBrainOutcome(
+        target,
+        {
+          nextMood: 'WARY',
+          duration: 999,
+          statusLabel: 'TIED UP',
+          standDownTargetId: target.id,
+        },
+        player
+      );
+    } else {
+      target.queueReply(0.24, 'Alright... thanks for cutting me loose.', 'calm', 'NOD', 2.2);
+      onApplyBrainOutcome(
+        target,
+        {
+          nextMood: 'WARY',
+          duration: target.obeyingPlayer ? 999 : 6.0,
+          statusLabel: target.obeyingPlayer ? 'OBEYING' : 'FREE TO GO',
+          standDownTargetId: target.id,
+        },
+        player
+      );
+    }
+    return;
+  }
+
   if (
     action === 'ORDER_FOLLOW' ||
     action === 'ORDER_SIT' ||
@@ -2497,7 +2646,6 @@ export function executePlayerDialogueAction(
       target.obeyOrder = 'NONE';
       target.obeyMoveMode = 'NONE';
       target.obeyHandsUp = false;
-      target.setHandsTied(false);
       target.obeyUnderThreat = false;
       target.unwatchedCaptiveTimer = 0;
       target.obeyTimer = 0;
@@ -2508,12 +2656,14 @@ export function executePlayerDialogueAction(
       target.dialogueFear = Math.max(0, target.dialogueFear - 30);
       target.dialogueIrritation = Math.max(0, target.dialogueIrritation - 22);
       target.combat.setAttackModeHeld(false);
-      const replyText = getCueReply(p, 'ORDER_STOP', 'order_stop', isTense);
+      const replyText = target.handsTied
+        ? "Wait—you're just leaving my hands tied?!"
+        : getCueReply(p, 'ORDER_STOP', 'order_stop', isTense);
       target.queueReply(
         0.32,
         replyText,
-        p === 'nervous' ? 'scared' : 'calm',
-        p === 'nervous' ? 'HANDS_UP' : 'NOD',
+        target.handsTied || p === 'nervous' ? 'scared' : 'calm',
+        target.handsTied ? 'NONE' : p === 'nervous' ? 'HANDS_UP' : 'NOD',
         2.6
       );
       onApplyBrainOutcome(
@@ -2521,7 +2671,7 @@ export function executePlayerDialogueAction(
         {
           nextMood: 'CALM',
           duration: 7.5,
-          statusLabel: 'FREE TO GO',
+          statusLabel: target.handsTied ? 'TIED UP' : 'FREE TO GO',
           standDownTargetId: target.id,
         },
         player
@@ -2531,6 +2681,7 @@ export function executePlayerDialogueAction(
 
     target.obeyingPlayer = true;
     target.obeyTimer = 999;
+    target.captiveWaitTalkCooldown = 7.0 + Math.random() * 4.0;
     target.combat.setAttackModeHeld(false);
 
     if (action === 'ORDER_FOLLOW') {
@@ -3059,7 +3210,6 @@ export function executePlayerDialogueAction(
     target.obeyOrder = 'NONE';
     target.obeyMoveMode = 'NONE';
     target.obeyHandsUp = false;
-    target.setHandsTied(false);
     target.obeyUnderThreat = false;
     target.unwatchedCaptiveTimer = 0;
     target.obeyTimer = 0;
@@ -3071,12 +3221,14 @@ export function executePlayerDialogueAction(
     outcome = {
       nextMood: 'CALM',
       duration: 9.0,
-      statusLabel: 'WALKING AWAY',
+      statusLabel: target.handsTied ? 'TIED UP' : 'WALKING AWAY',
       standDownTargetId: target.id,
     };
-    replyGesture = p === 'nervous' ? 'HANDS_UP' : 'DISMISS';
-    replyTone = p === 'nervous' ? 'scared' : 'calm';
-    const replyText = getCueReply(p, 'DISMISS_NPC', cue, isTense);
+    replyGesture = target.handsTied ? 'NONE' : p === 'nervous' ? 'HANDS_UP' : 'DISMISS';
+    replyTone = target.handsTied || p === 'nervous' ? 'scared' : 'calm';
+    const replyText = target.handsTied
+      ? "Wait—you're just leaving my hands tied?!"
+      : getCueReply(p, 'DISMISS_NPC', cue, isTense);
     target.queueReply(0.32, replyText, replyTone, replyGesture, 2.6);
     onApplyBrainOutcome(target, outcome, player);
     return;
@@ -3164,6 +3316,7 @@ export function executePlayerDialogueAction(
       const th = targetsToThreaten[i];
       const tp = th.personality;
       const tFriendly = Boolean(th.groupId && th.groupId === player.groupId);
+      if (tFriendly) continue;
       th.dialogueThreatenCount++;
       const hpRatio = th.movement.health / Math.max(1, th.movement.maxHealth);
       const fearGain =
@@ -3223,6 +3376,7 @@ export function executePlayerDialogueAction(
         th.obeyHandsUp = true;
         th.obeyUnderThreat = true;
         th.unwatchedCaptiveTimer = 0;
+        th.captiveWaitTalkCooldown = 7.0 + Math.random() * 4.0;
         th.unwatchedEscapeThreshold =
           tp === 'proud' ? 2.1 : tp === 'grumpy' ? 2.5 : tp === 'stoic' ? 3.2 : 3.8;
         th.obeyTimer = 999;

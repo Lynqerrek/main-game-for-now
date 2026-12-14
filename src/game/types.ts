@@ -129,7 +129,8 @@ export type DialogueAction =
   | 'ORDER_FOLLOW'
   | 'ORDER_SIT'
   | 'ORDER_HANDS_UP'
-  | 'ORDER_STOP';
+  | 'ORDER_STOP'
+  | 'TOGGLE_TIE';
 
 export type GestureType =
   | 'NONE'

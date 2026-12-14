@@ -207,6 +207,56 @@ export function solveBallJoint(
   applyBodyDeltaQuat(ctx, b, ctx._cB.x * bI, ctx._cB.y * bI, ctx._cB.z * bI);
 }
 
+function solveDistancePinConstraint(
+  ctx: RagdollInternalContext,
+  idxA: number,
+  localA: THREE.Vector3,
+  idxB: number,
+  localB: THREE.Vector3,
+  maxDist: number,
+  relax: number
+): void {
+  const a = ctx.bodies[idxA];
+  const b = ctx.bodies[idxB];
+
+  ctx._rA.copy(localA).applyQuaternion(a.quat);
+  ctx._rB.copy(localB).applyQuaternion(b.quat);
+  ctx._pA.copy(a.pos).add(ctx._rA);
+  ctx._pB.copy(b.pos).add(ctx._rB);
+
+  ctx._dp.subVectors(ctx._pB, ctx._pA);
+  const dist = ctx._dp.length();
+  if (dist <= maxDist || dist < 1e-6) return;
+
+  const excess = (dist - maxDist) * relax;
+  ctx._dp.divideScalar(dist);
+  ctx._cA.crossVectors(ctx._rA, ctx._dp);
+  ctx._cB.crossVectors(ctx._rB, ctx._dp);
+
+  const invIA = Math.min(a.invInertia, 24.0);
+  const invIB = Math.min(b.invInertia, 24.0);
+  const wA = a.invMass + ctx._cA.lengthSq() * invIA;
+  const wB = b.invMass + ctx._cB.lengthSq() * invIB;
+  const wSum = wA + wB;
+  if (wSum <= 1e-8) return;
+
+  const corr = excess / wSum;
+  a.pos.addScaledVector(ctx._dp, corr * a.invMass);
+  b.pos.addScaledVector(ctx._dp, -corr * b.invMass);
+
+  const aI = corr * invIA;
+  const bI = -corr * invIB;
+  applyBodyDeltaQuat(ctx, a, ctx._cA.x * aI, ctx._cA.y * aI, ctx._cA.z * aI);
+  applyBodyDeltaQuat(ctx, b, ctx._cB.x * bI, ctx._cB.y * bI, ctx._cB.z * bI);
+}
+
+export function solveHandsTiedConstraint(ctx: RagdollInternalContext): void {
+  if (!ctx.handsTied) return;
+  solveDistancePinConstraint(ctx, SEG.L_HAND, ctx._vecHandTop, SEG.R_HAND, ctx._vecHandTop, 0.045, 0.9);
+  solveDistancePinConstraint(ctx, SEG.L_HAND, ctx._vecHandTop, SEG.PELVIS, ctx._ptPelvisTieAnchor, 0.08, 0.72);
+  solveDistancePinConstraint(ctx, SEG.R_HAND, ctx._vecHandTop, SEG.PELVIS, ctx._ptPelvisTieAnchor, 0.08, 0.72);
+}
+
 function applyAngularPairCorrection(
   ctx: RagdollInternalContext,
   a: RigidSegment,
@@ -500,10 +550,12 @@ export function solveSelfCollisions(ctx: RagdollInternalContext): void {
   pushCapsuleApart(SEG.HEAD, 0.055, 0.104, SEG.L_HAND, 0.035, 0.038, 0.44);
   pushCapsuleApart(SEG.HEAD, 0.055, 0.104, SEG.R_HAND, 0.035, 0.038, 0.44);
 
-  pushCapsuleApart(SEG.L_FORE_ARM, 0.10, 0.046, SEG.R_FORE_ARM, 0.10, 0.046, 0.40);
-  pushCapsuleApart(SEG.L_HAND, 0.035, 0.040, SEG.R_HAND, 0.035, 0.040, 0.40);
-  pushCapsuleApart(SEG.L_FORE_ARM, 0.10, 0.044, SEG.R_HAND, 0.035, 0.038, 0.38);
-  pushCapsuleApart(SEG.R_FORE_ARM, 0.10, 0.044, SEG.L_HAND, 0.035, 0.038, 0.38);
+  if (!ctx.handsTied) {
+    pushCapsuleApart(SEG.L_FORE_ARM, 0.10, 0.046, SEG.R_FORE_ARM, 0.10, 0.046, 0.40);
+    pushCapsuleApart(SEG.L_HAND, 0.035, 0.040, SEG.R_HAND, 0.035, 0.040, 0.40);
+    pushCapsuleApart(SEG.L_FORE_ARM, 0.10, 0.044, SEG.R_HAND, 0.035, 0.038, 0.38);
+    pushCapsuleApart(SEG.R_FORE_ARM, 0.10, 0.044, SEG.L_HAND, 0.035, 0.038, 0.38);
+  }
 
   pushCapsuleApart(SEG.CHEST, 0.10, 0.125, SEG.L_HAND, 0.035, 0.040, 0.44);
   pushCapsuleApart(SEG.CHEST, 0.10, 0.125, SEG.R_HAND, 0.035, 0.040, 0.44);
@@ -581,6 +633,7 @@ export function solveXPBDConstraints(
   for (let it = 0; it < iterations; it++) {
     // 1. Exact ball-and-socket pivot constraints across all 16 joints
     solveAllBallJoints(ctx);
+    solveHandsTiedConstraint(ctx);
 
     // 2. Anatomical angular joint limits
     solveAllConeTwistJoints(ctx);
@@ -601,6 +654,7 @@ export function solveXPBDConstraints(
   // Final world-contact, joint-limit, hinge, self-collision, and static-contact reconciliation pass
   solveWorldContacts(ctx);
   solveAllBallJoints(ctx);
+  solveHandsTiedConstraint(ctx);
   solveAllConeTwistJoints(ctx);
   solveHingeJoint(ctx, SEG.L_UPPER_ARM, SEG.L_FORE_ARM, -2.35, -0.05);
   solveHingeJoint(ctx, SEG.R_UPPER_ARM, SEG.R_FORE_ARM, -2.35, -0.05);
@@ -608,8 +662,10 @@ export function solveXPBDConstraints(
   solveHingeJoint(ctx, SEG.R_THIGH, SEG.R_SHIN, 0.05, 2.42);
   solveSelfCollisions(ctx);
   solveAllBallJoints(ctx);
+  solveHandsTiedConstraint(ctx);
   solveStaticContacts(ctx);
   solveAllBallJoints(ctx);
+  solveHandsTiedConstraint(ctx);
   solveStaticContacts(ctx);
 }
 

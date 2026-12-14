@@ -177,7 +177,8 @@ const PERSONALITY_LABELS_EN: Record<NpcPersonality, string> = {
 
 const ACTOR_TITLES_PL: Record<string, string> = {
   PLAYER: 'GRACZ',
-  WIDZEWIACY: 'WIDZEWIACY',
+  WIDZEWIAK: 'WIDZEWIAK',
+  WIDZEWIACY: 'WIDZEWIAK',
   'EŁKAESIAK': 'EŁKAESIAK',
   'RODOWITY ŁODZIANIN': 'RODOWITY ŁODZIANIN',
   'NERVOUS PED': 'NERWOWY PRZECHODZIEŃ',
@@ -244,6 +245,7 @@ const HUD_STATUS_TAG_PL: Record<string, string> = {
   INTIMIDATED: 'ZASTRASZONY',
   'GANGING UP': 'DOŁĄCZA DO BÓJKI',
   SCARED: 'PRZESTRASZONY',
+  'TIED UP': 'ZWIĄZANY',
 };
 
 const HIT_PART_TAG_PL: Record<HitBodyPart, string> = {
@@ -303,6 +305,8 @@ const PROMPT_OPTION_LABELS_PL: Record<string, string> = {
   'Sit on Bench': 'Usiądź na ławce',
   'Sit Down': 'Usiądź',
   'Tied (Rope)': 'Związany (lina)',
+  'Untie Rope': 'Rozwiąż linę',
+  'Tie Hands': 'Zwiąż ręce',
   'Hands Down': 'Opuść ręce',
   'Hands Up': 'Ręce do góry',
   'Stop Obeying': 'Puść wolno',
@@ -1762,6 +1766,16 @@ const RAW_SPOKEN_LINES_PL: Array<[string, string]> = [
   ['Easy with that rope!!', 'Ostrożnie z tą liną!!'],
   ["Hey—don't tie my hands!!", 'Hej — nie związuj mi rąk!!'],
   ['Alright... thanks for cutting me loose.', 'Dobra... dzięki za uwolnienie.'],
+  ["Wait—you're just leaving my hands tied?!", 'Ej — zostawiasz mnie ze związanymi rękami?!'],
+  ['How long am I gonna wait tied up like this?!', 'Ile jeszcze mam tak czekać związany?!'],
+  ['My wrists hurt—how long do I wait?!', 'Nadgarstki mnie bolą — ile mam jeszcze czekać?!'],
+  ['You gonna untie me or keep me waiting all day?!', 'Rozwiążesz mnie, czy mam tak czekać cały dzień?!'],
+  ['Come on, how long am I supposed to wait with my hands tied?!', 'No weź, ile mam tak czekać ze związanymi rękami?!'],
+  ['How long do I have to wait here?!', 'Ile jeszcze muszę tu czekać?!'],
+  ['What are we waiting for—are you letting me go or what?', 'Na co czekamy — puszczasz mnie w końcu czy co?'],
+  ['Come on, how long am I supposed to stay like this?', 'No weź, ile jeszcze mam tak stać?'],
+  ['Are you gonna do something or just leave me waiting?', 'Zrobisz coś w końcu, czy tak mnie zostawisz?!'],
+  ['How much longer do I gotta wait?!', 'Jak długo mam jeszcze czekać?!'],
 ];
 
 const SPOKEN_LINES_PL_MAP = new Map<string, string>();

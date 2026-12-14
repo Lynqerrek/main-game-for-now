@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {
   GRAVITY,
+  RAGDOLL_WORLD_BOUND,
   RagdollInternalContext,
   SEG,
   SEG_COUNT,
@@ -52,6 +53,18 @@ const _obsHit: PredictiveObstacleHit = {
   isDoor: false,
 };
 
+function applyTiedArmTuck(ctx: RagdollInternalContext, dt: number, strength = 1.0): void {
+  const kSh = 16.0 * strength;
+  const kElb = 14.0 * strength;
+  const kHand = 8.0 * strength;
+  applyJointTorqueToward(ctx, SEG.CHEST, SEG.L_UPPER_ARM, 0.62, 0, -0.35, kSh, 2.4, dt, 10);
+  applyJointTorqueToward(ctx, SEG.L_UPPER_ARM, SEG.L_FORE_ARM, -0.45, 0, 0, kElb, 2.2, dt, 8);
+  applyJointTorqueToward(ctx, SEG.L_FORE_ARM, SEG.L_HAND, 0.14, 0, 0, kHand, 1.4, dt, 4);
+  applyJointTorqueToward(ctx, SEG.CHEST, SEG.R_UPPER_ARM, 0.62, 0, 0.35, kSh, 2.4, dt, 10);
+  applyJointTorqueToward(ctx, SEG.R_UPPER_ARM, SEG.R_FORE_ARM, -0.45, 0, 0, kElb, 2.2, dt, 8);
+  applyJointTorqueToward(ctx, SEG.R_FORE_ARM, SEG.R_HAND, 0.14, 0, 0, kHand, 1.4, dt, 4);
+}
+
 export function applyForcesAndDamping(ctx: RagdollInternalContext, dt: number): void {
   const linAirDrag = Math.exp(-0.22 * dt);
   const angAirDrag = Math.exp(-1.55 * dt);
@@ -96,6 +109,9 @@ export function applyForcesAndDamping(ctx: RagdollInternalContext, dt: number): 
         applyJointTorqueToward(ctx, SEG.L_THIGH, SEG.L_SHIN, 0.95, 0, 0, 1.6 * koFade, 0.4, dt, 3.0);
         applyJointTorqueToward(ctx, SEG.PELVIS, SEG.R_THIGH, -0.35, 0, -0.10, 1.5 * koFade, 0.4, dt, 2.8);
         applyJointTorqueToward(ctx, SEG.R_THIGH, SEG.R_SHIN, 0.85, 0, 0, 1.6 * koFade, 0.4, dt, 3.0);
+      }
+      if (ctx.handsTied) {
+        applyTiedArmTuck(ctx, dt, 0.75);
       }
       return;
     }
@@ -188,10 +204,14 @@ export function applyForcesAndDamping(ctx: RagdollInternalContext, dt: number): 
         orientBodyToQuat(ctx, chest, ctx._q2, 13 * catchFade, 2.8, dt);
       }
 
-      applyJointTorqueToward(ctx, SEG.CHEST, SEG.L_UPPER_ARM, braceArmX, 0, 0.56, 3.0 * catchFade, 0.45, dt, 6.2);
-      applyJointTorqueToward(ctx, SEG.L_UPPER_ARM, SEG.L_FORE_ARM, -0.92, 0, 0, 2.4 * catchFade, 0.4, dt, 4.8);
-      applyJointTorqueToward(ctx, SEG.CHEST, SEG.R_UPPER_ARM, braceArmX + stepOsc * 0.84, 0, -0.56, 3.0 * catchFade, 0.45, dt, 6.2);
-      applyJointTorqueToward(ctx, SEG.R_UPPER_ARM, SEG.R_FORE_ARM, -0.84, 0, 0, 2.4 * catchFade, 0.4, dt, 4.8);
+      if (ctx.handsTied) {
+        applyTiedArmTuck(ctx, dt, 1.0);
+      } else {
+        applyJointTorqueToward(ctx, SEG.CHEST, SEG.L_UPPER_ARM, braceArmX, 0, 0.56, 3.0 * catchFade, 0.45, dt, 6.2);
+        applyJointTorqueToward(ctx, SEG.L_UPPER_ARM, SEG.L_FORE_ARM, -0.92, 0, 0, 2.4 * catchFade, 0.4, dt, 4.8);
+        applyJointTorqueToward(ctx, SEG.CHEST, SEG.R_UPPER_ARM, braceArmX + stepOsc * 0.84, 0, -0.56, 3.0 * catchFade, 0.45, dt, 6.2);
+        applyJointTorqueToward(ctx, SEG.R_UPPER_ARM, SEG.R_FORE_ARM, -0.84, 0, 0, 2.4 * catchFade, 0.4, dt, 4.8);
+      }
 
       // Bicycling / catch-stepping legs under center of mass
       applyJointTorqueToward(ctx, SEG.PELVIS, SEG.L_THIGH, -0.55 + stepOsc * 0.65, 0, 0.14, 3.4 * catchFade, 0.55, dt, 7.6);
@@ -203,7 +223,9 @@ export function applyForcesAndDamping(ctx: RagdollInternalContext, dt: number): 
 
     if (ctx.impactStunTimer > 0) {
       // During wall-slump / initial collapse while still above ground, subtle GTA 5 catchFall arm reach
-      if (!ctx.anyGroundTouched && clearance > 0.32 && clearance < 1.25 && ctx.limpTimer < 0.52) {
+      if (ctx.handsTied) {
+        applyTiedArmTuck(ctx, dt, 0.9);
+      } else if (!ctx.anyGroundTouched && clearance > 0.32 && clearance < 1.25 && ctx.limpTimer < 0.52) {
         applyJointTorqueToward(ctx, SEG.CHEST, SEG.L_UPPER_ARM, -0.88, 0, 0.54, 2.3, 0.4, dt, 4.4);
         applyJointTorqueToward(ctx, SEG.L_UPPER_ARM, SEG.L_FORE_ARM, -0.86, 0, 0, 1.9, 0.35, dt, 3.6);
         applyJointTorqueToward(ctx, SEG.L_FORE_ARM, SEG.L_HAND, -0.35, 0, 0, 1.0, 0.25, dt, 1.8);
@@ -306,57 +328,61 @@ export function applyForcesAndDamping(ctx: RagdollInternalContext, dt: number): 
         ? 0.74
         : 0.42 + ctx.writhePose * 0.16;
 
-      applyJointTorqueToward(
-        ctx,
-        SEG.CHEST,
-        SEG.L_UPPER_ARM,
-        (-0.58 + waveL * 0.92) * flailBlend + armBraceX * braceBlend,
-        0,
-        (0.92 + waveL * 0.44) * flailBlend + armSpreadOut * braceBlend,
-        2.6 + 2.9 * braceBlend,
-        0.50,
-        dt,
-        7.2
-      );
-      applyJointTorqueToward(
-        ctx,
-        SEG.L_UPPER_ARM,
-        SEG.L_FORE_ARM,
-        (-0.68 - Math.max(0, waveL) * 0.56) * flailBlend + elbBraceX * braceBlend,
-        0,
-        0,
-        2.3 + 2.6 * braceBlend,
-        0.44,
-        dt,
-        6.0
-      );
-      applyJointTorqueToward(ctx, SEG.L_FORE_ARM, SEG.L_HAND, -0.38 * braceBlend, 0, 0, 1.2, 0.26, dt, 2.4);
+      if (ctx.handsTied) {
+        applyTiedArmTuck(ctx, dt, 1.0);
+      } else {
+        applyJointTorqueToward(
+          ctx,
+          SEG.CHEST,
+          SEG.L_UPPER_ARM,
+          (-0.58 + waveL * 0.92) * flailBlend + armBraceX * braceBlend,
+          0,
+          (0.92 + waveL * 0.44) * flailBlend + armSpreadOut * braceBlend,
+          2.6 + 2.9 * braceBlend,
+          0.50,
+          dt,
+          7.2
+        );
+        applyJointTorqueToward(
+          ctx,
+          SEG.L_UPPER_ARM,
+          SEG.L_FORE_ARM,
+          (-0.68 - Math.max(0, waveL) * 0.56) * flailBlend + elbBraceX * braceBlend,
+          0,
+          0,
+          2.3 + 2.6 * braceBlend,
+          0.44,
+          dt,
+          6.0
+        );
+        applyJointTorqueToward(ctx, SEG.L_FORE_ARM, SEG.L_HAND, -0.38 * braceBlend, 0, 0, 1.2, 0.26, dt, 2.4);
 
-      applyJointTorqueToward(
-        ctx,
-        SEG.CHEST,
-        SEG.R_UPPER_ARM,
-        (-0.58 + waveR * 0.92) * flailBlend + (armBraceX + 0.12) * braceBlend,
-        0,
-        (-0.92 - waveR * 0.44) * flailBlend - (armSpreadOut + 0.08) * braceBlend,
-        2.6 + 2.8 * braceBlend,
-        0.50,
-        dt,
-        7.2
-      );
-      applyJointTorqueToward(
-        ctx,
-        SEG.R_UPPER_ARM,
-        SEG.R_FORE_ARM,
-        (-0.68 - Math.max(0, waveR) * 0.56) * flailBlend + (elbBraceX + 0.14) * braceBlend,
-        0,
-        0,
-        2.3 + 2.5 * braceBlend,
-        0.44,
-        dt,
-        6.0
-      );
-      applyJointTorqueToward(ctx, SEG.R_FORE_ARM, SEG.R_HAND, -0.38 * braceBlend, 0, 0, 1.2, 0.26, dt, 2.4);
+        applyJointTorqueToward(
+          ctx,
+          SEG.CHEST,
+          SEG.R_UPPER_ARM,
+          (-0.58 + waveR * 0.92) * flailBlend + (armBraceX + 0.12) * braceBlend,
+          0,
+          (-0.92 - waveR * 0.44) * flailBlend - (armSpreadOut + 0.08) * braceBlend,
+          2.6 + 2.8 * braceBlend,
+          0.50,
+          dt,
+          7.2
+        );
+        applyJointTorqueToward(
+          ctx,
+          SEG.R_UPPER_ARM,
+          SEG.R_FORE_ARM,
+          (-0.68 - Math.max(0, waveR) * 0.56) * flailBlend + (elbBraceX + 0.14) * braceBlend,
+          0,
+          0,
+          2.3 + 2.5 * braceBlend,
+          0.44,
+          dt,
+          6.0
+        );
+        applyJointTorqueToward(ctx, SEG.R_FORE_ARM, SEG.R_HAND, -0.38 * braceBlend, 0, 0, 1.2, 0.26, dt, 2.4);
+      }
 
       // Legs: staggered air-pedaling -> asymmetric shock-absorbing tuck before landing
       const kneeTuckL = headLow ? 1.32 : 0.98 + ctx.writhePose * 0.22;
@@ -453,12 +479,16 @@ export function applyForcesAndDamping(ctx: RagdollInternalContext, dt: number): 
           3.4
         );
 
-        const lArmX = poseStyle === 0 ? -0.84 : poseStyle === 1 ? -0.56 : -1.02;
-        const rArmX = poseStyle === 0 ? -0.46 : poseStyle === 1 ? -0.82 : -0.58;
-        applyJointTorqueToward(ctx, SEG.CHEST, SEG.L_UPPER_ARM, lArmX, 0, 0.32, 1.8 * fade, 0.46, dt, 3.5);
-        applyJointTorqueToward(ctx, SEG.L_UPPER_ARM, SEG.L_FORE_ARM, poseStyle === 0 ? -1.38 : -0.92, 0, 0, 1.8 * fade, 0.46, dt, 3.3);
-        applyJointTorqueToward(ctx, SEG.CHEST, SEG.R_UPPER_ARM, rArmX, 0, -0.34, 1.7 * fade, 0.46, dt, 3.4);
-        applyJointTorqueToward(ctx, SEG.R_UPPER_ARM, SEG.R_FORE_ARM, poseStyle === 1 ? -1.36 : -0.88, 0, 0, 1.7 * fade, 0.46, dt, 3.2);
+        if (ctx.handsTied) {
+          applyTiedArmTuck(ctx, dt, 0.9);
+        } else {
+          const lArmX = poseStyle === 0 ? -0.84 : poseStyle === 1 ? -0.56 : -1.02;
+          const rArmX = poseStyle === 0 ? -0.46 : poseStyle === 1 ? -0.82 : -0.58;
+          applyJointTorqueToward(ctx, SEG.CHEST, SEG.L_UPPER_ARM, lArmX, 0, 0.32, 1.8 * fade, 0.46, dt, 3.5);
+          applyJointTorqueToward(ctx, SEG.L_UPPER_ARM, SEG.L_FORE_ARM, poseStyle === 0 ? -1.38 : -0.92, 0, 0, 1.8 * fade, 0.46, dt, 3.3);
+          applyJointTorqueToward(ctx, SEG.CHEST, SEG.R_UPPER_ARM, rArmX, 0, -0.34, 1.7 * fade, 0.46, dt, 3.4);
+          applyJointTorqueToward(ctx, SEG.R_UPPER_ARM, SEG.R_FORE_ARM, poseStyle === 1 ? -1.36 : -0.88, 0, 0, 1.7 * fade, 0.46, dt, 3.2);
+        }
 
         const lHipX = poseStyle === 0 ? -0.68 : poseStyle === 1 ? -0.48 : -0.22;
         const rHipX = poseStyle === 0 ? -0.38 : poseStyle === 1 ? -0.18 : -0.52;
@@ -569,34 +599,38 @@ export function applyForcesAndDamping(ctx: RagdollInternalContext, dt: number): 
     applyJointTorqueToward(ctx, SEG.R_SHIN, SEG.R_FOOT, -0.08 - tiltAmt * 0.16, 0, 0, 18, 3.2, dt, 8);
 
     // Arms relax at sides normally and windmill/flare out organically while catching balance
-    applyJointTorqueToward(
-      ctx,
-      SEG.CHEST,
-      SEG.L_UPPER_ARM,
-      0.06 - balanceEffort * 0.85 - stepSin * 0.45,
-      0,
-      0.16 + balanceEffort * 0.82,
-      15 + balanceEffort * 14,
-      2.8,
-      dt,
-      11
-    );
-    applyJointTorqueToward(ctx, SEG.L_UPPER_ARM, SEG.L_FORE_ARM, -0.34 - balanceEffort * 0.56, 0, 0, 14, 2.8, dt, 9);
-    applyJointTorqueToward(ctx, SEG.L_FORE_ARM, SEG.L_HAND, 0, 0, 0, 10, 2.0, dt, 4);
-    applyJointTorqueToward(
-      ctx,
-      SEG.CHEST,
-      SEG.R_UPPER_ARM,
-      0.06 - balanceEffort * 0.8 + stepSin * 0.45,
-      0,
-      -0.16 - balanceEffort * 0.82,
-      15 + balanceEffort * 14,
-      2.8,
-      dt,
-      11
-    );
-    applyJointTorqueToward(ctx, SEG.R_UPPER_ARM, SEG.R_FORE_ARM, -0.34 - balanceEffort * 0.52, 0, 0, 14, 2.8, dt, 9);
-    applyJointTorqueToward(ctx, SEG.R_FORE_ARM, SEG.R_HAND, 0, 0, 0, 10, 2.0, dt, 4);
+    if (ctx.handsTied) {
+      applyTiedArmTuck(ctx, dt, 1.2);
+    } else {
+      applyJointTorqueToward(
+        ctx,
+        SEG.CHEST,
+        SEG.L_UPPER_ARM,
+        0.06 - balanceEffort * 0.85 - stepSin * 0.45,
+        0,
+        0.16 + balanceEffort * 0.82,
+        15 + balanceEffort * 14,
+        2.8,
+        dt,
+        11
+      );
+      applyJointTorqueToward(ctx, SEG.L_UPPER_ARM, SEG.L_FORE_ARM, -0.34 - balanceEffort * 0.56, 0, 0, 14, 2.8, dt, 9);
+      applyJointTorqueToward(ctx, SEG.L_FORE_ARM, SEG.L_HAND, 0, 0, 0, 10, 2.0, dt, 4);
+      applyJointTorqueToward(
+        ctx,
+        SEG.CHEST,
+        SEG.R_UPPER_ARM,
+        0.06 - balanceEffort * 0.8 + stepSin * 0.45,
+        0,
+        -0.16 - balanceEffort * 0.82,
+        15 + balanceEffort * 14,
+        2.8,
+        dt,
+        11
+      );
+      applyJointTorqueToward(ctx, SEG.R_UPPER_ARM, SEG.R_FORE_ARM, -0.34 - balanceEffort * 0.52, 0, 0, 14, 2.8, dt, 9);
+      applyJointTorqueToward(ctx, SEG.R_FORE_ARM, SEG.R_HAND, 0, 0, 0, 10, 2.0, dt, 4);
+    }
     return;
   }
 
@@ -716,7 +750,7 @@ export function applyForcesAndDamping(ctx: RagdollInternalContext, dt: number): 
         fb.vel.z += THREE.MathUtils.clamp(kFoot * (ft.z - fb.pos.z) - 6.5 * fb.vel.z, -16, 16) * dt;
       }
     }
-    if (p > 0.14 && p < 0.74) {
+    if (!ctx.handsTied && p > 0.14 && p < 0.74) {
       const handPushGain = Math.sin(THREE.MathUtils.clamp((p - 0.14) / 0.60, 0, 1) * Math.PI) * liftDrive;
       const kHand = 24 * handPushGain;
       for (let i = 0; i < HAND_SEGS.length; i++) {
@@ -774,13 +808,13 @@ export function stepActiveStandPostPhysics(
     const lead = ctx.standStaggerTimer > 0 ? 0.08 : 0;
     const nextAnchorX = THREE.MathUtils.clamp(
       THREE.MathUtils.damp(ctx.standAnchorX, pel.pos.x + ctx._comVel.x * lead, anchorFollowRate, safeDt),
-      -44,
-      44
+      -RAGDOLL_WORLD_BOUND,
+      RAGDOLL_WORLD_BOUND
     );
     const nextAnchorZ = THREE.MathUtils.clamp(
       THREE.MathUtils.damp(ctx.standAnchorZ, pel.pos.z + ctx._comVel.z * lead, anchorFollowRate, safeDt),
-      -44,
-      44
+      -RAGDOLL_WORLD_BOUND,
+      RAGDOLL_WORLD_BOUND
     );
     [ctx.standAnchorX, ctx.standAnchorZ] = resolveHorizontalStandClearance(
       ctx,
@@ -823,8 +857,11 @@ export function stepLimpPostPhysics(
   pelClearance: number,
   onBeginGetUp: (ctx: RagdollInternalContext) => void
 ): boolean {
+  const pel = ctx.bodies[SEG.PELVIS];
+  const nearVerticalRest = Math.abs(pel.vel.y) < 1.25 && Math.abs(ctx._comVel.y) < 1.25;
+
   // If the body rolled off an elevated ledge/tree into open air, drop back into active freefall ragdoll
-  if (!anyTouchedNow && pelClearance > 0.56) {
+  if (!anyTouchedNow && pelClearance > 0.56 && !nearVerticalRest) {
     ctx.anyGroundTouched = false;
     ctx.limpSettleTimer = 0;
     ctx.postStunTimer = 0;
@@ -853,7 +890,7 @@ export function stepLimpPostPhysics(
       ctx.postStunTimer += safeDt;
     }
 
-    if (anyTouchedNow && ctx.anyGroundTouched && maxSpdSq < 0.24) {
+    if ((anyTouchedNow && ctx.anyGroundTouched && maxSpdSq < 0.24) || (anyTouchedNow && nearVerticalRest && maxSpdSq < 0.72)) {
       ctx.limpSettleTimer += safeDt;
     } else {
       ctx.limpSettleTimer = Math.max(0, ctx.limpSettleTimer - safeDt * 1.5);
@@ -872,18 +909,33 @@ export function stepLimpPostPhysics(
     const minLimpTime = ctx.pinnedByPlayerTimer > 0 ? 1.45 : 1.15;
     const settleReady =
       ctx.limpSettleTimer > 0.42 ||
-      (ctx.limpTimer > 2.65 && maxSpdSq < 1.1) ||
+      (ctx.limpTimer > 2.4 && maxSpdSq < 1.35) ||
       (ctx.pinnedByPlayerTimer > 0 && ctx.limpTimer > 1.45 && maxSpdSq < 1.8);
 
-    if (
-      ctx.allowAutoGetUp &&
+    const normalFloorGetUp =
       anyTouchedNow &&
       ctx.anyGroundTouched &&
-      pelClearance < 0.56 &&
+      pelClearance < 0.72 &&
       ctx.impactStunTimer <= 0 &&
       ctx.limpTimer > minLimpTime &&
-      settleReady
-    ) {
+      settleReady;
+
+    // Hanging off a block edge (pelvis dangling over drop while limbs/torso rest on block) or snagged upright
+    const edgeHangGetUp =
+      (anyTouchedNow || ctx.anyGroundTouched) &&
+      ctx.impactStunTimer <= 0 &&
+      ctx.limpTimer > Math.max(minLimpTime, 1.95) &&
+      nearVerticalRest &&
+      maxSpdSq < 4.5;
+
+    // Guaranteed failsafe: stand up no matter what if not falling fast after 3.2s
+    const guaranteedStandFailsafe =
+      ctx.limpTimer > 3.2 &&
+      Math.abs(pel.vel.y) < 1.85 &&
+      Math.abs(ctx._comVel.y) < 1.85;
+
+    if (ctx.allowAutoGetUp && (normalFloorGetUp || edgeHangGetUp || guaranteedStandFailsafe)) {
+      ctx.impactStunTimer = 0;
       onBeginGetUp(ctx);
     }
   }

@@ -106,8 +106,19 @@ export interface ProceduralTextureSet {
   rtsSleeve: THREE.CanvasTexture;
   rtsGraffiti1: THREE.CanvasTexture;
   rtsGraffiti2: THREE.CanvasTexture;
+  rtsGraffiti3: THREE.CanvasTexture;
+  rtsGraffiti4: THREE.CanvasTexture;
+  rtsGraffitis: THREE.CanvasTexture[];
   lksGraffiti1: THREE.CanvasTexture;
   lksGraffiti2: THREE.CanvasTexture;
+  lksGraffiti3: THREE.CanvasTexture;
+  lksGraffiti4: THREE.CanvasTexture;
+  lksGraffitis: THREE.CanvasTexture[];
+  slangGraffiti1: THREE.CanvasTexture;
+  slangGraffiti2: THREE.CanvasTexture;
+  slangGraffiti3: THREE.CanvasTexture;
+  slangGraffiti4: THREE.CanvasTexture;
+  slangGraffitis: THREE.CanvasTexture[];
   abdomenTank: THREE.CanvasTexture;
   teeSleeve: THREE.CanvasTexture;
   sleeveBump: THREE.CanvasTexture;
@@ -915,20 +926,35 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
   contactShadow.colorSpace = THREE.SRGBColorSpace;
   contactShadow.needsUpdate = true;
 
-  // 14. Street-Art Gang Graffiti Wall Murals (1024x512, 2:1 aspect for RTS North & ŁKS South)
-  const buildGraffitiWallTex = (
-    wallHex: string,
-    mainTag: string,
-    subTag: string,
-    primaryHex: string,
-    secondaryHex: string,
-    accentHex: string,
-    seed: number
-  ): THREE.CanvasTexture => {
+  // 14. Street-Art Gang Graffiti & Polish Slang Wall Murals (1024x512, 2:1 aspect)
+  const buildGraffitiWallTex = (opts: {
+    wallHex: string;
+    mainTag: string;
+    subTag: string;
+    cornerTag?: string;
+    primaryHex: string;
+    secondaryHex: string;
+    accentHex: string;
+    triStripe?: 'lks' | 'rts' | 'none';
+    skewDir?: number;
+    seed: number;
+  }): THREE.CanvasTexture => {
+    const {
+      wallHex,
+      mainTag,
+      subTag,
+      cornerTag,
+      primaryHex,
+      secondaryHex,
+      accentHex,
+      triStripe = 'none',
+      skewDir = -0.14,
+      seed,
+    } = opts;
     const [gc, gctx] = makeCanvas(1024, 512, wallHex);
     // Subtle brick / concrete panel noise & mortar lines
     for (let y = 0; y < 512; y += 32) {
-      gctx.fillStyle = 'rgba(0,0,0,0.14)';
+      gctx.fillStyle = 'rgba(0,0,0,0.16)';
       gctx.fillRect(0, y, 1024, 2);
       const offset = ((y / 32) % 2) * 48;
       for (let x = offset; x < 1024; x += 96) {
@@ -936,82 +962,124 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
       }
     }
     for (let i = 0; i < 4200; i++) {
-      gctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.028)' : 'rgba(0,0,0,0.05)';
+      gctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.055)';
       gctx.fillRect(((i * 97 + seed * 31) % 1024), ((i * 53 + seed * 17) % 512), 3, 3);
     }
 
-    // Club tri-band spray streak across the wall
-    gctx.fillStyle = primaryHex;
-    gctx.globalAlpha = 0.24;
-    gctx.fillRect(0, 195, 1024, 42);
-    gctx.fillStyle = secondaryHex;
-    gctx.fillRect(0, 237, 1024, 38);
-    gctx.fillStyle = primaryHex;
-    gctx.fillRect(0, 275, 1024, 42);
-    gctx.globalAlpha = 1;
+    // Crisp gang tri-color banner (White-Red-White for ŁKS, Red-White-Red for RTS)
+    if (triStripe === 'lks') {
+      gctx.globalAlpha = 0.88;
+      gctx.fillStyle = '#f4f6fa';
+      gctx.fillRect(0, 148, 1024, 62);
+      gctx.fillStyle = '#d61f26';
+      gctx.fillRect(0, 210, 1024, 64);
+      gctx.fillStyle = '#f4f6fa';
+      gctx.fillRect(0, 274, 1024, 62);
+      gctx.globalAlpha = 0.25;
+      gctx.fillStyle = '#09090b';
+      gctx.fillRect(0, 144, 1024, 5);
+      gctx.fillRect(0, 336, 1024, 6);
+      gctx.globalAlpha = 1;
+    } else if (triStripe === 'rts') {
+      gctx.globalAlpha = 0.86;
+      gctx.fillStyle = '#c8102e';
+      gctx.fillRect(0, 148, 1024, 62);
+      gctx.fillStyle = '#f8fafc';
+      gctx.fillRect(0, 210, 1024, 64);
+      gctx.fillStyle = '#c8102e';
+      gctx.fillRect(0, 274, 1024, 62);
+      gctx.globalAlpha = 0.25;
+      gctx.fillStyle = '#09090b';
+      gctx.fillRect(0, 144, 1024, 5);
+      gctx.fillRect(0, 336, 1024, 6);
+      gctx.globalAlpha = 1;
+    } else {
+      gctx.fillStyle = primaryHex;
+      gctx.globalAlpha = 0.24;
+      gctx.fillRect(0, 185, 1024, 42);
+      gctx.fillStyle = secondaryHex;
+      gctx.fillRect(0, 227, 1024, 38);
+      gctx.fillStyle = primaryHex;
+      gctx.fillRect(0, 265, 1024, 42);
+      gctx.globalAlpha = 1;
+    }
 
     // Spray-paint halo behind main wordmark
     radGrad(
       gctx,
       512,
-      238,
+      236,
       30,
-      360,
+      380,
       [
         [0, accentHex],
-        [0.55, 'rgba(0,0,0,0.22)'],
+        [0.55, 'rgba(0,0,0,0.24)'],
         [1, 'rgba(0,0,0,0)'],
       ],
-      110,
-      30,
-      804,
-      420
+      96,
+      28,
+      832,
+      430
     );
 
-    // Paint splatters & drips
-    for (let s = 0; s < 55; s++) {
-      const sx = 120 + ((s * 173 + seed * 41) % 780);
-      const sy = 90 + ((s * 89 + seed * 29) % 310);
+    // Paint splatters & spray drips
+    for (let s = 0; s < 68; s++) {
+      const sx = 90 + ((s * 173 + seed * 41) % 840);
+      const sy = 76 + ((s * 89 + seed * 29) % 330);
       const sr = 2 + (s % 6);
       gctx.fillStyle = s % 3 === 0 ? primaryHex : s % 3 === 1 ? secondaryHex : '#141417';
-      gctx.globalAlpha = 0.72;
+      gctx.globalAlpha = 0.78;
       gctx.beginPath();
       gctx.arc(sx, sy, sr, 0, Math.PI * 2);
       gctx.fill();
       if (s % 4 === 0) {
-        gctx.fillRect(sx - 1.5, sy, 3, 28 + (s % 42));
+        gctx.fillRect(sx - 1.5, sy, 3, 28 + (s % 46));
       }
     }
     gctx.globalAlpha = 1;
 
-    // Slanted street tag main lettering
+    // Optional corner spray tag
+    if (cornerTag) {
+      gctx.save();
+      gctx.translate(82, 70);
+      gctx.rotate(-0.07);
+      gctx.font = '900 40px "JetBrains Mono", monospace';
+      gctx.textAlign = 'left';
+      gctx.textBaseline = 'middle';
+      gctx.lineWidth = 8;
+      gctx.strokeStyle = '#0d0d10';
+      gctx.strokeText(cornerTag, 0, 0);
+      gctx.fillStyle = secondaryHex;
+      gctx.fillText(cornerTag, 0, 0);
+      gctx.restore();
+    }
+
+    // Slanted street tag main lettering (auto-sized for longer Polish slang tags)
+    const fontSize = mainTag.length > 10 ? 116 : mainTag.length > 7 ? 142 : 178;
     gctx.save();
-    gctx.translate(512, 232);
-    gctx.transform(1, -0.05, -0.14, 1, 0, 0);
-    gctx.font = '900 184px "Plus Jakarta Sans", Arial, sans-serif';
+    gctx.translate(512, 230);
+    gctx.transform(1, -0.045, skewDir, 1, 0, 0);
+    gctx.font = `900 ${fontSize}px "Plus Jakarta Sans", Arial, sans-serif`;
     gctx.textAlign = 'center';
     gctx.textBaseline = 'middle';
     gctx.lineJoin = 'round';
-    // Drop shadow
-    gctx.fillStyle = 'rgba(0,0,0,0.78)';
+    gctx.fillStyle = 'rgba(0,0,0,0.82)';
     gctx.fillText(mainTag, 12, 14);
-    // Thick black street outline
     gctx.lineWidth = 24;
     gctx.strokeStyle = '#0e0e11';
     gctx.strokeText(mainTag, 0, 0);
-    // Secondary color inner rim
     gctx.lineWidth = 9;
     gctx.strokeStyle = secondaryHex;
     gctx.strokeText(mainTag, 0, 0);
-    // Primary fill
     gctx.fillStyle = primaryHex;
     gctx.fillText(mainTag, 0, 0);
     gctx.restore();
 
-    // Subtitle / year stencil tag
+    // Subtitle / slang stencil tag
+    const subSize = subTag.length > 26 ? 42 : 50;
     gctx.save();
-    gctx.translate(512, 376);
-    gctx.font = '800 56px "JetBrains Mono", monospace';
+    gctx.translate(512, 386);
+    gctx.font = `800 ${subSize}px "JetBrains Mono", monospace`;
     gctx.textAlign = 'center';
     gctx.textBaseline = 'middle';
     gctx.lineWidth = 10;
@@ -1022,46 +1090,152 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     gctx.restore();
 
     // Bottom weathering
-    linGrad(gctx, 0, 400, 0, 512, [[0, 'rgba(0,0,0,0)'], [1, 'rgba(12,11,10,0.45)']], 0, 400, 1024, 112);
+    linGrad(gctx, 0, 400, 0, 512, [[0, 'rgba(0,0,0,0)'], [1, 'rgba(12,11,10,0.48)']], 0, 400, 1024, 112);
     return makeTex(gc, aniso, 1, 1, true, THREE.ClampToEdgeWrapping);
   };
 
-  const rtsGraffiti1 = buildGraffitiWallTex(
-    '#856f5d',
-    'RTS',
-    'WIDZEW · 1910',
-    '#d61f26',
-    '#f8fafc',
-    'rgba(214,31,38,0.45)',
-    11
-  );
-  const rtsGraffiti2 = buildGraffitiWallTex(
-    '#7c6858',
-    'RTS CREW',
-    'CZERWONO-BIAŁO-CZERWONI',
-    '#f8fafc',
-    '#d61f26',
-    'rgba(248,250,252,0.38)',
-    23
-  );
-  const lksGraffiti1 = buildGraffitiWallTex(
-    '#867464',
-    'ŁKS',
-    'ŁÓDŹ · 1908',
-    '#f8fafc',
-    '#d61f26',
-    'rgba(248,250,252,0.42)',
-    37
-  );
-  const lksGraffiti2 = buildGraffitiWallTex(
-    '#7d6c5d',
-    'ŁKS 1908',
-    'BIAŁO-CZERWONO-BIALI',
-    '#d61f26',
-    '#f8fafc',
-    'rgba(214,31,38,0.40)',
-    49
-  );
+  // RTS Red-White-Red Gang Graffitis
+  const rtsGraffiti1 = buildGraffitiWallTex({
+    wallHex: '#856f5d',
+    mainTag: 'RTS',
+    subTag: 'WIDZEW · 1910 · TU NASZ REWIR',
+    cornerTag: 'WSCHÓD',
+    primaryHex: '#d61f26',
+    secondaryHex: '#f8fafc',
+    accentHex: 'rgba(214,31,38,0.45)',
+    triStripe: 'rts',
+    seed: 11,
+  });
+  const rtsGraffiti2 = buildGraffitiWallTex({
+    wallHex: '#6c5c50',
+    mainTag: 'RTS CREW',
+    subTag: 'CZERWONO-BIAŁO-CZERWONI',
+    cornerTag: '1910',
+    primaryHex: '#f8fafc',
+    secondaryHex: '#d61f26',
+    accentHex: 'rgba(248,250,252,0.38)',
+    triStripe: 'rts',
+    skewDir: 0.1,
+    seed: 23,
+  });
+  const rtsGraffiti3 = buildGraffitiWallTex({
+    wallHex: '#595450',
+    mainTag: 'TYLKO WIDZEW',
+    subTag: 'JAZDA Z NIMI · SERCE ŁODZI',
+    cornerTag: 'RTS!',
+    primaryHex: '#ef4444',
+    secondaryHex: '#f8fafc',
+    accentHex: 'rgba(200,16,46,0.42)',
+    triStripe: 'rts',
+    seed: 31,
+  });
+  const rtsGraffiti4 = buildGraffitiWallTex({
+    wallHex: '#7d6152',
+    mainTag: 'WIDZEW PANY',
+    subTag: 'SZTYWNIUTKO · NIE WCHODŹ TU',
+    cornerTag: '1910',
+    primaryHex: '#f8fafc',
+    secondaryHex: '#c8102e',
+    accentHex: 'rgba(200,16,46,0.36)',
+    triStripe: 'rts',
+    seed: 41,
+  });
+
+  // ŁKS White-Red-White (Biało-Czerwono-Biali) Gang Graffitis
+  const lksGraffiti1 = buildGraffitiWallTex({
+    wallHex: '#666b73',
+    mainTag: 'ŁKS',
+    subTag: 'ŁÓDŹ · 1908 · BIAŁO-CZERWONO-BIALI',
+    cornerTag: 'B·C·B',
+    primaryHex: '#f8fafc',
+    secondaryHex: '#d61f26',
+    accentHex: 'rgba(248,250,252,0.42)',
+    triStripe: 'lks',
+    seed: 37,
+  });
+  const lksGraffiti2 = buildGraffitiWallTex({
+    wallHex: '#7d6c5d',
+    mainTag: 'ŁKS 1908',
+    subTag: 'BIAŁO-CZERWONO-BIALI · RODOWICI',
+    cornerTag: 'ŁÓDŹ',
+    primaryHex: '#d61f26',
+    secondaryHex: '#f8fafc',
+    accentHex: 'rgba(214,31,38,0.40)',
+    triStripe: 'lks',
+    skewDir: 0.08,
+    seed: 49,
+  });
+  const lksGraffiti3 = buildGraffitiWallTex({
+    wallHex: '#555b63',
+    mainTag: 'TYLKO ŁKS',
+    subTag: 'POLESIE & ŚRÓDMIEŚCIE · REWIR',
+    cornerTag: '1908',
+    primaryHex: '#f8fafc',
+    secondaryHex: '#d61f26',
+    accentHex: 'rgba(248,250,252,0.45)',
+    triStripe: 'lks',
+    seed: 61,
+  });
+  const lksGraffiti4 = buildGraffitiWallTex({
+    wallHex: '#726960',
+    mainTag: 'B·C·B CREW',
+    subTag: 'BIAŁO-CZERWONO-BIALI · ELO MORDO',
+    cornerTag: 'ŁKS',
+    primaryHex: '#d61f26',
+    secondaryHex: '#f8fafc',
+    accentHex: 'rgba(214,31,38,0.38)',
+    triStripe: 'lks',
+    seed: 73,
+  });
+
+  // Polish Street Slang Urban Graffitis
+  const slangGraffiti1 = buildGraffitiWallTex({
+    wallHex: '#635d56',
+    mainTag: 'SIEMA MORDO',
+    subTag: 'SZTYWNIUTKO NA REWIRZE · ELO',
+    cornerTag: '100%',
+    primaryHex: '#facc15',
+    secondaryHex: '#f8fafc',
+    accentHex: 'rgba(250,204,21,0.36)',
+    skewDir: -0.16,
+    seed: 83,
+  });
+  const slangGraffiti2 = buildGraffitiWallTex({
+    wallHex: '#5d6660',
+    mainTag: 'NIE MA LIPY',
+    subTag: 'TRZYMAJ FASON BYKU · BEZ LĘKU',
+    cornerTag: 'ULICA',
+    primaryHex: '#38bdf8',
+    secondaryHex: '#f8fafc',
+    accentHex: 'rgba(56,189,248,0.34)',
+    skewDir: 0.12,
+    seed: 97,
+  });
+  const slangGraffiti3 = buildGraffitiWallTex({
+    wallHex: '#6e5854',
+    mainTag: 'ELO WARIAT!',
+    subTag: 'ULICZNE ZASADY · UWAŻAJ NA SIEBIE',
+    cornerTag: 'PDW',
+    primaryHex: '#fb923c',
+    secondaryHex: '#fef08a',
+    accentHex: 'rgba(251,146,60,0.35)',
+    seed: 109,
+  });
+  const slangGraffiti4 = buildGraffitiWallTex({
+    wallHex: '#565965',
+    mainTag: 'POZDRO DZIELNIA',
+    subTag: 'KTO PYTA NIE BŁĄDZI · CICHO TAM',
+    cornerTag: 'ŁÓDŹ',
+    primaryHex: '#4ade80',
+    secondaryHex: '#f8fafc',
+    accentHex: 'rgba(74,222,128,0.32)',
+    skewDir: -0.1,
+    seed: 127,
+  });
+
+  const rtsGraffitis = [rtsGraffiti1, rtsGraffiti2, rtsGraffiti3, rtsGraffiti4];
+  const lksGraffitis = [lksGraffiti1, lksGraffiti2, lksGraffiti3, lksGraffiti4];
+  const slangGraffitis = [slangGraffiti1, slangGraffiti2, slangGraffiti3, slangGraffiti4];
 
   const set = {
     asphalt,
@@ -1086,8 +1260,19 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     rtsSleeve,
     rtsGraffiti1,
     rtsGraffiti2,
+    rtsGraffiti3,
+    rtsGraffiti4,
+    rtsGraffitis,
     lksGraffiti1,
     lksGraffiti2,
+    lksGraffiti3,
+    lksGraffiti4,
+    lksGraffitis,
+    slangGraffiti1,
+    slangGraffiti2,
+    slangGraffiti3,
+    slangGraffiti4,
+    slangGraffitis,
     abdomenTank,
     teeSleeve,
     sleeveBump,

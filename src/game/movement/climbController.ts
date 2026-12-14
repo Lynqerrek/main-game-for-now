@@ -144,6 +144,9 @@ export class ClimbController {
     fromAir: boolean,
     settings: ControllerSettings
   ): ClimbOrRagdollEvaluation {
+    if (state.handsTied) {
+      return this.rejectEval(false);
+    }
     const fwdX = Math.sin(state.currentRotation);
     const fwdZ = Math.cos(state.currentRotation);
     const approachHorizSpd = Math.hypot(state.vel.x, state.vel.z);
@@ -716,6 +719,7 @@ export class ClimbController {
     plan: ClimbPlan,
     animRuntime: AnimRuntimeState
   ): void {
+    if (state.handsTied) return;
     state.climbCounter += 1;
     const mir: 1 | -1 = state.climbCounter % 2 === 0 ? 1 : -1;
     state.climbMode = plan.mode;

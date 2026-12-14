@@ -7,6 +7,7 @@ import {
 import { applyForcesAndDamping } from './euphoriaBehavior';
 import {
   BONE_DIM,
+  RAGDOLL_WORLD_BOUND,
   RagdollInternalContext,
   SEG,
   SEG_COUNT,
@@ -26,6 +27,7 @@ import {
   integratePredict,
   solveAllBallJoints,
   solveAllConeTwistJoints,
+  solveHandsTiedConstraint,
   solveHingeJoint,
   solveXPBDConstraints,
 } from './xpbdSolver';
@@ -66,8 +68,8 @@ export function sampleGetUpHeadroom(
     sampleLocalCeilingHeight(ctx, pelX, pelZ, floorY, 0.34),
     sampleLocalCeilingHeight(
       ctx,
-      THREE.MathUtils.clamp(pelX + sinY * 0.24, -44, 44),
-      THREE.MathUtils.clamp(pelZ + cosY * 0.24, -44, 44),
+      THREE.MathUtils.clamp(pelX + sinY * 0.24, -RAGDOLL_WORLD_BOUND, RAGDOLL_WORLD_BOUND),
+      THREE.MathUtils.clamp(pelZ + cosY * 0.24, -RAGDOLL_WORLD_BOUND, RAGDOLL_WORLD_BOUND),
       floorY,
       0.30
     ),
@@ -75,6 +77,17 @@ export function sampleGetUpHeadroom(
     sampleLocalCeilingHeight(ctx, hd.x, hd.z, floorY, 0.24)
   );
 }
+
+const EDGE_SUPPORT_SEGMENTS = [
+  SEG.CHEST,
+  SEG.SPINE,
+  SEG.L_THIGH,
+  SEG.R_THIGH,
+  SEG.L_SHIN,
+  SEG.R_SHIN,
+  SEG.L_FOOT,
+  SEG.R_FOOT,
+] as const;
 
 export function beginGetUp(ctx: RagdollInternalContext): void {
   const pel = ctx.bodies[SEG.PELVIS];
@@ -93,12 +106,65 @@ export function beginGetUp(ctx: RagdollInternalContext): void {
   ctx.getUpRollSide = ctx._v2.y >= 0 ? 1 : -1;
 
   ctx.currentYaw = extractSettledYaw(ctx, ctx.currentYaw, ctx.getUpSupine);
-  const rawFloorY = sampleLocalGround(ctx, pel.pos.x, pel.pos.z, pel.pos.y + 0.35, 0.35, 0.12);
+  let anchorSeedX = pel.pos.x;
+  let anchorSeedZ = pel.pos.z;
+  let rawFloorY = sampleLocalGround(ctx, anchorSeedX, anchorSeedZ, pel.pos.y + 0.35, 0.35, 0.12);
+
+  // When hanging half off a block edge, pelvis may overhang open air while torso/legs rest on the block top.
+  // Probe body segments and nearby radial offsets to pull the get-up anchor onto the supporting surface.
+  if (rawFloorY < pel.pos.y - 0.48) {
+    let bestSupportY = rawFloorY;
+    let bestSupportX = anchorSeedX;
+    let bestSupportZ = anchorSeedZ;
+    let bestScore = -Infinity;
+    const minValidY = pel.pos.y - 0.52;
+    const maxValidY = pel.pos.y + 0.58;
+
+    for (let i = 0; i < EDGE_SUPPORT_SEGMENTS.length; i++) {
+      const sp = ctx.bodies[EDGE_SUPPORT_SEGMENTS[i]].pos;
+      const sy = sampleLocalGround(ctx, sp.x, sp.z, pel.pos.y + 0.48, 0.32, 0.12);
+      if (sy >= minValidY && sy <= maxValidY) {
+        const dPel = Math.hypot(sp.x - pel.pos.x, sp.z - pel.pos.z);
+        const score = sy * 2.0 - dPel * 0.55;
+        if (score > bestScore) {
+          bestScore = score;
+          bestSupportY = sy;
+          bestSupportX = sp.x;
+          bestSupportZ = sp.z;
+        }
+      }
+    }
+
+    for (const rad of [0.34, 0.62]) {
+      for (let a = 0; a < 8; a++) {
+        const ang = (a / 8) * Math.PI * 2;
+        const px = pel.pos.x + Math.cos(ang) * rad;
+        const pz = pel.pos.z + Math.sin(ang) * rad;
+        const sy = sampleLocalGround(ctx, px, pz, pel.pos.y + 0.48, 0.28, 0.12);
+        if (sy >= minValidY && sy <= maxValidY) {
+          const score = sy * 2.0 - rad * 0.65;
+          if (score > bestScore) {
+            bestScore = score;
+            bestSupportY = sy;
+            bestSupportX = px;
+            bestSupportZ = pz;
+          }
+        }
+      }
+    }
+
+    if (bestScore > -Infinity && bestSupportY > rawFloorY + 0.25) {
+      anchorSeedX = bestSupportX;
+      anchorSeedZ = bestSupportZ;
+      rawFloorY = bestSupportY;
+    }
+  }
+
   const standCheckH = ctx.returnToActiveStand ? 1.82 : 0.95;
   const [safeAnchorX, safeAnchorZ] = resolveHorizontalStandClearance(
     ctx,
-    pel.pos.x,
-    pel.pos.z,
+    anchorSeedX,
+    anchorSeedZ,
     rawFloorY,
     0.34,
     standCheckH
@@ -109,7 +175,7 @@ export function beginGetUp(ctx: RagdollInternalContext): void {
     ctx,
     ctx.getUpAnchorX,
     ctx.getUpAnchorZ,
-    pel.pos.y + 0.35,
+    Math.max(pel.pos.y, rawFloorY) + 0.35,
     0.35,
     0.12
   );
@@ -469,8 +535,8 @@ export function evaluateGetUpTargetPose(
   const latFlare = THREE.MathUtils.clamp(0.048 + (ctx.lShOffX - 0.184) * 4.3, 0.05, 0.41);
 
   const clampedP = THREE.MathUtils.clamp(p, 0, 1);
-  const prePelX = THREE.MathUtils.clamp(ctx.getUpAnchorX, -44, 44);
-  const prePelZ = THREE.MathUtils.clamp(ctx.getUpAnchorZ, -44, 44);
+  const prePelX = THREE.MathUtils.clamp(ctx.getUpAnchorX, -RAGDOLL_WORLD_BOUND, RAGDOLL_WORLD_BOUND);
+  const prePelZ = THREE.MathUtils.clamp(ctx.getUpAnchorZ, -RAGDOLL_WORLD_BOUND, RAGDOLL_WORLD_BOUND);
   if (!ctx.returnToActiveStand) {
     const liveHeadroom = sampleGetUpHeadroom(ctx, prePelX, prePelZ, ctx.getUpFloorY);
     if (liveHeadroom < 1.80) {
@@ -559,8 +625,16 @@ export function evaluateGetUpTargetPose(
   const rHandX = lowRoof ? 0 : 0.06 * endMatch;
 
   const standCheckH = ctx.returnToActiveStand ? 1.82 : 0.95;
-  const rawPelX = THREE.MathUtils.clamp(ctx.getUpAnchorX + Math.sin(ctx.currentYaw) * stepFwd, -44, 44);
-  const rawPelZ = THREE.MathUtils.clamp(ctx.getUpAnchorZ + Math.cos(ctx.currentYaw) * stepFwd, -44, 44);
+  const rawPelX = THREE.MathUtils.clamp(
+    ctx.getUpAnchorX + Math.sin(ctx.currentYaw) * stepFwd,
+    -RAGDOLL_WORLD_BOUND,
+    RAGDOLL_WORLD_BOUND
+  );
+  const rawPelZ = THREE.MathUtils.clamp(
+    ctx.getUpAnchorZ + Math.cos(ctx.currentYaw) * stepFwd,
+    -RAGDOLL_WORLD_BOUND,
+    RAGDOLL_WORLD_BOUND
+  );
   const [pelX, pelZ] = resolveHorizontalStandClearance(
     ctx,
     rawPelX,
@@ -585,14 +659,24 @@ export function evaluateGetUpTargetPose(
   placeGetUpChild(ctx, SEG.NECK, SEG.HEAD, ctx._vecNeckToUpperNeck, ctx._vecHeadToUpperNeck, headPitch * (1 - neckShare), headYaw * (1 - neckShare), 0);
 
   // 3. Arms & Hands
-  const wristAngle = clampedP < 0.62 ? -0.22 : 0;
-  placeGetUpChild(ctx, SEG.CHEST, SEG.L_UPPER_ARM, ctx._vecChestToLSh, ctx._vecUpperArmTop, lShX, 0, lShZ);
-  placeGetUpChild(ctx, SEG.L_UPPER_ARM, SEG.L_FORE_ARM, ctx._vecUpperArmBot, ctx._vecForeArmTop, lElbX, 0, 0);
-  placeGetUpChild(ctx, SEG.L_FORE_ARM, SEG.L_HAND, ctx._vecForeArmBot, ctx._vecHandTop, THREE.MathUtils.lerp(wristAngle, lHandX, endMatch), 0, 0);
+  if (ctx.handsTied) {
+    placeGetUpChild(ctx, SEG.CHEST, SEG.L_UPPER_ARM, ctx._vecChestToLSh, ctx._vecUpperArmTop, 0.62, 0, -0.35);
+    placeGetUpChild(ctx, SEG.L_UPPER_ARM, SEG.L_FORE_ARM, ctx._vecUpperArmBot, ctx._vecForeArmTop, -0.45, 0, 0);
+    placeGetUpChild(ctx, SEG.L_FORE_ARM, SEG.L_HAND, ctx._vecForeArmBot, ctx._vecHandTop, 0.14, 0, 0);
 
-  placeGetUpChild(ctx, SEG.CHEST, SEG.R_UPPER_ARM, ctx._vecChestToRSh, ctx._vecUpperArmTop, rShX, 0, rShZ);
-  placeGetUpChild(ctx, SEG.R_UPPER_ARM, SEG.R_FORE_ARM, ctx._vecUpperArmBot, ctx._vecForeArmTop, rElbX, 0, 0);
-  placeGetUpChild(ctx, SEG.R_FORE_ARM, SEG.R_HAND, ctx._vecForeArmBot, ctx._vecHandTop, THREE.MathUtils.lerp(wristAngle, rHandX, endMatch), 0, 0);
+    placeGetUpChild(ctx, SEG.CHEST, SEG.R_UPPER_ARM, ctx._vecChestToRSh, ctx._vecUpperArmTop, 0.62, 0, 0.35);
+    placeGetUpChild(ctx, SEG.R_UPPER_ARM, SEG.R_FORE_ARM, ctx._vecUpperArmBot, ctx._vecForeArmTop, -0.45, 0, 0);
+    placeGetUpChild(ctx, SEG.R_FORE_ARM, SEG.R_HAND, ctx._vecForeArmBot, ctx._vecHandTop, 0.14, 0, 0);
+  } else {
+    const wristAngle = clampedP < 0.62 ? -0.22 : 0;
+    placeGetUpChild(ctx, SEG.CHEST, SEG.L_UPPER_ARM, ctx._vecChestToLSh, ctx._vecUpperArmTop, lShX, 0, lShZ);
+    placeGetUpChild(ctx, SEG.L_UPPER_ARM, SEG.L_FORE_ARM, ctx._vecUpperArmBot, ctx._vecForeArmTop, lElbX, 0, 0);
+    placeGetUpChild(ctx, SEG.L_FORE_ARM, SEG.L_HAND, ctx._vecForeArmBot, ctx._vecHandTop, THREE.MathUtils.lerp(wristAngle, lHandX, endMatch), 0, 0);
+
+    placeGetUpChild(ctx, SEG.CHEST, SEG.R_UPPER_ARM, ctx._vecChestToRSh, ctx._vecUpperArmTop, rShX, 0, rShZ);
+    placeGetUpChild(ctx, SEG.R_UPPER_ARM, SEG.R_FORE_ARM, ctx._vecUpperArmBot, ctx._vecForeArmTop, rElbX, 0, 0);
+    placeGetUpChild(ctx, SEG.R_FORE_ARM, SEG.R_HAND, ctx._vecForeArmBot, ctx._vecHandTop, THREE.MathUtils.lerp(wristAngle, rHandX, endMatch), 0, 0);
+  }
 
   // 4. Legs & Feet
   const midLAnkle = THREE.MathUtils.clamp(-(pelPitch * 0.35 + lHipX * 0.4 + lKneeX * 0.5), -0.96, 0.35);
@@ -938,6 +1022,7 @@ export function stepGetUpMode(
   // Always resolve contacts against floors, walls, doors, low ceilings, & sweepers without kicking doors open
   solveStaticSnapshotContacts(ctx);
   solveAllBallJoints(ctx);
+  solveHandsTiedConstraint(ctx);
   solveAllConeTwistJoints(ctx);
   solveHingeJoint(ctx, SEG.L_UPPER_ARM, SEG.L_FORE_ARM, -2.35, -0.05);
   solveHingeJoint(ctx, SEG.R_UPPER_ARM, SEG.R_FORE_ARM, -2.35, -0.05);
@@ -945,6 +1030,7 @@ export function stepGetUpMode(
   solveHingeJoint(ctx, SEG.R_THIGH, SEG.R_SHIN, 0.05, 2.42);
   solveStaticSnapshotContacts(ctx);
   solveAllBallJoints(ctx);
+  solveHandsTiedConstraint(ctx);
   solveStaticSnapshotContacts(ctx);
   for (let i = 0; i < SEG_COUNT; i++) {
     ctx.bodies[i].prevPos.copy(ctx.bodies[i].pos);
@@ -980,8 +1066,8 @@ export function stepGetUpMode(
   }
   ctx.anyGroundTouched = anyTouchedNow || pelClearance < 0.78;
 
-  // Drop back to LIMP if rolled off a tall ledge during early get-up
-  if (!anyTouchedNow && pelClearance > 1.32 && p < 0.72) {
+  // Drop back to LIMP only if actively plummeting fast off a tall ledge
+  if (!anyTouchedNow && pelClearance > 2.1 && pel.vel.y < -3.2 && p < 0.45) {
     ctx.mode = 'LIMP';
     ctx.getUpTimer = 0;
     ctx.anyGroundTouched = false;
@@ -993,8 +1079,8 @@ export function stepGetUpMode(
     solveStaticSnapshotContacts(ctx);
     computeCenterOfMass(ctx);
 
-    const finalPelX = THREE.MathUtils.clamp(pel.pos.x, -44, 44);
-    const finalPelZ = THREE.MathUtils.clamp(pel.pos.z, -44, 44);
+    const finalPelX = THREE.MathUtils.clamp(pel.pos.x, -RAGDOLL_WORLD_BOUND, RAGDOLL_WORLD_BOUND);
+    const finalPelZ = THREE.MathUtils.clamp(pel.pos.z, -RAGDOLL_WORLD_BOUND, RAGDOLL_WORLD_BOUND);
     if (!ctx.returnToActiveStand) {
       const finalHeadroom = sampleGetUpHeadroom(ctx, finalPelX, finalPelZ, ctx.lastGroundCheckY);
       if (finalHeadroom < 1.80) {

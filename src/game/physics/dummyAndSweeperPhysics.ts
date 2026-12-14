@@ -261,7 +261,9 @@ export class DummyAndSweeperPhysics {
               pnx * spd * 0.45,
               pnz * spd * 0.45
             );
-            if (push.speed >= 2.8 && b.applyHitImpulse) {
+            const friendlyLks =
+              a.groupId === 'player_lks' && b.groupId === 'player_lks';
+            if (push.speed >= 2.8 && b.applyHitImpulse && !friendlyLks) {
               const nowSec = performance.now() * 0.001;
               const nextAllowed = this.dummyBumpNextTime.get(b) ?? 0;
               if (nowSec >= nextAllowed) {
@@ -299,7 +301,9 @@ export class DummyAndSweeperPhysics {
               pnx * spd * 0.45,
               pnz * spd * 0.45
             );
-            if (push.speed >= 2.8 && a.applyHitImpulse) {
+            const friendlyLks =
+              a.groupId === 'player_lks' && b.groupId === 'player_lks';
+            if (push.speed >= 2.8 && a.applyHitImpulse && !friendlyLks) {
               const nowSec = performance.now() * 0.001;
               const nextAllowed = this.dummyBumpNextTime.get(a) ?? 0;
               if (nowSec >= nextAllowed) {
@@ -433,7 +437,10 @@ export class DummyAndSweeperPhysics {
           pos.y >= dummy.baseY + 0.16 &&
           (preVy < -0.15 || pos.y >= dummy.baseY + Math.min(0.40, dummy.height * 0.34));
 
-        if (jumpHorizBang || jumpDropOnTop) {
+        const friendlyLksPair =
+          dummy.groupId === 'player_lks' && excludeDummy?.groupId === 'player_lks';
+
+        if (!friendlyLksPair && (jumpHorizBang || jumpDropOnTop)) {
           const activeRag = dummy.getActiveRagdoll?.() ?? null;
           if (dummy.kind === 'human') {
             // Separate cleanly along collision normal so player & dummy ragdolls don't spawn buried inside each other
@@ -522,7 +529,7 @@ export class DummyAndSweeperPhysics {
         pos.z += nz * pen;
 
         if (dot < -0.05) {
-          if (-dot > 2.65) {
+          if (-dot > 2.65 && !friendlyLksPair) {
             const nextAllowed = this.dummyBumpNextTime.get(dummy) ?? 0;
             if (worldTime >= nextAllowed) {
               const isSprintBump = -dot > 3.9;

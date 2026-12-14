@@ -87,7 +87,6 @@ export class NpcAiBrain {
     actor.obeyOrder = 'NONE';
     actor.obeyMoveMode = 'NONE';
     actor.obeyHandsUp = false;
-    actor.setHandsTied(false);
     actor.obeyUnderThreat = false;
     actor.unwatchedCaptiveTimer = 0;
     actor.obeyTimer = 0;
@@ -140,7 +139,6 @@ export class NpcAiBrain {
       actor.obeyOrder = 'NONE';
       actor.obeyMoveMode = 'NONE';
       actor.obeyHandsUp = false;
-      actor.setHandsTied(false);
       actor.obeyUnderThreat = false;
       actor.unwatchedCaptiveTimer = 0;
       actor.sittingBenchId = null;
@@ -148,7 +146,11 @@ export class NpcAiBrain {
       actor.movement.releaseBenchSeat(true);
       actor.movement.setCrouchWanted(false);
       actor.losingDefuseAttempted = false;
-      if (outcome.statusLabel === 'FREE TO GO' || outcome.statusLabel === 'WALKING AWAY') {
+      if (
+        outcome.statusLabel === 'FREE TO GO' ||
+        outcome.statusLabel === 'WALKING AWAY' ||
+        actor.handsTied
+      ) {
         this.behaviors.pickRoamPointAwayFrom(player.movement.pos.x, player.movement.pos.z, 11.5);
         state.roamPauseTimer = 0;
       }
@@ -178,7 +180,6 @@ export class NpcAiBrain {
         actor.obeyOrder = 'NONE';
         actor.obeyMoveMode = 'NONE';
         actor.obeyHandsUp = false;
-        actor.setHandsTied(false);
         actor.obeyUnderThreat = false;
         actor.unwatchedCaptiveTimer = 0;
         actor.obeyTimer = 0;
@@ -196,7 +197,6 @@ export class NpcAiBrain {
       actor.obeyOrder = 'NONE';
       actor.obeyMoveMode = 'NONE';
       actor.obeyHandsUp = false;
-      actor.setHandsTied(false);
       actor.obeyUnderThreat = false;
       actor.unwatchedCaptiveTimer = 0;
       actor.sittingBenchId = null;
@@ -218,7 +218,6 @@ export class NpcAiBrain {
       actor.obeyOrder = 'NONE';
       actor.obeyMoveMode = 'NONE';
       actor.obeyHandsUp = false;
-      actor.setHandsTied(false);
       actor.obeyUnderThreat = false;
       actor.unwatchedCaptiveTimer = 0;
       actor.sittingBenchId = null;
@@ -243,7 +242,6 @@ export class NpcAiBrain {
       actor.obeyOrder = 'NONE';
       actor.obeyMoveMode = 'NONE';
       actor.obeyHandsUp = false;
-      actor.setHandsTied(false);
       actor.obeyUnderThreat = false;
       actor.unwatchedCaptiveTimer = 0;
       actor.sittingBenchId = null;
@@ -311,7 +309,7 @@ export class NpcAiBrain {
       state.conservingStamina = false;
     }
 
-    // Knocked-out NPCs drop all combat aggro and revive calmly to stand down instead of restarting the fight
+    // Knocked-out NPCs drop combat aggro; captives keep remembering captivity and rope restraints upon reviving
     if (mv.wasted) {
       clearMovementIntent(actor);
       actor.combat.setAttackModeHeld(false);
@@ -331,28 +329,62 @@ export class NpcAiBrain {
       state.unreachableTimer = 0;
       state.comboFollowupsLeft = 0;
       state.threatActorId = null;
-      actor.obeyingPlayer = false;
-      actor.obeyOrder = 'NONE';
-      actor.obeyMoveMode = 'NONE';
-      actor.obeyHandsUp = false;
-      actor.setHandsTied(false);
-      actor.obeyUnderThreat = false;
+      const wasCaptive = actor.handsTied || actor.obeyingPlayer;
       actor.unwatchedCaptiveTimer = 0;
-      actor.obeyTimer = 0;
+      if (!wasCaptive) {
+        actor.obeyingPlayer = false;
+        actor.obeyOrder = 'NONE';
+        actor.obeyMoveMode = 'NONE';
+        actor.obeyHandsUp = false;
+        actor.obeyUnderThreat = false;
+        actor.obeyTimer = 0;
+      }
       clearAmbientBenchGoal(state, false);
       actor.truceWatchTimer = 0;
-      actor.aiMood = 'CALM';
-      actor.aiTargetActorId = null;
-      actor.aiStatusLabel = 'KO';
+      actor.aiMood = wasCaptive ? 'WARY' : 'CALM';
+      actor.aiTargetActorId = wasCaptive ? player.id : null;
+      actor.aiStatusLabel = actor.handsTied ? 'KO · TIED' : 'KO';
       if (mv.wastedTimer >= 4.0) {
         actor.reviveInPlace();
-        state.easeUpTimer = 14.0;
         state.npcConflictCooldown = 20.0;
         state.conservingStamina = false;
         state.attackCooldown = 1.4;
-        behaviors.pickRoamPointAwayFrom(mv.pos.x, mv.pos.z, 7.5);
-        actor.aiMood = 'CALM';
-        actor.aiStatusLabel = 'DONE FIGHTING';
+        if (wasCaptive) {
+          state.easeUpTimer = 0;
+          state.aggroTimer = 0;
+          state.scaredTimer = 0;
+          state.confrontTimer = 0;
+          state.confrontHostileTimer = 0;
+          state.waryTimer = Math.max(state.waryTimer, 2.5);
+          state.threatActorId = player.id;
+          state.roamInitialized = false;
+          actor.obeyingPlayer = true;
+          actor.obeyUnderThreat = true;
+          actor.obeyTimer = Math.max(actor.obeyTimer, 999);
+          if (actor.obeyOrder === 'NONE') actor.obeyOrder = 'STAND';
+          if (actor.obeyMoveMode === 'NONE') actor.obeyMoveMode = 'STAND';
+          if (actor.handsTied) {
+            actor.setHandsTied(true);
+            actor.obeyHandsUp = false;
+          }
+          actor.aiMood = 'WARY';
+          actor.aiTargetActorId = player.id;
+          actor.aiStatusLabel = actor.handsTied ? 'TIED UP' : 'OBEYING';
+          if (actor.bubbleTimer <= 0) {
+            actor.say(
+              actor.handsTied
+                ? "Ugh... I'm still tied up... don't kill me again!"
+                : "Alright, alright... I'm not running, just stop hitting me!",
+              'scared',
+              2.6
+            );
+          }
+        } else {
+          state.easeUpTimer = 14.0;
+          behaviors.pickRoamPointAwayFrom(mv.pos.x, mv.pos.z, 7.5);
+          actor.aiMood = 'CALM';
+          actor.aiStatusLabel = 'DONE FIGHTING';
+        }
       }
       return;
     }
@@ -509,7 +541,22 @@ export class NpcAiBrain {
     // Clear combat & ease up when opponent is knocked out or already backed down
     const threatActor = findActorById(state.threatActorId, allActors, actorById);
     const wasInCombat = state.aggroTimer > 0;
-    if (!threatActor || threatActor.movement.wasted || (wasInCombat && threatActor.postKoPeaceTimer > 8.0)) {
+    const nowPerfEase = shared ? shared.nowPerfSec : performance.now() * 0.001;
+    const playerTargetingThreat =
+      actor.groupId === 'player_lks' &&
+      !player.movement.wasted &&
+      Boolean(threatActor) &&
+      ((reputation.lastPlayerTargetId === threatActor!.id &&
+        worldTime - reputation.lastPlayerTargetTime < 8.0) ||
+        (player.combat.punchTimer > 0 &&
+          player.combat.lockedTargetDummy?.id === threatActor!.id) ||
+        (threatActor!.lastAttackerDummyId === player.id &&
+          nowPerfEase - threatActor!.lastHitTimestamp < 8.0));
+    if (
+      !threatActor ||
+      threatActor.movement.wasted ||
+      (wasInCombat && threatActor.postKoPeaceTimer > 8.0 && !playerTargetingThreat)
+    ) {
       if (wasInCombat && threatActor) {
         perception.enterEaseUp(threatActor.movement.pos.x, threatActor.movement.pos.z, 9.0, 'EASING UP');
       } else {
@@ -550,6 +597,15 @@ export class NpcAiBrain {
     }
 
     // Determine active priority state: COMBAT > SCARED > CONFRONTING > WARY > PATROL/IDLE
+    if (actor.handsTied && state.aggroTimer > 0) {
+      state.aggroTimer = 0;
+      state.confrontTimer = 0;
+      state.confrontHostileTimer = 0;
+      if (!actor.obeyingPlayer) {
+        state.scaredTimer = Math.max(state.scaredTimer, 6.0);
+      }
+      actor.combat.setAttackModeHeld(false);
+    }
     let combatTarget = actor.handsTied ? null : perception.pickCombatTarget(allActors, actorById);
     let liveThreat = findActorById(state.threatActorId, allActors, actorById);
     // Captive break-free / ambush when player gets ragdolled, attacked by someone else, or looks away
@@ -657,13 +713,12 @@ export class NpcAiBrain {
       const isFollowing = actor.obeyMoveMode === 'FOLLOW' || actor.obeyOrder === 'FOLLOW';
       const isSitting = actor.obeyMoveMode === 'SIT' || actor.obeyOrder === 'SIT';
       const hasHandsUp = actor.obeyHandsUp || actor.obeyOrder === 'HANDS_UP';
-      const releaseDist = isFollowing ? 26.0 : 15.5;
+      const releaseDist = actor.handsTied ? Infinity : isFollowing ? 26.0 : 15.5;
       if (combatTarget || state.scaredTimer > 0 || player.movement.wasted || playerDist > releaseDist) {
         actor.obeyingPlayer = false;
         actor.obeyOrder = 'NONE';
         actor.obeyMoveMode = 'NONE';
         actor.obeyHandsUp = false;
-        actor.setHandsTied(false);
         actor.obeyUnderThreat = false;
         actor.unwatchedCaptiveTimer = 0;
         actor.obeyTimer = 0;
@@ -676,7 +731,7 @@ export class NpcAiBrain {
           state.threatActorId = null;
           liveThreat = null;
           actor.aiMood = 'CALM';
-          actor.aiStatusLabel = 'FREE TO GO';
+          actor.aiStatusLabel = actor.handsTied ? 'TIED UP' : 'FREE TO GO';
           behaviors.pickRoamPointAwayFrom(player.movement.pos.x, player.movement.pos.z, 10.5);
           state.roamPauseTimer = 0;
         }
@@ -777,15 +832,16 @@ export class NpcAiBrain {
       actor.aiTargetActorId = null;
       if (actor.aiStatusLabel === 'FREE TO GO' || actor.aiStatusLabel === 'WALKING AWAY') {
         if (state.easeUpTimer <= 0) {
-          actor.aiStatusLabel = '';
+          actor.aiStatusLabel = actor.handsTied ? 'TIED UP' : '';
         }
       } else {
-        actor.aiStatusLabel =
-          actor.postKoPeaceTimer > 8.0
-            ? 'DONE FIGHTING'
-            : state.easeUpTimer > 0
-            ? 'EASING UP'
-            : '';
+        actor.aiStatusLabel = actor.handsTied
+          ? 'TIED UP'
+          : actor.postKoPeaceTimer > 8.0
+          ? 'DONE FIGHTING'
+          : state.easeUpTimer > 0
+          ? 'EASING UP'
+          : '';
       }
     }
 

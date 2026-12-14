@@ -4,6 +4,7 @@ import { SwingingDoor } from '../types';
 import { getGetUpVulnerability } from './getUpRecovery';
 import { interruptGetUp, tryInterruptGetUp } from './impulses';
 import {
+  RAGDOLL_WORLD_BOUND,
   RagdollInternalContext,
   RigidSegment,
   SEG,
@@ -280,8 +281,8 @@ export function resolveHorizontalStandClearance(
   radius = 0.34,
   standHeight = 1.82
 ): [number, number] {
-  let rx = THREE.MathUtils.clamp(x, -44, 44);
-  let rz = THREE.MathUtils.clamp(z, -44, 44);
+  let rx = THREE.MathUtils.clamp(x, -RAGDOLL_WORLD_BOUND, RAGDOLL_WORLD_BOUND);
+  let rz = THREE.MathUtils.clamp(z, -RAGDOLL_WORLD_BOUND, RAGDOLL_WORLD_BOUND);
 
   for (let pass = 0; pass < 2; pass++) {
     for (let i = 0; i < ctx.nearbyColliders.length; i++) {
@@ -324,8 +325,8 @@ export function resolveHorizontalStandClearance(
     }
   }
 
-  _standClearanceOut[0] = THREE.MathUtils.clamp(rx, -44, 44);
-  _standClearanceOut[1] = THREE.MathUtils.clamp(rz, -44, 44);
+  _standClearanceOut[0] = THREE.MathUtils.clamp(rx, -RAGDOLL_WORLD_BOUND, RAGDOLL_WORLD_BOUND);
+  _standClearanceOut[1] = THREE.MathUtils.clamp(rz, -RAGDOLL_WORLD_BOUND, RAGDOLL_WORLD_BOUND);
   return _standClearanceOut;
 }
 

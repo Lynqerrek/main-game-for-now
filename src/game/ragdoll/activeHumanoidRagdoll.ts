@@ -145,6 +145,21 @@ export class ActiveHumanoidRagdoll {
     this.ctx.mode = value;
   }
 
+  public setHandsTied(tied: boolean): void {
+    this.ctx.handsTied = tied;
+  }
+
+  public forceGetUpIfReady(): boolean {
+    const ctx = this.ctx;
+    if (!ctx.allowAutoGetUp || ctx.mode !== 'LIMP') return false;
+    const pel = ctx.bodies[SEG.PELVIS];
+    if (ctx.limpTimer < 0.42) return false;
+    if (pel.vel.y < -2.6 && !ctx.anyGroundTouched) return false;
+    ctx.impactStunTimer = 0;
+    beginGetUp(ctx);
+    return true;
+  }
+
   public reset(): void {
     const ctx = this.ctx;
     ctx.limpTimer = 0;
