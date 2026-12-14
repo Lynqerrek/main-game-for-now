@@ -30,6 +30,7 @@ export interface PlayerRig {
   skinnedMeshes: THREE.SkinnedMesh[];
   applyBodyStats: (muscle: number, fat: number) => void;
   setHandsTied: (tied: boolean) => void;
+  setShadowCasting?: (cast: boolean) => void;
   randomizeShirtVariant?: () => void;
   dispose: () => void;
 }
@@ -438,6 +439,22 @@ function createRigScaffold(
     }
     return {
       skeleton,
+      setShadowCasting: (() => {
+        const shadowCasters: THREE.Object3D[] = [];
+        root.traverse((obj) => {
+          if ((obj as THREE.Mesh).isMesh && obj.castShadow) {
+            shadowCasters.push(obj);
+          }
+        });
+        let lastCast = true;
+        return (cast: boolean) => {
+          if (cast === lastCast) return;
+          lastCast = cast;
+          for (let i = 0; i < shadowCasters.length; i++) {
+            shadowCasters[i].castShadow = cast;
+          }
+        };
+      })(),
       dispose: () => {
         skeleton.dispose();
         geometries.forEach((g) => g.dispose());
@@ -949,7 +966,7 @@ export function createPlayerRig(
     addMesh(leftHip, new THREE.BoxGeometry(0.014, 0.36, 0.034), stripeMat, { pos: [0.102, -0.2, 0] });
     addMesh(rightHip, new THREE.BoxGeometry(0.014, 0.36, 0.034), stripeMat, { pos: [-0.102, -0.2, 0] });
   }
-  const { skeleton, dispose } = finalize();
+  const { skeleton, setShadowCasting, dispose } = finalize();
   const morphTmp = new THREE.Vector3();
 
   const applyBodyStats = (muscle: number, fat: number) => {
@@ -1157,6 +1174,7 @@ export function createPlayerRig(
     skinnedMeshes,
     applyBodyStats,
     setHandsTied,
+    setShadowCasting,
     randomizeShirtVariant,
     dispose,
   };

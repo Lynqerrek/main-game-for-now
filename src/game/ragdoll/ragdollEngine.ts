@@ -77,14 +77,28 @@ export class RagdollEngine {
     }
   }
 
+  private readonly pelvisTmpB = new THREE.Vector3();
+
   public resolveAllInterRagdollCollisions(iterations = 4): void {
     const list = this.instanceList;
+    let activeCount = 0;
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].mode !== 'CALM') activeCount++;
+    }
+    if (activeCount < 2) return;
+
     for (let i = 0; i < list.length; i++) {
       const a = list[i];
       if (a.mode === 'CALM') continue;
+      a.getPelvisPosition(this.pelvisTmp);
       for (let j = i + 1; j < list.length; j++) {
         const b = list[j];
         if (b.mode === 'CALM') continue;
+        b.getPelvisPosition(this.pelvisTmpB);
+        const dx = this.pelvisTmp.x - this.pelvisTmpB.x;
+        const dy = this.pelvisTmp.y - this.pelvisTmpB.y;
+        const dz = this.pelvisTmp.z - this.pelvisTmpB.z;
+        if (dx * dx + dz * dz > 20.25 || Math.abs(dy) > 3.2) continue;
         ActiveHumanoidRagdoll.resolvePairCollisions(a, b, iterations);
       }
     }
@@ -251,10 +265,24 @@ export class RagdollEngine {
     actorRagdoll.allowAutoGetUp = !wasted;
     const nowSec = performance.now() * 0.001;
 
+    actorRagdoll.getPelvisPosition(this.pelvisTmp);
+    const pelX = this.pelvisTmp.x;
+    const pelY = this.pelvisTmp.y;
+    const pelZ = this.pelvisTmp.z;
+
     let hadDummyPush = false;
-    for (const dummy of dummies) {
+    for (let i = 0; i < dummies.length; i++) {
+      const dummy = dummies[i];
       if (dummy === excludeDummy) continue;
       if (dummy.health <= 0 && !dummy.getActiveRagdoll?.()) continue;
+      if (
+        Math.abs(dummy.x - pelX) > 2.6 + dummy.radius ||
+        Math.abs(dummy.z - pelZ) > 2.6 + dummy.radius ||
+        pelY < dummy.baseY - 1.8 ||
+        pelY > dummy.baseY + dummy.height + 1.8
+      ) {
+        continue;
+      }
       // Active ragdoll dummies collide via true 17-segment rigid-body collisions in resolveAllInterRagdollCollisions().
       const dummyRag = dummy.getActiveRagdoll?.();
       if (dummyRag && dummyRag.mode !== 'CALM') {

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getColliderGrid } from '../physics/colliderGrid';
 import { applyLimpEntryImpulses } from './impulses';
 import { SwingingDoor } from '../types';
 import { getGetUpVulnerability } from './getUpRecovery';
@@ -22,8 +23,11 @@ export function cacheNearbyColliders(ctx: RagdollInternalContext): void {
   const minZ = pel.z - 3.8;
   const maxZ = pel.z + 3.8;
 
-  for (let i = 0; i < ctx.colliders.length; i++) {
-    const b = ctx.colliders[i];
+  const grid = getColliderGrid(ctx.colliders);
+  const buf = grid.getSharedBuffer();
+  const count = grid.collectAabb(minX, maxX, minZ, maxZ, buf, true);
+  for (let i = 0; i < count; i++) {
+    const b = ctx.colliders[buf[i]];
     if (
       b.maxX >= minX &&
       b.minX <= maxX &&

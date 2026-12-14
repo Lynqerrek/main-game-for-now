@@ -189,7 +189,10 @@ export function updatePlayerAnimation(
   if (input.handsTied || anim.handsTiedBlend > 0.05) {
     combatCtx.guardW = 0;
   }
-  if (input.sittingOnBench && anim.sitPoseBlend > 0.08) {
+  if (
+    (input.sittingOnBench && anim.sitPoseBlend > 0.08) ||
+    (input.skipFootIk && (ctx.footIkMode === 'STAND' || ctx.footIkMode === 'GAIT'))
+  ) {
     ctx.footIkMode = 'NONE';
   }
 

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ProceduralTextureSet } from './textures';
 import {
   FightingDummy,
@@ -553,6 +554,7 @@ export function createSanAndreasWorld(
     const hingeX = doorX;
     const hingeZ = doorCenterZ - 0.60;
     const doorPivot = new THREE.Group();
+    doorPivot.userData.dynamic = true;
     doorPivot.position.set(hingeX, baseY, hingeZ);
     group.add(doorPivot);
 
@@ -626,6 +628,7 @@ export function createSanAndreasWorld(
     addCol(swX - postRadius, swX + postRadius, swBaseY, swBaseY + postHeight + 0.16, swZ - postRadius, swZ + postRadius);
 
     const armPivot = new THREE.Group();
+    armPivot.userData.dynamic = true;
     armPivot.position.y = armHeight;
     sweeperGroup.add(armPivot);
     addMesh(new THREE.CylinderGeometry(postRadius + 0.05, postRadius + 0.05, 0.24, 16), ladderRungMat, armPivot, 0, 0, 0, true, false);
@@ -892,7 +895,7 @@ export function createSanAndreasWorld(
     const winW = Math.min(1.15, w * 0.16);
     for (const wxOff of [-w * 0.28, 0, w * 0.28]) {
       addMesh(new THREE.BoxGeometry(winW, 1.15, 0.08), glassDarkMat, group, bx + wxOff, baseY + h - 1.25, frontZ, false, true);
-      addMesh(new THREE.BoxGeometry(winW + 0.12, 0.1, 0.12), roofTrimMat, group, bx + wxOff, baseY + h - 1.85, frontZ);
+      addMesh(new THREE.BoxGeometry(winW + 0.12, 0.1, 0.12), roofTrimMat, group, bx + wxOff, baseY + h - 1.85, frontZ, false, true);
     }
     addMesh(
       new THREE.BoxGeometry(w * 0.44, 0.14, 0.95),
@@ -1241,6 +1244,112 @@ export function createSanAndreasWorld(
     addCol(tx - 0.23, tx + 0.23, 0.14, 0.82, tz - 0.23, tz + 0.23, true, 'concrete');
   }
 
+  // 18. Merge static world meshes into 64m spatial chunk batches to slash draw calls without changing visuals or physics
+  group.updateMatrixWorld(true);
+  const dynamicMeshes = new Set<THREE.Mesh>();
+  const markDynamic = (obj: THREE.Object3D) => {
+    if (obj instanceof THREE.Mesh) dynamicMeshes.add(obj);
+    for (let i = 0; i < obj.children.length; i++) markDynamic(obj.children[i]);
+  };
+  const findDynamicRoots = (obj: THREE.Object3D) => {
+    if (obj.userData.dynamic) {
+      markDynamic(obj);
+      return;
+    }
+    for (let i = 0; i < obj.children.length; i++) findDynamicRoots(obj.children[i]);
+  };
+  findDynamicRoots(group);
+
+  const staticMeshes: THREE.Mesh[] = [];
+  group.traverse((obj) => {
+    if (obj instanceof THREE.Mesh && !dynamicMeshes.has(obj) && !Array.isArray(obj.material)) {
+      staticMeshes.push(obj);
+    }
+  });
+
+  const matIds = new Map<THREE.Material, number>();
+  const getMatId = (m: THREE.Material): number => {
+    let id = matIds.get(m);
+    if (id === undefined) {
+      id = matIds.size;
+      matIds.set(m, id);
+    }
+    return id;
+  };
+
+  interface BatchBucket {
+    material: THREE.Material;
+    castShadow: boolean;
+    receiveShadow: boolean;
+    geos: THREE.BufferGeometry[];
+  }
+  const buckets = new Map<string, BatchBucket>();
+  const worldBoxTmp = new THREE.Box3();
+  const worldCenterTmp = new THREE.Vector3();
+  const worldSizeTmp = new THREE.Vector3();
+  const mergedGeos: THREE.BufferGeometry[] = [];
+  const staticGeosUsed = new Set<THREE.BufferGeometry>();
+
+  for (let i = 0; i < staticMeshes.length; i++) {
+    const m = staticMeshes[i];
+    const singleMat = m.material as THREE.Material;
+    const srcGeo = m.geometry;
+    staticGeosUsed.add(srcGeo);
+    const cloned = srcGeo.clone();
+    cloned.applyMatrix4(m.matrixWorld);
+    cloned.computeBoundingBox();
+    const bb = cloned.boundingBox ?? worldBoxTmp.setFromBufferAttribute(cloned.getAttribute('position') as THREE.BufferAttribute);
+    bb.getCenter(worldCenterTmp);
+    bb.getSize(worldSizeTmp);
+    const isGlobal = worldSizeTmp.x > 48 || worldSizeTmp.z > 48;
+    const chunkKey = isGlobal
+      ? 'global'
+      : `${Math.floor(worldCenterTmp.x / 64)}_${Math.floor(worldCenterTmp.z / 64)}`;
+    const hasIndex = cloned.index !== null ? 1 : 0;
+    const key = `${chunkKey}|${getMatId(singleMat)}|${m.castShadow ? 1 : 0}|${m.receiveShadow ? 1 : 0}|${hasIndex}`;
+    let bucket = buckets.get(key);
+    if (!bucket) {
+      bucket = {
+        material: singleMat,
+        castShadow: m.castShadow,
+        receiveShadow: m.receiveShadow,
+        geos: [],
+      };
+      buckets.set(key, bucket);
+    }
+    bucket.geos.push(cloned);
+    m.parent?.remove(m);
+  }
+
+  for (const bucket of buckets.values()) {
+    const merged = bucket.geos.length === 1 ? bucket.geos[0] : mergeGeometries(bucket.geos, false);
+    if (bucket.geos.length > 1) {
+      for (let i = 0; i < bucket.geos.length; i++) bucket.geos[i].dispose();
+    }
+    if (!merged) continue;
+    mergedGeos.push(merged);
+    const batchMesh = new THREE.Mesh(merged, bucket.material);
+    batchMesh.castShadow = bucket.castShadow;
+    batchMesh.receiveShadow = bucket.receiveShadow;
+    group.add(batchMesh);
+  }
+
+  // Prune empty static helper groups (palms, benches, dumpsters) left after mesh batching
+  for (let i = group.children.length - 1; i >= 0; i--) {
+    const child = group.children[i];
+    if (child instanceof THREE.Group && !child.userData.dynamic && child.children.length === 0) {
+      group.remove(child);
+    }
+  }
+
+  // Dispose replaced unmerged static geometries while preserving dynamic geometries
+  const dynamicGeos = new Set<THREE.BufferGeometry>();
+  for (const dm of dynamicMeshes) dynamicGeos.add(dm.geometry);
+  for (const sg of staticGeosUsed) {
+    if (!dynamicGeos.has(sg)) sg.dispose();
+  }
+  const finalGeos: THREE.BufferGeometry[] = [...dynamicGeos, ...mergedGeos];
+
   return {
     group,
     colliders,
@@ -1252,7 +1361,7 @@ export function createSanAndreasWorld(
     getBaseSurfaceAt,
     dispose: () => {
       dummies.forEach((d) => d.dispose());
-      geometries.forEach((g) => g.dispose());
+      finalGeos.forEach((g) => g.dispose());
       materials.forEach((m) => m.dispose());
       extraTextures.forEach((t) => t.dispose());
     },

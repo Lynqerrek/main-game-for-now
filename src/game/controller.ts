@@ -198,6 +198,8 @@ export class SanAndreasController {
   private lockDotCoreEl: HTMLDivElement | null = null;
   private lockDotVisible = false;
   private lockDotCombatStyle = false;
+  private viewportWidth = 1;
+  private viewportHeight = 1;
 
   private ambientBanterTimer = 0;
   private currentDialogueTarget: PedActor | null = null;
@@ -260,13 +262,15 @@ export class SanAndreasController {
 
     const width = Math.max(1, this.container.clientWidth);
     const height = Math.max(1, this.container.clientHeight);
+    this.viewportWidth = width;
+    this.viewportHeight = height;
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: !this.isSoftwareGl,
       powerPreference: 'high-performance',
     });
     this.renderer.setSize(width, height);
-    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 1.5));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
@@ -335,11 +339,11 @@ export class SanAndreasController {
     this.sunLight = new THREE.DirectionalLight(0xffe1b0, 1.85);
     this.sunLight.position.set(28, 36, 18);
     this.sunLight.castShadow = !this.isSoftwareGl;
-    this.sunLight.shadow.mapSize.width = 2048;
-    this.sunLight.shadow.mapSize.height = 2048;
+    this.sunLight.shadow.mapSize.width = 1536;
+    this.sunLight.shadow.mapSize.height = 1536;
     this.sunLight.shadow.camera.near = 2;
-    this.sunLight.shadow.camera.far = 110;
-    const d = 26;
+    this.sunLight.shadow.camera.far = 105;
+    const d = 23;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
@@ -1507,6 +1511,8 @@ export class SanAndreasController {
     const onResize = () => {
       const w = Math.max(1, this.container.clientWidth);
       const h = Math.max(1, this.container.clientHeight);
+      this.viewportWidth = w;
+      this.viewportHeight = h;
       this.camera.aspect = w / h;
       this.camera.updateProjectionMatrix();
       this.renderer.setSize(w, h);
@@ -2009,8 +2015,8 @@ export class SanAndreasController {
       return;
     }
 
-    const w = this.container.clientWidth;
-    const h = this.container.clientHeight;
+    const w = this.viewportWidth;
+    const h = this.viewportHeight;
     const sx = (this.lockDotProjTmp.x * 0.5 + 0.5) * w;
     const sy = (-this.lockDotProjTmp.y * 0.5 + 0.5) * h;
 
@@ -2314,15 +2320,14 @@ export class SanAndreasController {
 
       // 2. Sync Player combat state, intent & step Player through the shared PedActor pipeline
       const nowPerfSec = performance.now() * 0.001;
-      let anyNpcCombatActive = false;
-      for (let i = 0; i < this.npcActors.length; i++) {
-        const npc = this.npcActors[i];
-        if (npc.movement.wasted) continue;
-        if (npc.aiMood === 'COMBAT' && npc.aiTargetActorId !== null) {
-          anyNpcCombatActive = true;
-          break;
-        }
-      }
+      const pCombat = this.playerActor.combat;
+      let anyGroupActivity =
+        !this.playerActor.movement.wasted &&
+        (pCombat.punchTimer > 0 ||
+          nowPerfSec - this.playerActor.lastHitTimestamp < 5.0 ||
+          nowPerfSec - this.playerActor.lastKnockdownTimestamp < 5.0 ||
+          this.worldTimeSec - this.playerReputation.lastPlayerAttackedTime < 6.0 ||
+          this.worldTimeSec - this.playerReputation.lastPlayerTargetTime < 6.0);
       this.playerActor.combat.inCombatContext = false;
 
       this.updatePredictivePlayerGuard(false);
@@ -2331,19 +2336,7 @@ export class SanAndreasController {
       this.playerActor.step(dt, nowSec, this.camera.position);
 
       // 3. Step autonomous NPC brains & step every NPC through the exact same PedActor pipeline
-      let anyGroupActivity = anyNpcCombatActive;
-      const pCombat = this.playerActor.combat;
-      if (
-        !anyGroupActivity &&
-        !this.playerActor.movement.wasted &&
-        (pCombat.punchTimer > 0 ||
-          nowPerfSec - this.playerActor.lastHitTimestamp < 5.0 ||
-          nowPerfSec - this.playerActor.lastKnockdownTimestamp < 5.0 ||
-          this.worldTimeSec - this.playerReputation.lastPlayerAttackedTime < 6.0 ||
-          this.worldTimeSec - this.playerReputation.lastPlayerTargetTime < 6.0)
-      ) {
-        anyGroupActivity = true;
-      } else if (!anyGroupActivity) {
+      if (!anyGroupActivity) {
         for (let i = 0; i < this.allActors.length; i++) {
           const a = this.allActors[i];
           if (a.movement.wasted) continue;

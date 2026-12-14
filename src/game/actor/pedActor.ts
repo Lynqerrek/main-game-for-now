@@ -238,6 +238,8 @@ export class PedActor {
   private readonly headTmp = new THREE.Vector3();
   private readonly chestTmp = new THREE.Vector3();
   private readonly tmpPos = new THREE.Vector3();
+  private rigPoseVersion = 1;
+  private syncedMatrixVersion = 0;
 
   private readonly sampleSurfaceAtFoot = (
     x: number,
@@ -606,7 +608,10 @@ export class PedActor {
           this.ragdoll.getCombatTargetPoints(outHead, outChest);
           return;
         }
-        this.rig.joints.root.updateMatrixWorld(true);
+        if (this.syncedMatrixVersion !== this.rigPoseVersion) {
+          this.rig.joints.root.updateMatrixWorld(true);
+          this.syncedMatrixVersion = this.rigPoseVersion;
+        }
         this.rig.joints.head.getWorldPosition(outHead);
         outHead.y += 0.11;
         this.rig.joints.chest.getWorldPosition(outChest);
@@ -617,7 +622,10 @@ export class PedActor {
           this.ragdoll.getCombatBodyPartPoints(out);
           return;
         }
-        this.rig.joints.root.updateMatrixWorld(true);
+        if (this.syncedMatrixVersion !== this.rigPoseVersion) {
+          this.rig.joints.root.updateMatrixWorld(true);
+          this.syncedMatrixVersion = this.rigPoseVersion;
+        }
         this.rig.joints.head.getWorldPosition(out.HEAD);
         out.HEAD.y += 0.11;
         this.rig.joints.chest.getWorldPosition(out.CHEST);
@@ -864,7 +872,7 @@ export class PedActor {
     this.dummy.infiniteHealth = this.movement.infiniteHealth;
 
     this.stepDialogueAndGestures(dt);
-    this.syncVisualsAndAnim(dt);
+    this.syncVisualsAndAnim(dt, cameraPos);
     this.stepOverheadHud(dt, nowSec, cameraPos);
   }
 
@@ -890,8 +898,17 @@ export class PedActor {
     this.updateOverheadHud(true);
   }
 
-  public syncVisualsAndAnim(dt: number): void {
+  public syncVisualsAndAnim(dt: number, cameraPos?: THREE.Vector3): void {
     const renderY = this.movement.getRenderY();
+
+    let camDistSq = 0;
+    if (cameraPos) {
+      const cdx = cameraPos.x - this.movement.pos.x;
+      const cdy = cameraPos.y - this.movement.pos.y;
+      const cdz = cameraPos.z - this.movement.pos.z;
+      camDistSq = cdx * cdx + cdy * cdy + cdz * cdz;
+    }
+    this.rig.setShadowCasting?.(this.role === 'player' || !cameraPos || camDistSq <= 34 * 34);
 
     if (this.movement.ragdollState.active) {
       return;
@@ -900,17 +917,26 @@ export class PedActor {
     this.rig.joints.root.position.set(this.movement.pos.x, renderY, this.movement.pos.z);
     this.rig.joints.root.rotation.y = this.movement.currentRotation;
 
-    const floor = this.physics.getFloorHeightUnder(
-      this.movement.pos.x,
-      this.movement.pos.z,
-      this.movement.pos.y,
-      this.movement.grounded ? STEP_UP_MAX_GROUNDED : STEP_UP_MAX_AIR,
-      undefined,
-      this.dummy
-    );
-    const heightAboveFloor = Math.max(0, renderY - floor.y);
+    let floorY = this.movement.pos.y;
+    if (
+      !this.movement.grounded ||
+      this.movement.climbTimer > 0 ||
+      this.movement.activeLadder !== null ||
+      this.movement.sittingBenchId !== null
+    ) {
+      const floor = this.physics.getFloorHeightUnder(
+        this.movement.pos.x,
+        this.movement.pos.z,
+        this.movement.pos.y,
+        this.movement.grounded ? STEP_UP_MAX_GROUNDED : STEP_UP_MAX_AIR,
+        undefined,
+        this.dummy
+      );
+      floorY = floor.y;
+    }
+    const heightAboveFloor = Math.max(0, renderY - floorY);
     const shadowScale = THREE.MathUtils.clamp(1 - heightAboveFloor * 0.22, 0.35, 1);
-    this.rig.joints.contactShadow.position.y = floor.y - renderY + 0.015;
+    this.rig.joints.contactShadow.position.y = floorY - renderY + 0.015;
     this.rig.joints.contactShadow.scale.setScalar(shadowScale);
     (this.rig.joints.contactShadow.material as THREE.MeshBasicMaterial).opacity = 0.55 * shadowScale;
 
@@ -989,6 +1015,12 @@ export class PedActor {
     aInput.persistentSit = isObeySit;
     aInput.persistentHandsUp = isObeyHandsUp;
     aInput.handsTied = this.handsTied;
+    aInput.skipFootIk =
+      this.role !== 'player' &&
+      Boolean(cameraPos) &&
+      camDistSq > 26 * 26 &&
+      this.movement.climbTimer <= 0 &&
+      !this.movement.activeLadder;
     if (this.gestureTimer > 0 && this.gestureType !== 'NONE') {
       aInput.gestureType = this.gestureType;
       aInput.gestureProgress = THREE.MathUtils.clamp(
@@ -1004,6 +1036,7 @@ export class PedActor {
     }
 
     updatePlayerAnimation(this.rig.joints, this.animRuntime, aInput);
+    this.rigPoseVersion++;
   }
 
   public reviveInPlace(): void {
@@ -1602,38 +1635,48 @@ export class PedActor {
     const ragActive = this.movement.ragdollState.active;
 
     if (this.hpSprite) {
-      const mode = ragActive ? this.ragdoll.mode : 'CALM';
-      const actionTag = this.getHudActionTag();
-      const lang = getGameLanguage();
-      if (
-        mode !== this.lastHudMode ||
-        Math.ceil(this.dummy.health) !== this.lastHudHealth ||
-        actionTag !== this.lastHudActionTag ||
-        this.movement.wasted !== this.lastHudWasted ||
-        lang !== this.lastHudLang
-      ) {
-        this.hudMeterTimer = 0;
-        this.updateOverheadHud(true);
-      } else if (ragActive && mode === 'GET_UP') {
-        this.hudMeterTimer += dt;
-        if (this.hudMeterTimer >= 0.04) {
+      let hpVisible = true;
+      if (cameraPos) {
+        const dx = cameraPos.x - this.movement.pos.x;
+        const dy = cameraPos.y - this.movement.pos.y;
+        const dz = cameraPos.z - this.movement.pos.z;
+        hpVisible = dx * dx + dy * dy + dz * dz <= 50 * 50;
+      }
+      this.hpSprite.visible = hpVisible;
+      if (hpVisible) {
+        const mode = ragActive ? this.ragdoll.mode : 'CALM';
+        const actionTag = this.getHudActionTag();
+        const lang = getGameLanguage();
+        if (
+          mode !== this.lastHudMode ||
+          Math.ceil(this.dummy.health) !== this.lastHudHealth ||
+          actionTag !== this.lastHudActionTag ||
+          this.movement.wasted !== this.lastHudWasted ||
+          lang !== this.lastHudLang
+        ) {
           this.hudMeterTimer = 0;
           this.updateOverheadHud(true);
+        } else if (ragActive && mode === 'GET_UP') {
+          this.hudMeterTimer += dt;
+          if (this.hudMeterTimer >= 0.04) {
+            this.hudMeterTimer = 0;
+            this.updateOverheadHud(true);
+          }
         }
-      }
 
-      if (ragActive) {
-        this.ragdoll.getCombatTargetPoints(this.headTmp, this.chestTmp);
-        const targetY = Math.max(this.headTmp.y, this.chestTmp.y, this.movement.pos.y) + 0.56;
-        this.hpSprite.position.x = THREE.MathUtils.damp(this.hpSprite.position.x, this.chestTmp.x, 12, dt);
-        this.hpSprite.position.z = THREE.MathUtils.damp(this.hpSprite.position.z, this.chestTmp.z, 12, dt);
-        this.hpSprite.position.y = THREE.MathUtils.damp(this.hpSprite.position.y, targetY, 12, dt);
-      } else {
-        this.tmpPos.copy(this.movement.pos);
-        const headY = this.tmpPos.y + (this.movement.crouching ? 1.52 : 2.12);
-        this.hpSprite.position.x = THREE.MathUtils.damp(this.hpSprite.position.x, this.tmpPos.x, 14, dt);
-        this.hpSprite.position.z = THREE.MathUtils.damp(this.hpSprite.position.z, this.tmpPos.z, 14, dt);
-        this.hpSprite.position.y = THREE.MathUtils.damp(this.hpSprite.position.y, headY, 14, dt);
+        if (ragActive) {
+          this.ragdoll.getCombatTargetPoints(this.headTmp, this.chestTmp);
+          const targetY = Math.max(this.headTmp.y, this.chestTmp.y, this.movement.pos.y) + 0.56;
+          this.hpSprite.position.x = THREE.MathUtils.damp(this.hpSprite.position.x, this.chestTmp.x, 12, dt);
+          this.hpSprite.position.z = THREE.MathUtils.damp(this.hpSprite.position.z, this.chestTmp.z, 12, dt);
+          this.hpSprite.position.y = THREE.MathUtils.damp(this.hpSprite.position.y, targetY, 12, dt);
+        } else {
+          this.tmpPos.copy(this.movement.pos);
+          const headY = this.tmpPos.y + (this.movement.crouching ? 1.52 : 2.12);
+          this.hpSprite.position.x = THREE.MathUtils.damp(this.hpSprite.position.x, this.tmpPos.x, 14, dt);
+          this.hpSprite.position.z = THREE.MathUtils.damp(this.hpSprite.position.z, this.tmpPos.z, 14, dt);
+          this.hpSprite.position.y = THREE.MathUtils.damp(this.hpSprite.position.y, headY, 14, dt);
+        }
       }
     }
 

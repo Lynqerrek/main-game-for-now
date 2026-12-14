@@ -258,6 +258,7 @@ export interface AnimPoseInput {
   sittingOnBench?: boolean;
   persistentHandsUp?: boolean;
   handsTied?: boolean;
+  skipFootIk?: boolean;
   forceMoveFwd?: number;
   forceMoveLeft?: number;
   forceSpeed?: number;
