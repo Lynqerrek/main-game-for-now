@@ -30,6 +30,7 @@ export interface PlayerRig {
   skinnedMeshes: THREE.SkinnedMesh[];
   applyBodyStats: (muscle: number, fat: number) => void;
   setHandsTied: (tied: boolean) => void;
+  randomizeShirtVariant?: () => void;
   dispose: () => void;
 }
 
@@ -515,13 +516,15 @@ export function createPlayerRig(
   const armSkinMat = stdMat({ color: skinHex, bumpMap: textures.armBump, bumpScale: 0.003, roughness: 0.72, metalness: 0.02 });
   const isWhiteLksClub = style?.shirtClub === 'LKS' && style?.shirtColor !== undefined;
   const isRtsClub = style?.shirtClub === 'RTS';
+  const lksPool = isWhiteLksClub ? textures.lksWhiteTanks : textures.lksBlackTanks;
+  const pickRandomLksMap = () =>
+    lksPool[Math.floor(Math.random() * lksPool.length)] ??
+    (isWhiteLksClub ? textures.lksWhiteTank : textures.lksBlackTank);
   const chestClubMap =
     isRtsClub
       ? textures.rtsRedTank
       : style?.shirtClub === 'LKS'
-      ? style?.shirtColor !== undefined
-        ? textures.lksWhiteTank
-        : textures.lksBlackTank
+      ? pickRandomLksMap()
       : null;
   const abdomenClubMap = isRtsClub
     ? textures.rtsAbdomenTank
@@ -1139,6 +1142,14 @@ export function createPlayerRig(
     morphLeg(rightLegRig, -1);
   };
 
+  const randomizeShirtVariant =
+    style?.shirtClub === 'LKS'
+      ? () => {
+          shirtMat.map = pickRandomLksMap();
+          shirtMat.needsUpdate = true;
+        }
+      : undefined;
+
   applyBodyStats(28, 22);
   return {
     joints,
@@ -1146,6 +1157,7 @@ export function createPlayerRig(
     skinnedMeshes,
     applyBodyStats,
     setHandsTied,
+    randomizeShirtVariant,
     dispose,
   };
 }

@@ -17,6 +17,13 @@ import {
   stepAutonomousNpcSocialAndCombat,
 } from './actor';
 import type { NpcFrameShared } from './actor/npcBrainState';
+import { isRivalGang } from './actor/npcBrainState';
+import {
+  setGameLanguage,
+  translateActorTitle,
+  translateBenchPrompt,
+  translateCaptivePrompt,
+} from './i18n';
 import { buildSanAndreasCameraInput, RockstarCameraRig } from './camera';
 import {
   evaluateClipFrame,
@@ -55,6 +62,7 @@ function areDialoguePromptsEqual(
     a.targetName !== b.targetName ||
     a.personalityLabel !== b.personalityLabel ||
     a.moodLabel !== b.moodLabel ||
+    a.moodTone !== b.moodTone ||
     Math.round(a.distance * 10) !== Math.round(b.distance * 10) ||
     a.options.length !== b.options.length
   ) {
@@ -114,6 +122,8 @@ function areTelemetryEqual(a: HudTelemetry, b: HudTelemetry): boolean {
     a.benchPrompt?.occupied === b.benchPrompt?.occupied &&
     a.captivePrompt?.targetId === b.captivePrompt?.targetId &&
     a.captivePrompt?.tied === b.captivePrompt?.tied &&
+    a.captivePrompt?.label === b.captivePrompt?.label &&
+    a.language === b.language &&
     areDialoguePromptsEqual(a.dialoguePrompt, b.dialoguePrompt)
   );
 }
@@ -203,6 +213,7 @@ export class SanAndreasController {
   ) {
     this.container = container;
     this.settings = { ...initialSettings };
+    setGameLanguage(this.settings.language ?? 'en');
     this.onTelemetry = onTelemetry;
     this.onContextStatus = onContextStatus;
 
@@ -366,6 +377,7 @@ export class SanAndreasController {
       infiniteHealth: false,
       infiniteStamina: this.settings.infiniteStamina,
       controlScheme: this.settings.controlScheme,
+      language: this.settings.language,
       autoCenterCamera: this.settings.autoCenterCamera,
       cameraDistance: this.settings.cameraDistance,
       textures: this.textures,
@@ -1092,6 +1104,9 @@ export class SanAndreasController {
       if (other.groupId && other.groupId === aggressor.groupId) {
         continue;
       }
+      if (isRivalGang(other, this.playerActor)) {
+        continue;
+      }
       if (this.worldTimeSec - other.lastThankedPlayerTime < 8.5) {
         continue;
       }
@@ -1516,15 +1531,33 @@ export class SanAndreasController {
   public updateSettings(next: Partial<ControllerSettings>): void {
     const prevMuscle = this.settings.muscle;
     const prevFat = this.settings.fat;
+    const prevLanguage = this.settings.language;
 
     this.settings = { ...this.settings, ...next };
     this.playerActor.settings.controlScheme = this.settings.controlScheme;
+    this.playerActor.settings.language = this.settings.language;
     this.playerActor.settings.infiniteStamina = this.settings.infiniteStamina;
     this.playerActor.settings.autoCenterCamera = this.settings.autoCenterCamera;
     this.playerActor.settings.cameraDistance = this.settings.cameraDistance;
 
     if (this.settings.muscle !== prevMuscle || this.settings.fat !== prevFat) {
       this.playerActor.updatePhysique(this.settings.muscle, this.settings.fat);
+    }
+
+    if (this.settings.language !== prevLanguage) {
+      setGameLanguage(this.settings.language);
+      this.playerActor.refreshLanguage();
+      for (let i = 0; i < this.npcActors.length; i++) {
+        this.npcActors[i].settings.language = this.settings.language;
+        this.npcActors[i].refreshLanguage();
+      }
+      this.refreshDialoguePrompt();
+      this.lastEmittedTelemetry = null;
+      if (this.telemetrySnap) {
+        this.telemetrySnap.language = this.settings.language;
+        this.telemetrySnap.dialoguePrompt = this.currentDialoguePrompt;
+        this.emitTelemetryIfChanged(this.telemetrySnap);
+      }
     }
   }
 
@@ -2064,6 +2097,7 @@ export class SanAndreasController {
             dialoguePrompt: null,
             benchPrompt: null,
             crosshairTone: 'neutral',
+            language: this.settings.language,
           };
         } else {
           const t = this.telemetrySnap;
@@ -2105,6 +2139,7 @@ export class SanAndreasController {
           t.dialoguePrompt = null;
           t.benchPrompt = null;
           t.crosshairTone = 'neutral';
+          t.language = this.settings.language;
         }
         this.emitTelemetryIfChanged(this.telemetrySnap);
       }
@@ -2259,19 +2294,21 @@ export class SanAndreasController {
         const captivePrompt = captiveTarget
           ? {
               targetId: captiveTarget.id,
-              targetName: captiveTarget.title,
-              label: captiveTarget.handsTied
-                ? `Untie ${captiveTarget.title}'s Hands`
-                : `Tie ${captiveTarget.title}'s Hands (Rope)`,
+              targetName: translateActorTitle(captiveTarget.title, this.settings.language),
+              label: translateCaptivePrompt(
+                captiveTarget.title,
+                captiveTarget.handsTied,
+                this.settings.language
+              ),
               tied: captiveTarget.handsTied,
             }
           : null;
         const benchPrompt =
           !mv.wasted && !mv.ragdollState.active && !this.currentDialoguePrompt && !captivePrompt
             ? mv.sittingBenchId !== null
-              ? { label: 'Stand Up', occupied: true }
+              ? { label: translateBenchPrompt(true, this.settings.language), occupied: true }
               : mv.findNearestFreeBenchSeat(1.65)
-              ? { label: 'Sit on Bench', occupied: false }
+              ? { label: translateBenchPrompt(false, this.settings.language), occupied: false }
               : null
             : null;
         if (!this.telemetrySnap) {
@@ -2315,6 +2352,7 @@ export class SanAndreasController {
             benchPrompt,
             captivePrompt,
             crosshairTone,
+            language: this.settings.language,
           };
         } else {
           const t = this.telemetrySnap;
@@ -2357,6 +2395,7 @@ export class SanAndreasController {
           t.benchPrompt = benchPrompt;
           t.captivePrompt = captivePrompt;
           t.crosshairTone = crosshairTone;
+          t.language = this.settings.language;
         }
         this.emitTelemetryIfChanged(this.telemetrySnap);
       }

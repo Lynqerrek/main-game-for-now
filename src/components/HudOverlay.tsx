@@ -5,18 +5,28 @@ import {
   Eye,
   Heart,
   Keyboard,
+  Languages,
   RotateCcw,
   Zap,
 } from 'lucide-react';
+import {
+  GameLanguage,
+  getUiCopy,
+  translateDirectionSuffix,
+  translateFatStage,
+  translateFitStage,
+  translateHitBodyPart,
+  translateMovementState,
+  translateRollKind,
+  translateStrikeType,
+} from '../game/i18n';
 import { getPhysiqueModifiers } from '../game/physique';
 import {
   ControlScheme,
   ControllerSettings,
   DialogueAction,
-  HitBodyPart,
+  DialogueMoodTone,
   HudTelemetry,
-  MovementState,
-  PunchStrikeType,
 } from '../game/types';
 
 interface HudOverlayProps {
@@ -28,74 +38,7 @@ interface HudOverlayProps {
   onDialogueAction: (action: DialogueAction) => void;
 }
 
-const STATE_LABELS: Record<MovementState, string> = {
-  IDLE: 'Idle',
-  IDLE_QUIRK: 'Idle Quirk',
-  WALK: 'Walk',
-  RUN: 'Run',
-  SPRINT: 'Sprint (Hold)',
-  TAP_SPRINT: 'Tap-Sprint',
-  SKID_TURN: '180° Skid Pivot',
-  EXHAUSTED: 'Exhausted',
-  EXHAUSTED_WALK: 'Exhausted Walk',
-  CROUCH_IDLE: 'Crouched',
-  CROUCH_WALK: 'Crouch Sneak',
-  JUMP_LAUNCH: 'Jump Launch',
-  JUMP: 'Jump Glide',
-  FALL: 'Airborne Fall',
-  CLIMB: 'Ledge Climb',
-  CLIMB_VAULT: 'Fence Vault',
-  LADDER_CLIMB: 'Ladder Climb',
-  LAND_HARD: 'Parkour Roll',
-  WALL_SLAM: 'Wall Impact',
-  RAGDOLL_FALL: 'Ragdoll',
-};
 
-const STRIKE_LABELS: Record<PunchStrikeType, string> = {
-  JAB: 'Lead Jab',
-  RIGHT_CROSS: 'Rear Cross',
-  RIGHT_BODY_CROSS: 'Body Cross',
-  LEFT_HOOK: 'Left Hook',
-  RIGHT_HOOK: 'Right Hook',
-  LEFT_BODY_HOOK: 'Left Body Hook',
-  RIGHT_BODY_HOOK: 'Right Body Hook',
-  LEFT_SHOVEL_HOOK: 'Shovel Hook',
-  LEFT_UPPERCUT: 'Left Uppercut',
-  RIGHT_UPPERCUT: 'Right Uppercut',
-  LEFT_OVERHAND: 'Left Overhand',
-  RIGHT_OVERHAND: 'Right Overhand',
-  LEFT_DOWN_BACKFIST: 'Left Backfist Drop',
-  RIGHT_DOWN_BACKFIST: 'Right Backfist Drop',
-  LEFT_ELBOW: 'Left Elbow',
-  RIGHT_ELBOW: 'Right Elbow',
-  FRONT_PUSH_KICK: 'Right Push Kick',
-  LEFT_FRONT_PUSH_KICK: 'Left Push Kick',
-  ROUNDHOUSE_KICK: 'Right Roundhouse',
-  LEFT_ROUNDHOUSE_KICK: 'Left Roundhouse',
-  LOW_LEG_KICK: 'Right Low Kick',
-  LEFT_LOW_LEG_KICK: 'Left Low Kick',
-  CLINCH_KNEE: 'Right Knee',
-  LEFT_CLINCH_KNEE: 'Left Knee',
-  STOMP: 'Right Stomp',
-  LEFT_STOMP: 'Left Stomp',
-};
-
-const BODY_PART_LABELS: Record<HitBodyPart, string> = {
-  HEAD: 'Head',
-  CHEST: 'Chest',
-  STOMACH: 'Body',
-  L_ARM: 'Lead Arm',
-  R_ARM: 'Rear Arm',
-  L_LEG: 'Lead Leg',
-  R_LEG: 'Rear Leg',
-};
-
-function getDirectionSuffix(moveFwd: number, moveLeft: number): string {
-  const f = moveFwd > 0.3 ? 'Fwd' : moveFwd < -0.3 ? 'Back' : '';
-  const s = moveLeft > 0.3 ? 'Left' : moveLeft < -0.3 ? 'Right' : '';
-  if (f && s) return `${f}-${s}`;
-  return f || s;
-}
 
 interface CoreRingProps {
   label: string;
@@ -163,87 +106,97 @@ const CoreRing: React.FC<CoreRingProps> = ({
 };
 
 const KeymapPanel = React.memo<{
+  lang: GameLanguage;
   sprintKeyLabel: string;
   jumpKeyLabel: string;
   onClose: () => void;
-}>(({ sprintKeyLabel, jumpKeyLabel, onClose }) => (
-  <div className="pointer-events-auto mb-2.5 w-full max-w-[840px] rounded-sm border border-[#e5d5b8]/22 bg-[#11100f]/95 px-4 py-3 text-xs text-[#e7dfd0] shadow-2xl">
-    <div className="mb-2 flex items-center justify-between border-b border-[#e5d5b8]/14 pb-1.5">
-      <span className="font-display text-sm font-semibold tracking-wider text-[#f3ede0]">
-        Controls &amp; Mechanics
-      </span>
-      <button
-        type="button"
-        onClick={onClose}
-        className="rounded-sm border border-[#e5d5b8]/20 px-2.5 py-0.5 text-xs text-[#d6ccb9] hover:bg-[#e5d5b8]/10 hover:text-[#f3ede0] focus-visible:outline-2 focus-visible:outline-[#d4a34a] whitespace-nowrap shrink-0"
-      >
-        Close
-      </button>
+}>(({ lang, sprintKeyLabel, jumpKeyLabel, onClose }) => {
+  const copy = getUiCopy(lang);
+  return (
+    <div className="pointer-events-auto mb-2.5 w-full max-w-[960px] rounded-sm border border-[#e5d5b8]/22 bg-[#11100f]/95 px-4 py-3 text-xs text-[#e7dfd0] shadow-2xl">
+      <div className="mb-2 flex items-center justify-between border-b border-[#e5d5b8]/14 pb-1.5">
+        <span className="font-display text-sm font-semibold tracking-wider text-[#f3ede0]">
+          {copy.controlsMechanics}
+        </span>
+        <button
+          type="button"
+          onClick={onClose}
+          className="rounded-sm border border-[#e5d5b8]/20 px-2.5 py-0.5 text-xs text-[#d6ccb9] hover:bg-[#e5d5b8]/10 hover:text-[#f3ede0] focus-visible:outline-2 focus-visible:outline-[#d4a34a] whitespace-nowrap shrink-0"
+        >
+          {copy.closeBtn}
+        </button>
+      </div>
+      <div className="grid grid-cols-2 gap-x-6 gap-y-1.5 sm:grid-cols-3">
+        <div>
+          <span className="font-mono-tabular text-[#d4a34a]">W / A / D</span>
+          <span className="text-[#b8ad9b]"> · {copy.keymapMove}</span>
+        </div>
+        <div>
+          <span className="font-mono-tabular text-[#d4a34a]">{copy.keymapBackKey}</span>
+          <span className="text-[#b8ad9b]"> · {copy.keymapBack}</span>
+        </div>
+        <div>
+          <span className="font-mono-tabular text-[#d4a34a]">
+            {copy.holdPrefix} {sprintKeyLabel}
+          </span>
+          <span className="text-[#b8ad9b]"> · {copy.keymapSprint}</span>
+        </div>
+        <div>
+          <span className="font-mono-tabular text-[#d4a34a]">
+            {copy.tapPrefix} {sprintKeyLabel}
+          </span>
+          <span className="text-[#b8ad9b]"> · {copy.keymapTapSprint}</span>
+        </div>
+        <div>
+          <span className="font-mono-tabular text-[#d4a34a]">{jumpKeyLabel}</span>
+          <span className="text-[#b8ad9b]"> · {copy.keymapJump}</span>
+        </div>
+        <div>
+          <span className="font-mono-tabular text-[#d4a34a]">C + WASD</span>
+          <span className="text-[#b8ad9b]"> · {copy.keymapCrouch}</span>
+        </div>
+        <div>
+          <span className="font-mono-tabular text-[#d4a34a]">{copy.keymapWalkKey}</span>
+          <span className="text-[#b8ad9b]"> · {copy.keymapWalk}</span>
+        </div>
+        <div>
+          <span className="font-mono-tabular text-[#d4a34a]">{copy.keymapMouseKey}</span>
+          <span className="text-[#b8ad9b]"> · {copy.keymapOrbit}</span>
+        </div>
+        <div>
+          <span className="font-mono-tabular text-[#d4a34a]">{copy.keymapLadderKey}</span>
+          <span className="text-[#b8ad9b]"> · {copy.keymapLadder}</span>
+        </div>
+        <div>
+          <span className="font-mono-tabular text-[#d4a34a]">{copy.keymapGuardKey}</span>
+          <span className="text-[#b8ad9b]"> · {copy.keymapGuardPunch}</span>
+        </div>
+        <div>
+          <span className="font-mono-tabular text-[#d4a34a]">{copy.keymapKickKey}</span>
+          <span className="text-[#b8ad9b]"> · {copy.keymapKicks}</span>
+        </div>
+        <div>
+          <span className="font-mono-tabular text-[#d4a34a]">
+            {lang === 'pl' ? 'PPM' : 'RMB'} + {jumpKeyLabel} + WASD
+          </span>
+          <span className="text-[#b8ad9b]"> · {copy.keymapRoll}</span>
+        </div>
+        <div>
+          <span className="font-mono-tabular text-[#d4a34a]">{copy.keymapTalkKey}</span>
+          <span className="text-[#b8ad9b]"> · {copy.keymapTalk}</span>
+        </div>
+        <div>
+          <span className="font-mono-tabular text-[#d4a34a]">E</span>
+          <span className="text-[#b8ad9b]"> · {copy.keymapBench}</span>
+        </div>
+        <div>
+          <span className="font-mono-tabular text-[#d4a34a]">G</span>
+          <span className="text-[#b8ad9b]"> · {copy.keymapRagdoll}</span>
+        </div>
+      </div>
     </div>
-    <div className="grid grid-cols-2 gap-x-6 gap-y-1.5 sm:grid-cols-3">
-      <div>
-        <span className="font-mono-tabular text-[#d4a34a]">W / A / D</span>
-        <span className="text-[#b8ad9b]"> · Walk / Jog / Strafe</span>
-      </div>
-      <div>
-        <span className="font-mono-tabular text-[#d4a34a]">S / Down</span>
-        <span className="text-[#b8ad9b]"> · Walk Back</span>
-      </div>
-      <div>
-        <span className="font-mono-tabular text-[#d4a34a]">Hold {sprintKeyLabel}</span>
-        <span className="text-[#b8ad9b]"> · Sprint</span>
-      </div>
-      <div>
-        <span className="font-mono-tabular text-[#d4a34a]">Tap {sprintKeyLabel}</span>
-        <span className="text-[#b8ad9b]"> · Hyper-Sprint (10.0)</span>
-      </div>
-      <div>
-        <span className="font-mono-tabular text-[#d4a34a]">{jumpKeyLabel}</span>
-        <span className="text-[#b8ad9b]"> · Jump / Climb / Vault</span>
-      </div>
-      <div>
-        <span className="font-mono-tabular text-[#d4a34a]">C + WASD</span>
-        <span className="text-[#b8ad9b]"> · Crouch &amp; Sneak</span>
-      </div>
-      <div>
-        <span className="font-mono-tabular text-[#d4a34a]">Alt / Caps</span>
-        <span className="text-[#b8ad9b]"> · Walk</span>
-      </div>
-      <div>
-        <span className="font-mono-tabular text-[#d4a34a]">Mouse / Scroll</span>
-        <span className="text-[#b8ad9b]"> · Orbit &amp; Zoom</span>
-      </div>
-      <div>
-        <span className="font-mono-tabular text-[#d4a34a]">Space / Air Auto</span>
-        <span className="text-[#b8ad9b]"> · Ladder (W/S · C Drop)</span>
-      </div>
-      <div>
-        <span className="font-mono-tabular text-[#d4a34a]">Hold RMB + LMB</span>
-        <span className="text-[#b8ad9b]"> · Guard &amp; Punches</span>
-      </div>
-      <div>
-        <span className="font-mono-tabular text-[#d4a34a]">F (or RMB + F)</span>
-        <span className="text-[#b8ad9b]"> · Kicks &amp; Knee</span>
-      </div>
-      <div>
-        <span className="font-mono-tabular text-[#d4a34a]">RMB + {jumpKeyLabel} + WASD</span>
-        <span className="text-[#b8ad9b]"> · Combat Roll</span>
-      </div>
-      <div>
-        <span className="font-mono-tabular text-[#d4a34a]">Hold RMB + 1–4</span>
-        <span className="text-[#b8ad9b]"> · Greet, Talk, Defuse, Antagonize, Threaten</span>
-      </div>
-      <div>
-        <span className="font-mono-tabular text-[#d4a34a]">E</span>
-        <span className="text-[#b8ad9b]"> · Sit / Stand on Bench</span>
-      </div>
-      <div>
-        <span className="font-mono-tabular text-[#d4a34a]">G</span>
-        <span className="text-[#b8ad9b]"> · Ragdoll / Stand Up</span>
-      </div>
-    </div>
-  </div>
-));
+  );
+});
 
 const ACTION_ROW_STYLES: Record<DialogueAction, string> = {
   GREET:
@@ -287,7 +240,14 @@ const ACTION_KEYCAP_STYLES: Record<DialogueAction, string> = {
   ORDER_STOP: 'border-[#e5d5b8]/35 text-[#e7dfd0]',
 };
 
-function getMoodTextColor(moodLabel: string): string {
+function getMoodTextColor(moodTone: DialogueMoodTone | undefined, moodLabel: string): string {
+  if (moodTone === 'danger') return 'text-red-300';
+  if (moodTone === 'warn') return 'text-amber-300';
+  if (moodTone === 'follow') return 'text-emerald-300';
+  if (moodTone === 'info') return 'text-sky-300';
+  if (moodTone === 'wary') return 'text-[#e5c17b]';
+  if (moodTone === 'muted') return 'text-[#b8ad9b]';
+
   if (moodLabel === 'Hostile' || moodLabel === 'Fighting' || moodLabel === 'Brawl' || moodLabel === 'Betrayed') {
     return 'text-red-300';
   }
@@ -340,8 +300,12 @@ export const HudOverlay: React.FC<HudOverlayProps> = React.memo(({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  const sprintKeyLabel = settings.controlScheme === 'modern' ? 'Shift' : 'Space';
-  const jumpKeyLabel = settings.controlScheme === 'modern' ? 'Space' : 'Shift';
+  const lang: GameLanguage = settings.language ?? telemetry.language ?? 'en';
+  const copy = getUiCopy(lang);
+  const sprintKeyLabel =
+    settings.controlScheme === 'modern' ? 'Shift' : lang === 'pl' ? 'Spacja' : 'Space';
+  const jumpKeyLabel =
+    settings.controlScheme === 'modern' ? (lang === 'pl' ? 'Spacja' : 'Space') : 'Shift';
   const phys = useMemo(
     () => getPhysiqueModifiers(settings.muscle, settings.fat),
     [settings.muscle, settings.fat]
@@ -370,30 +334,22 @@ export const HudOverlay: React.FC<HudOverlayProps> = React.memo(({
     telemetry.state === 'CROUCH_WALK' ||
     telemetry.state === 'RUN' ||
     telemetry.state === 'EXHAUSTED_WALK'
-      ? getDirectionSuffix(telemetry.moveFwd, telemetry.moveLeft)
+      ? translateDirectionSuffix(telemetry.moveFwd, telemetry.moveLeft, lang)
       : '';
 
-  const rollKindLabel =
-    telemetry.landRollKind === 'COMBAT_FWD'
-      ? 'Combat Roll · Fwd'
-      : telemetry.landRollKind === 'COMBAT_BACK'
-      ? 'Combat Roll · Back'
-      : telemetry.landRollKind === 'COMBAT_LEFT'
-      ? 'Combat Roll · Left'
-      : telemetry.landRollKind === 'COMBAT_RIGHT'
-      ? 'Combat Roll · Right'
-      : 'Parkour Roll';
+  const rollKindLabel = translateRollKind(telemetry.landRollKind, lang);
+  const baseStateLabel = translateMovementState(telemetry.state, lang);
 
   const stateDisplayLabel =
     telemetry.state === 'RAGDOLL_FALL' && telemetry.ragdollMode === 'GET_UP'
-      ? 'Ragdoll · Getting Up'
+      ? copy.ragdollGettingUp
       : telemetry.state === 'LAND_HARD'
       ? rollKindLabel
       : (telemetry.state === 'JUMP' || telemetry.state === 'FALL') && telemetry.rollJumpPrimed
-      ? 'Roll Jump · Dive'
+      ? copy.rollJumpDive
       : dirSuffix
-      ? `${STATE_LABELS[telemetry.state]} · ${dirSuffix}`
-      : STATE_LABELS[telemetry.state];
+      ? `${baseStateLabel} · ${dirSuffix}`
+      : baseStateLabel;
 
   const showRagdollMeter =
     !telemetry.wasted &&
@@ -488,7 +444,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = React.memo(({
         <div className="pointer-events-auto max-w-md rounded-sm border border-[#e5d5b8]/22 bg-[#11100f]/92 px-4 py-3 text-[#f3ede0] shadow-2xl">
           <div className="flex items-baseline justify-between gap-6 border-b border-[#e5d5b8]/14 pb-2">
             <h1 className="font-display text-sm font-bold tracking-wider text-[#f3ede0] whitespace-nowrap">
-              URA: Unauthorized Rooftop Access
+              {copy.appTitle}
             </h1>
             <span className="font-mono-tabular text-xs font-medium text-[#e5c17b] whitespace-nowrap">
               {stateDisplayLabel}
@@ -498,7 +454,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = React.memo(({
           {/* RDR2 Core Rings: Health, Stamina & Sprint */}
           <div className="mt-2.5 grid grid-cols-3 gap-3">
             <CoreRing
-              label="Health"
+              label={copy.health}
               valueText={
                 telemetry.recentDamage > 0
                   ? `${Math.round(telemetry.health)} (-${telemetry.recentDamage})`
@@ -516,7 +472,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = React.memo(({
             />
 
             <CoreRing
-              label="Stamina"
+              label={copy.stamina}
               valueText={
                 settings.infiniteStamina
                   ? '∞'
@@ -536,7 +492,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = React.memo(({
             />
 
             <CoreRing
-              label="Sprint"
+              label={copy.sprint}
               valueText={`${telemetry.sprintMeter.toFixed(1)}/10`}
               ratio={sprintRatio}
               ringColor={sprintRingColor}
@@ -548,10 +504,10 @@ export const HudOverlay: React.FC<HudOverlayProps> = React.memo(({
             <div className="mt-2.5 border-t border-[#e5d5b8]/12 pt-2">
               <div className="mb-1 flex items-center justify-between text-[11px]">
                 <span className="flex items-center gap-1.5 text-[#e7dfd0]">
-                  <span>Balance Recovery</span>
+                  <span>{copy.balanceRecovery}</span>
                   <span aria-hidden="true" className="text-[#8e8270]">·</span>
                   <span className={`text-[10px] font-medium ${ragdollTextColor}`}>
-                    {telemetry.ragdollMode === 'GET_UP' ? 'Getting Up' : 'Lost Balance'}
+                    {telemetry.ragdollMode === 'GET_UP' ? copy.gettingUp : copy.lostBalance}
                   </span>
                 </span>
                 <span className={`font-mono-tabular font-semibold ${ragdollTextColor}`}>
@@ -575,12 +531,12 @@ export const HudOverlay: React.FC<HudOverlayProps> = React.memo(({
             <div className="flex items-center gap-x-2 font-mono-tabular">
               <span>{telemetry.speed.toFixed(2)} m/s</span>
               <span aria-hidden="true" className="text-[#6e6456]">·</span>
-              <span>Alt {telemetry.altitude.toFixed(2)}m</span>
+              <span>{copy.altPrefix} {telemetry.altitude.toFixed(2)}m</span>
               <span aria-hidden="true" className="text-[#6e6456]">·</span>
               <span>{telemetry.facingDeg}°</span>
             </div>
             <span className="text-[#8e8270]">
-              {telemetry.pointerLocked ? 'Mouse-Look (Esc)' : 'Hold RMB near NPC to Talk'}
+              {telemetry.pointerLocked ? copy.mouseLookEsc : copy.holdRmbTalk}
             </span>
           </div>
         </div>
@@ -592,10 +548,10 @@ export const HudOverlay: React.FC<HudOverlayProps> = React.memo(({
           <div className="pointer-events-auto min-w-[244px] max-w-xs rounded-sm border border-[#e5d5b8]/22 bg-[#11100f]/92 px-3.5 py-2.5 text-[#f3ede0] shadow-2xl">
             <div className="flex items-baseline justify-between gap-3 border-b border-[#e5d5b8]/14 pb-1.5">
               <span className="font-display text-xs font-bold tracking-wider text-[#f3ede0]">
-                Close Quarters
+                {copy.closeQuarters}
               </span>
               <span className="font-mono-tabular text-[11px] font-medium text-[#e5c17b]">
-                {telemetry.combatRangeLabel ?? 'Shadowboxing'}
+                {telemetry.combatRangeLabel ?? copy.shadowboxing}
               </span>
             </div>
 
@@ -603,20 +559,20 @@ export const HudOverlay: React.FC<HudOverlayProps> = React.memo(({
               {telemetry.lastStrikeType && telemetry.lastHitPart && (telemetry.lastStrikeDamage ?? 0) > 0 ? (
                 <div className="flex items-center gap-1.5">
                   <span className="font-medium text-[#f3ede0]">
-                    {STRIKE_LABELS[telemetry.lastStrikeType]}
+                    {translateStrikeType(telemetry.lastStrikeType, lang)}
                   </span>
                   <span aria-hidden="true" className="text-[#6e6456]">·</span>
                   <span className="text-[#b8ad9b]">
-                    {BODY_PART_LABELS[telemetry.lastHitPart]}
+                    {translateHitBodyPart(telemetry.lastHitPart, lang)}
                   </span>
                 </div>
               ) : (
-                <span className="text-[#b8ad9b]">Guard Up · Ready</span>
+                <span className="text-[#b8ad9b]">{copy.guardUpReady}</span>
               )}
 
               {(telemetry.lastStrikeDamage ?? 0) > 0 && (
                 <span className="font-mono-tabular text-[11px] font-semibold text-red-300">
-                  {telemetry.lastStrikeDamage} DMG
+                  {telemetry.lastStrikeDamage} {copy.dmgUnit}
                 </span>
               )}
             </div>
@@ -624,16 +580,16 @@ export const HudOverlay: React.FC<HudOverlayProps> = React.memo(({
             {(telemetry.combatComboCount ?? 0) > 0 && (
               <div className="mt-1.5 flex items-center justify-between border-t border-[#e5d5b8]/12 pt-1.5 text-[11px]">
                 <span className="font-mono-tabular font-semibold text-[#e5c17b]">
-                  {telemetry.combatComboCount}x Combo
+                  {telemetry.combatComboCount}x {copy.comboSuffix}
                 </span>
                 <span className="font-mono-tabular text-[#d6ccb9]">
-                  {telemetry.combatComboDamage} Total DMG
+                  {telemetry.combatComboDamage} {copy.totalDmgSuffix}
                 </span>
               </div>
             )}
 
             <div className="mt-1.5 text-[10px] text-[#8e8270]">
-              LMB Strike · F Kick · RMB + 1–4 Talk
+              {copy.combatFooterHint}
             </div>
           </div>
         )}
@@ -644,7 +600,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = React.memo(({
         <div className="pointer-events-auto mx-auto flex flex-col items-center gap-2.5 rounded-sm border border-[#c93434]/45 bg-[#100e0d]/94 px-10 py-5 shadow-2xl">
           <div className="h-px w-36 bg-[#c93434]/60" />
           <span className="font-display text-4xl font-bold tracking-[0.22em] text-[#c93434] uppercase">
-            Knocked Out
+            {copy.knockedOut}
           </span>
           <div className="h-px w-36 bg-[#c93434]/60" />
           <button
@@ -652,10 +608,10 @@ export const HudOverlay: React.FC<HudOverlayProps> = React.memo(({
             onClick={onResetPlayer}
             className="mt-1 rounded-sm border border-[#e5d5b8]/35 bg-[#1d1816] px-6 py-1.5 text-xs font-semibold tracking-wide text-[#f3ede0] hover:bg-[#e5d5b8]/15 focus-visible:outline-2 focus-visible:outline-[#d4a34a] whitespace-nowrap shrink-0"
           >
-            Respawn
+            {copy.respawn}
           </button>
           <span className="text-[11px] text-[#b8ad9b]">
-            Click Respawn or press Enter / Space
+            {copy.respawnHint}
           </span>
         </div>
       )}
@@ -663,7 +619,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = React.memo(({
       {/* WebGL Context Lost Banner */}
       {contextLost && (
         <div className="pointer-events-auto mx-auto rounded-sm border border-[#d4a34a]/45 bg-[#11100f]/95 px-4 py-2 text-sm text-[#e5c17b]">
-          Graphics context paused. Waiting for WebGL recovery.
+          {copy.webglPaused}
         </div>
       )}
 
@@ -705,7 +661,12 @@ export const HudOverlay: React.FC<HudOverlayProps> = React.memo(({
           <div className="mt-0.5 flex items-center gap-1.5 border-b border-[#e5d5b8]/15 pb-2 text-[11px] text-[#b8ad9b]">
             <span>{telemetry.dialoguePrompt.personalityLabel}</span>
             <span aria-hidden="true" className="text-[#6e6456]">·</span>
-            <span className={getMoodTextColor(telemetry.dialoguePrompt.moodLabel)}>
+            <span
+              className={getMoodTextColor(
+                telemetry.dialoguePrompt.moodTone,
+                telemetry.dialoguePrompt.moodLabel
+              )}
+            >
               {telemetry.dialoguePrompt.moodLabel}
             </span>
           </div>
@@ -736,6 +697,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = React.memo(({
       <div className="pointer-events-none flex flex-col items-center">
         {showKeymap && !dockCollapsed && (
           <KeymapPanel
+            lang={lang}
             sprintKeyLabel={sprintKeyLabel}
             jumpKeyLabel={jumpKeyLabel}
             onClose={handleCloseKeymap}
@@ -750,18 +712,18 @@ export const HudOverlay: React.FC<HudOverlayProps> = React.memo(({
           {dockCollapsed ? (
             <>
               <ChevronUp className="h-3.5 w-3.5" />
-              <span>Show Controls (H)</span>
+              <span>{copy.showControls}</span>
             </>
           ) : (
             <>
               <ChevronDown className="h-3.5 w-3.5" />
-              <span>Hide Controls (H)</span>
+              <span>{copy.hideControls}</span>
             </>
           )}
         </button>
 
         <div
-          className={`pointer-events-auto w-full max-w-[840px] rounded-sm border border-[#e5d5b8]/22 bg-[#11100f]/95 px-4 py-3 text-[#f3ede0] shadow-2xl transition-all duration-200 ${
+          className={`pointer-events-auto w-full max-w-[960px] rounded-sm border border-[#e5d5b8]/22 bg-[#11100f]/95 px-4 py-3 text-[#f3ede0] shadow-2xl transition-all duration-200 ${
             dockCollapsed
               ? 'pointer-events-none translate-y-6 opacity-0 h-0 overflow-hidden py-0 border-0'
               : 'translate-y-0 opacity-100'
@@ -771,7 +733,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = React.memo(({
             {/* Body Stats & Physique Readout (Zero-Pill Inline Text) */}
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
               <label className="flex items-center gap-2 text-xs text-[#d6ccb9] whitespace-nowrap">
-                <span>Fit</span>
+                <span>{copy.fitLabel}</span>
                 <input
                   type="range"
                   min={0}
@@ -784,12 +746,12 @@ export const HudOverlay: React.FC<HudOverlayProps> = React.memo(({
                   {settings.muscle}
                 </span>
                 <span className="text-[11px] font-medium text-[#e5c17b]">
-                  · {phys.fitStage}
+                  · {translateFitStage(phys.fitStage, lang)}
                 </span>
               </label>
 
               <label className="flex items-center gap-2 text-xs text-[#d6ccb9] whitespace-nowrap">
-                <span>Fat</span>
+                <span>{copy.fatLabel}</span>
                 <input
                   type="range"
                   min={0}
@@ -806,17 +768,17 @@ export const HudOverlay: React.FC<HudOverlayProps> = React.memo(({
                     phys.debuffActive ? 'text-red-300' : 'text-[#b8ad9b]'
                   }`}
                 >
-                  · {phys.fatStage}
+                  · {translateFatStage(phys.fatStage, lang)}
                 </span>
               </label>
 
               {(phys.fitSpeedBoostActive || phys.debuffActive || phys.debuffCanceledByFit) && (
                 <span className="text-[11px] font-medium text-[#8e8270] whitespace-nowrap">
                   {phys.debuffActive
-                    ? `Heavy (${Math.round(phys.moveSpeedMult * 100)}%)`
+                    ? `${copy.heavyPrefix} (${Math.round(phys.moveSpeedMult * 100)}%)`
                     : phys.debuffCanceledByFit
-                    ? 'Fit Offsets Weight'
-                    : `Agile (+${Math.round((phys.moveSpeedMult - 1) * 100)}%)`}
+                    ? copy.fitOffsetsWeight
+                    : `${copy.agilePrefix} (+${Math.round((phys.moveSpeedMult - 1) * 100)}%)`}
                 </span>
               )}
             </div>
@@ -835,7 +797,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = React.memo(({
                         : 'text-[#d6ccb9] hover:bg-[#e5d5b8]/10 hover:text-[#f3ede0]'
                     }`}
                   >
-                    {scheme === 'modern' ? 'Modern Keys' : 'Classic Keys'}
+                    {scheme === 'modern' ? copy.modernKeys : copy.classicKeys}
                   </button>
                 ))}
               </div>
@@ -851,7 +813,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = React.memo(({
                     : 'border-[#e5d5b8]/18 bg-[#191714] text-[#d6ccb9] hover:bg-[#e5d5b8]/10'
                 }`}
               >
-                {settings.infiniteStamina ? 'Infinite Stamina' : 'Real Stamina'}
+                {settings.infiniteStamina ? copy.infiniteStamina : copy.realStamina}
               </button>
 
               <button
@@ -865,7 +827,23 @@ export const HudOverlay: React.FC<HudOverlayProps> = React.memo(({
                     : 'border-[#e5d5b8]/18 bg-[#191714] text-[#9c907e] hover:bg-[#e5d5b8]/10'
                 }`}
               >
-                Auto-Follow Cam
+                {copy.autoFollowCam}
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateSettings({ language: lang === 'pl' ? 'en' : 'pl' })
+                }
+                aria-pressed={lang === 'pl'}
+                className={`flex items-center gap-1.5 rounded-sm border px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#d4a34a] ${
+                  lang === 'pl'
+                    ? 'border-[#d4a34a]/70 bg-[#d4a34a]/18 text-[#f3ede0]'
+                    : 'border-[#e5d5b8]/18 bg-[#191714] text-[#d6ccb9] hover:bg-[#e5d5b8]/10'
+                }`}
+              >
+                <Languages className="h-3.5 w-3.5" />
+                <span>{copy.polishBtn}</span>
               </button>
 
               <button
@@ -878,17 +856,17 @@ export const HudOverlay: React.FC<HudOverlayProps> = React.memo(({
                 }`}
               >
                 <Keyboard className="h-3.5 w-3.5" />
-                <span>Controls</span>
+                <span>{copy.controlsBtn}</span>
               </button>
 
               <button
                 type="button"
                 onClick={onResetPlayer}
-                aria-label="Reset player position"
+                aria-label={copy.resetAria}
                 className="flex items-center gap-1 rounded-sm border border-[#e5d5b8]/18 bg-[#191714] px-2.5 py-1 text-xs font-medium text-[#d6ccb9] hover:bg-[#e5d5b8]/10 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#d4a34a]"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
-                <span>Reset</span>
+                <span>{copy.resetBtn}</span>
               </button>
             </div>
           </div>

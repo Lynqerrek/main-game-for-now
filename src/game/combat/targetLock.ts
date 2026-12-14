@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { translateCombatRange } from '../i18n';
 import {
   normalizeAngle,
   PHYSICS_CONSTANTS,
@@ -361,11 +362,8 @@ export class TargetLockController {
   ): string | undefined {
     if ((state.attackModeActive || state.punchTimer > 0) && state.lockedTargetDummy) {
       const gap = this.getActiveCombatEdgeGap(state, physics, pos, currentRotation, crouching);
-      return gap <= 0.44
-        ? `In Pocket · ${gap.toFixed(2)}m`
-        : gap <= 0.98
-        ? `Boxing Range · ${gap.toFixed(2)}m`
-        : `Outer Range · ${gap.toFixed(2)}m`;
+      const zone = gap <= 0.44 ? 'pocket' : gap <= 0.98 ? 'boxing' : 'outer';
+      return translateCombatRange(zone, gap);
     }
     return undefined;
   }

@@ -1,14 +1,22 @@
 import * as THREE from 'three';
 import { MAX_STAMINA } from '../movement';
 import {
+  getGameLanguage,
+  translateActorTitle,
+  translateMoodLabel,
+  translatePersonality,
+  translatePromptOptionLabel,
+} from '../i18n';
+import {
   ChatBubbleTone,
   DialogueAction,
+  DialogueMoodTone,
   DialoguePromptOption,
   DialoguePromptTelemetry,
   GestureType,
   NpcPersonality,
 } from '../types';
-import { shortestAngleDiff } from './npcBrainState';
+import { isRivalGang, shortestAngleDiff } from './npcBrainState';
 import { PedActor } from './pedActor';
 import { NpcMood, PlayerReputationState } from './types';
 
@@ -2136,16 +2144,60 @@ export function buildDialoguePrompt(
     ];
   }
 
+  const resolveMoodTone = (rawMood: string): DialogueMoodTone => {
+    if (
+      rawMood === 'Hostile' ||
+      rawMood === 'Fighting' ||
+      rawMood === 'Brawl' ||
+      rawMood === 'Betrayed' ||
+      rawMood === 'Fighting Other'
+    ) {
+      return 'danger';
+    }
+    if (
+      rawMood.startsWith('Captive') ||
+      rawMood === 'Confronting' ||
+      rawMood === 'Beefing' ||
+      rawMood === 'Downed' ||
+      rawMood === 'Getting Up'
+    ) {
+      return 'warn';
+    }
+    if (rawMood.startsWith('Following')) {
+      return 'follow';
+    }
+    if (
+      rawMood === 'Scared' ||
+      rawMood === 'Cornered' ||
+      rawMood === 'Yielding' ||
+      rawMood === 'Obeying' ||
+      rawMood.startsWith('Sitting') ||
+      rawMood.startsWith('Hands Up') ||
+      rawMood === 'Tied Up'
+    ) {
+      return 'info';
+    }
+    if (rawMood === 'Wary' || rawMood === 'Watching') return 'wary';
+    return 'muted';
+  };
+
+  const lang = getGameLanguage();
+  const rawTargetName =
+    targetInNpcFight && fightParticipants.length >= 2 && !isRagdolled
+      ? `${target.title} (+${fightParticipants.length - 1})`
+      : target.title;
+
   return {
     targetId: target.id,
-    targetName:
-      targetInNpcFight && fightParticipants.length >= 2 && !isRagdolled
-        ? `${target.title} (+${fightParticipants.length - 1})`
-        : target.title,
-    personalityLabel: PERSONALITY_LABELS[target.personality],
-    moodLabel,
+    targetName: translateActorTitle(rawTargetName, lang),
+    personalityLabel: translatePersonality(target.personality, lang),
+    moodLabel: translateMoodLabel(moodLabel, lang),
+    moodTone: resolveMoodTone(moodLabel),
     distance: dist,
-    options,
+    options: options.map((opt) => ({
+      ...opt,
+      label: translatePromptOptionLabel(opt.label, lang),
+    })),
   };
 }
 
@@ -2241,9 +2293,10 @@ function computeDefuseSuccessChance(
       : 0.82;
 
   if (target.aiMood === 'COMBAT') chance -= 0.06;
-  if (target.groupId === 'rts_crew') chance -= 0.07;
+  if (isRivalGang(player, target)) chance -= 0.35;
+  else if (target.groupId === 'rts_crew') chance -= 0.07;
   if (target.dialogueIrritation >= 75) chance -= 0.06;
-  if (isThirdPartyFight && target.dialogueRapport >= 0) chance += 0.08;
+  if (isThirdPartyFight && target.dialogueRapport >= 0 && !isRivalGang(player, target)) chance += 0.08;
   const hpRatio = target.movement.health / Math.max(1, target.movement.maxHealth);
   if (hpRatio < 0.55) chance += 0.12;
   if (player.settings.muscle >= 64) chance += 0.08;
@@ -2251,7 +2304,7 @@ function computeDefuseSuccessChance(
     chance += Math.min(0.22, target.dialogueDefuseCount * 0.11);
   }
 
-  return THREE.MathUtils.clamp(chance, 0.65, 0.99);
+  return THREE.MathUtils.clamp(chance, isRivalGang(player, target) ? 0.25 : 0.65, 0.99);
 }
 
 function triggerNearbyGroupReactions(
@@ -2275,6 +2328,7 @@ function triggerNearbyGroupReactions(
     if (
       (action === 'GREET' || action === 'SMALL_TALK') &&
       other.aiMood === 'CALM' &&
+      !isRivalGang(other, player) &&
       other.bubbleTimer <= 0
     ) {
       extras++;
@@ -2767,6 +2821,7 @@ export function executePlayerDialogueAction(
       for (let i = 0; i < allNpcs.length; i++) {
         const bystander = allNpcs[i];
         if (bystander.movement.wasted || bystander.movement.ragdollState.active) continue;
+        if (isRivalGang(bystander, player)) continue;
         const wasScaredVictim =
           (bystander.aiMood === 'SCARED' || bystander.aiMood === 'CORNERED') &&
           participants.some((pt) => pt.id === bystander.aiTargetActorId);
@@ -3233,6 +3288,7 @@ export function stepAutonomousNpcSocialAndCombat(
     const winnerBrain = brains.find((b) => b.actor.id === loser.aiTargetActorId);
     if (!winnerBrain || winnerBrain.actor.movement.wasted) continue;
     const w = winnerBrain.actor;
+    if (isRivalGang(w, loser)) continue;
     if (w.aiMood === 'COMBAT' && w.aiTargetActorId === loser.id) {
       const forgiveChance = w.groupId === 'rts_crew' ? 0.72 : 0.90;
       if (Math.random() < forgiveChance) {
@@ -3303,7 +3359,11 @@ export function stepAutonomousNpcSocialAndCombat(
       w.socialFocusTargetId = nearestFighter.id;
       w.socialFocusPassiveOnly = false;
 
-      if (w.personality === 'nervous') {
+      const rivalWithFighter = isRivalGang(w, nearestFighter);
+      if (rivalWithFighter) {
+        w.say(pickDialogueLine(WITNESS_HECKLE_LINES), 'hostile', 2.4);
+        w.triggerGesture(w.personality === 'proud' ? 'CHEST_THUMP' : 'POINT', 0.95, 0.9);
+      } else if (w.personality === 'nervous') {
         w.say(pickDialogueLine(WITNESS_PANIC_LINES), 'scared', 2.4);
         w.triggerGesture('HANDS_UP', 1.0, 0.9);
       } else if (w.personality === 'friendly' || w.personality === 'stoic') {
@@ -3313,6 +3373,7 @@ export function stepAutonomousNpcSocialAndCombat(
           nearestFighter.role !== 'player' &&
           nearestFighter.aiMood === 'CONFRONTING' &&
           nearestFighter.groupId !== 'rts_crew' &&
+          nearestFighter.groupId !== 'player_lks' &&
           Math.random() < 0.45
         ) {
           const fBrain = brains.find((x) => x.actor === nearestFighter);
@@ -3377,6 +3438,35 @@ export function stepAutonomousNpcSocialAndCombat(
         a.say(pickDialogueLine(AMBIENT_RIVAL_LINES), 'hostile', 2.4);
         a.triggerGesture('POINT', 0.95, 0.85);
         b.queueReply(0.45, pickDialogueLine(AMBIENT_RIVAL_LINES), 'hostile', 'THREATEN_FINGER', 2.4);
+        if (
+          a.postKoPeaceTimer <= 0 &&
+          b.postKoPeaceTimer <= 0 &&
+          !a.obeyingPlayer &&
+          !b.obeyingPlayer
+        ) {
+          const escalateFight =
+            a.temperament === 'aggressive' ||
+            b.temperament === 'aggressive' ||
+            Math.random() < 0.6;
+          brainA.applySocialDialogueOutcome(
+            {
+              nextMood: escalateFight ? 'COMBAT' : 'CONFRONTING',
+              duration: escalateFight ? 10.0 : 4.2,
+              statusLabel: escalateFight ? 'HOSTILE' : 'BEEFING',
+            },
+            b,
+            worldTime
+          );
+          brainB.applySocialDialogueOutcome(
+            {
+              nextMood: escalateFight ? 'COMBAT' : 'CONFRONTING',
+              duration: escalateFight ? 10.0 : 4.2,
+              statusLabel: escalateFight ? 'HOSTILE' : 'BEEFING',
+            },
+            a,
+            worldTime
+          );
+        }
       } else if (
         (a.personality === 'proud' || a.personality === 'grumpy') &&
         b.groupId !== a.groupId &&

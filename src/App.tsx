@@ -15,9 +15,11 @@ const INITIAL_SETTINGS: ControllerSettings = {
   infiniteStamina: false,
   autoCenterCamera: true,
   cameraDistance: 3.8,
+  language: 'en',
 };
 
 const INITIAL_TELEMETRY: HudTelemetry = {
+  language: 'en',
   state: 'IDLE',
   moveBlendRatio: 0,
   sprintMeter: 0,

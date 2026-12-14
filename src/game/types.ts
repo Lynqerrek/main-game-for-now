@@ -89,6 +89,8 @@ export type HitBodyPartPoints = Record<HitBodyPart, THREE.Vector3>;
 
 export type ControlScheme = 'modern' | 'classic_sa';
 
+export type GameLanguage = 'en' | 'pl';
+
 export type SurfaceType = 'asphalt' | 'concrete' | 'grass' | 'wood';
 
 export interface SurfaceSample {
@@ -103,6 +105,7 @@ export interface ControllerSettings {
   infiniteStamina: boolean;
   autoCenterCamera: boolean;
   cameraDistance: number; // 1.35 to 6.8
+  language: GameLanguage;
 }
 
 import type { FatStage, FitStage } from './physique';
@@ -152,16 +155,20 @@ export interface DialoguePromptOption {
   disabled?: boolean;
 }
 
+export type DialogueMoodTone = 'danger' | 'warn' | 'follow' | 'info' | 'wary' | 'muted';
+
 export interface DialoguePromptTelemetry {
   targetId: string;
   targetName: string;
   personalityLabel: string;
   moodLabel: string;
+  moodTone?: DialogueMoodTone;
   distance: number;
   options: DialoguePromptOption[];
 }
 
 export interface HudTelemetry {
+  language?: GameLanguage;
   state: MovementState;
   moveBlendRatio: number; // 0.0 -> 2.5 (CTaskSimplePlayerOnFoot m_fMoveBlendRatio)
   sprintMeter: number; // 0.0 -> 10.0 (CPlayerPed PLAYER_SPRINT_SET)

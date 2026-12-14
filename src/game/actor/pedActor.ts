@@ -11,6 +11,15 @@ import { MAX_STAMINA, MovementEngine, MovementStepContext } from '../movement';
 import { PHYSICS_CONSTANTS, PhysicsEngine } from '../physics';
 import { createPlayerRig, PlayerRig, PlayerRigStyleOptions } from '../playerModel';
 import { ActiveHumanoidRagdoll, RagdollEngine, RecoveryIkState } from '../ragdoll';
+import {
+  GameLanguage,
+  getGameLanguage,
+  translateActorTitle,
+  translateHitPartTag,
+  translateHudActionTag,
+  translateOverheadWord,
+  translateSpokenLine,
+} from '../i18n';
 import { ProceduralTextureSet } from '../textures';
 import {
   ChatBubbleTone,
@@ -36,20 +45,6 @@ import {
 
 const { STEP_UP_MAX_GROUNDED, STEP_UP_MAX_AIR } = PHYSICS_CONSTANTS;
 
-const HIT_PART_TAGS: Record<HitBodyPart, string> = {
-  HEAD: 'HEAD',
-  CHEST: 'CHEST',
-  STOMACH: 'GUT',
-  L_ARM: 'L.ARM',
-  R_ARM: 'R.ARM',
-  L_LEG: 'L.LEG',
-  R_LEG: 'R.LEG',
-};
-
-function formatHitPartTag(part?: HitBodyPart): string {
-  return part ? HIT_PART_TAGS[part] ?? '' : '';
-}
-
 export interface PedActorConfig {
   id: string;
   title: string;
@@ -72,6 +67,7 @@ export interface PedActorConfig {
   outgoingDamageMult?: number;
   outgoingBalanceMult?: number;
   controlScheme?: ControllerSettings['controlScheme'];
+  language?: ControllerSettings['language'];
   autoCenterCamera?: boolean;
   cameraDistance?: number;
   textures: ProceduralTextureSet;
@@ -229,6 +225,7 @@ export class PedActor {
   private lastHudStaminaPct = -1;
   private lastHudActionTag = '';
   private lastHudWasted = false;
+  private lastHudLang: GameLanguage = getGameLanguage();
   private defaultChillTag = '';
 
   private readonly movementStepInput: MovementStepContext;
@@ -331,6 +328,7 @@ export class PedActor {
       muscle: cfg.muscle,
       fat: cfg.fat,
       controlScheme: cfg.controlScheme ?? 'modern',
+      language: cfg.language ?? getGameLanguage(),
       infiniteStamina: Boolean(cfg.infiniteStamina),
       autoCenterCamera: cfg.autoCenterCamera ?? false,
       cameraDistance: cfg.cameraDistance ?? 3.8,
@@ -1046,6 +1044,7 @@ export class PedActor {
 
   public reset(): void {
     this.movement.reset(this.settings, this.ragdoll, this.spawnPos, this.spawnYaw);
+    this.rig.randomizeShirtVariant?.();
     if (this.role !== 'player' && this.explicitCombatSkill === undefined) {
       this.applyRandomCombatSkill();
     }
@@ -1251,8 +1250,13 @@ export class PedActor {
       return;
     }
 
-    const speakerLabel = this.role === 'player' ? 'YOU' : this.title.toUpperCase();
-    const key = `${this.bubbleTone}|${speakerLabel}|${this.bubbleText}`;
+    const lang = getGameLanguage();
+    const speakerLabel =
+      this.role === 'player'
+        ? translateOverheadWord('YOU', lang)
+        : translateActorTitle(this.title, lang).toUpperCase();
+    const spoken = translateSpokenLine(this.bubbleText, lang);
+    const key = `${lang}|${this.bubbleTone}|${speakerLabel}|${spoken}`;
     if (!force && key === this.lastDrawnBubbleKey) {
       this.chatSprite.visible = true;
       return;
@@ -1266,7 +1270,7 @@ export class PedActor {
 
     ctx.font = '600 17px "Plus Jakarta Sans", sans-serif';
     const maxTextW = 390;
-    const words = this.bubbleText.split(' ');
+    const words = spoken.split(' ');
     const lines: string[] = [];
     let currentLine = '';
     for (let i = 0; i < words.length; i++) {
@@ -1517,11 +1521,13 @@ export class PedActor {
     if (this.hpSprite) {
       const mode = ragActive ? this.ragdoll.mode : 'CALM';
       const actionTag = this.getHudActionTag();
+      const lang = getGameLanguage();
       if (
         mode !== this.lastHudMode ||
         Math.ceil(this.dummy.health) !== this.lastHudHealth ||
         actionTag !== this.lastHudActionTag ||
-        this.movement.wasted !== this.lastHudWasted
+        this.movement.wasted !== this.lastHudWasted ||
+        lang !== this.lastHudLang
       ) {
         this.hudMeterTimer = 0;
         this.updateOverheadHud(true);
@@ -1595,9 +1601,15 @@ export class PedActor {
     }
   }
 
+  public refreshLanguage(): void {
+    this.updateOverheadHud(true);
+    this.updateChatBubbleTexture(true);
+  }
+
   public updateOverheadHud(force = false): void {
     if (!this.hpCtx || !this.hpCanvas || !this.hpTex) return;
 
+    const lang = getGameLanguage();
     const ragActive = this.movement.ragdollState.active;
     const mode = ragActive ? this.ragdoll.mode : 'CALM';
     const hpCur = Math.max(0, Math.ceil(this.dummy.health));
@@ -1607,7 +1619,8 @@ export class PedActor {
       mode === this.lastHudMode &&
       hpCur === this.lastHudHealth &&
       actionTag === this.lastHudActionTag &&
-      this.movement.wasted === this.lastHudWasted
+      this.movement.wasted === this.lastHudWasted &&
+      lang === this.lastHudLang
     ) {
       return;
     }
@@ -1616,6 +1629,7 @@ export class PedActor {
     this.lastHudStaminaPct = 0;
     this.lastHudActionTag = actionTag;
     this.lastHudWasted = this.movement.wasted;
+    this.lastHudLang = lang;
 
     const ctx = this.hpCtx;
     const hpRatio = THREE.MathUtils.clamp(this.dummy.health / Math.max(1, this.dummy.maxHealth), 0, 1);
@@ -1628,7 +1642,7 @@ export class PedActor {
     const isExhausted = !ragActive && this.movement.exhaustedTimer > 0;
     const isRolling = !ragActive && this.movement.landHardTimer > 0;
     const isGuard = !ragActive && this.combat.attackModeActive;
-    const partTag = formatHitPartTag(this.dummy.lastHitBodyPart);
+    const partTag = translateHitPartTag(this.dummy.lastHitBodyPart, lang);
     const vuln = isGettingUp ? this.ragdoll.getGetUpVulnerability() : 0;
     const vulnPct = Math.round(vuln * 100);
 
@@ -1657,7 +1671,7 @@ export class PedActor {
     ctx.font = '600 14px "Cinzel", Georgia, serif';
     ctx.fillStyle = '#f3ede0';
     ctx.textAlign = 'left';
-    ctx.fillText(this.title, 18, 25, 168);
+    ctx.fillText(translateActorTitle(this.title, lang), 18, 25, 168);
 
     ctx.font = '600 14px "JetBrains Mono", monospace';
     ctx.textAlign = 'right';
@@ -1672,11 +1686,11 @@ export class PedActor {
       : '#e7e5e4';
     ctx.fillText(
       isGettingUp
-        ? 'GETTING UP'
+        ? translateOverheadWord('GETTING UP', lang)
         : isTripped
-        ? 'LOST BALANCE'
+        ? translateOverheadWord('LOST BALANCE', lang)
         : isKO
-        ? 'KO'
+        ? translateOverheadWord('KO', lang)
         : `${hpCur} / ${this.dummy.maxHealth}`,
       270,
       25
@@ -1700,7 +1714,11 @@ export class PedActor {
       : isRolling
       ? '#7dd3fc'
       : '#a8a29e';
-    ctx.fillText(ragActive ? 'RAGDOLL METER' : actionTag, 18, 55);
+    ctx.fillText(
+      ragActive ? translateOverheadWord('RAGDOLL METER', lang) : translateHudActionTag(actionTag, lang),
+      18,
+      55
+    );
     if (ragActive) {
       ctx.textAlign = 'right';
       ctx.fillStyle = isGettingUp
@@ -1727,17 +1745,19 @@ export class PedActor {
       }
     }
 
+    const dmgUnit = translateOverheadWord('DMG', lang);
+    const totalWord = translateOverheadWord('TOTAL', lang);
     ctx.font = '700 14px "JetBrains Mono", monospace';
     ctx.textAlign = 'left';
     ctx.fillStyle = flash > 0.05 ? '#fca5a5' : '#e7e5e4';
     const lastLabel =
-      lastDmg > 0 ? (partTag ? `-${lastDmg} ${partTag}` : `-${lastDmg} DMG`) : '0 DMG';
+      lastDmg > 0 ? (partTag ? `-${lastDmg} ${partTag}` : `-${lastDmg} ${dmgUnit}`) : `0 ${dmgUnit}`;
     ctx.fillText(lastLabel, 18, 87);
 
     ctx.font = '600 14px "JetBrains Mono", monospace';
     ctx.textAlign = 'right';
     ctx.fillStyle = '#d6d3d1';
-    ctx.fillText(`TOTAL ${totalDmg}`, 270, 87);
+    ctx.fillText(`${totalWord} ${totalDmg}`, 270, 87);
 
     this.hpTex.needsUpdate = true;
   }

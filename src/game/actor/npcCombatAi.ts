@@ -4,6 +4,7 @@ import { COMBAT_TRASH_TALK, LOSING_DEFUSE_LINES, pickDialogueLine } from './dial
 import {
   isActorFacingPoint,
   isHeavyStrike,
+  isRivalGang,
   NpcBrainState,
   updateAimToward,
 } from './npcBrainState';
@@ -192,11 +193,13 @@ export class NpcCombatAiSystem {
     const hpRatio = mv.health / Math.max(1, mv.maxHealth);
     const targetHpRatio = tMv.health / Math.max(1, tMv.maxHealth);
 
-    // Losing NPCs try to defuse & back down instead of always fighting blindly to KO
+    // Losing NPCs try to defuse & back down instead of always fighting blindly to KO,
+    // except rival gangs (ŁKS vs RTS) who never ask each other for a friendly truce
     const isLosingBadly =
       !actor.losingDefuseAttempted &&
       !targetIsDown &&
       actor.groupId !== 'player_lks' &&
+      !isRivalGang(actor, target) &&
       ((actor.role === 'civilian_npc' && hpRatio < 0.38 && targetHpRatio > hpRatio + 0.16) ||
         (actor.groupId !== 'rts_crew' && hpRatio < 0.32) ||
         (hpRatio < 0.20 && targetHpRatio > 0.42));

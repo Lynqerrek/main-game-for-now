@@ -4,6 +4,7 @@ import {
   findActorById,
   isActorFacingPoint,
   isFriendlyActor,
+  isRivalGang,
   isTargetDisengaged,
   NpcBrainState,
   NpcFrameShared,
@@ -758,7 +759,8 @@ export class NpcPerceptionSystem {
       }
     }
 
-    // 3. For ŁKS homies, also lock onto whoever player is currently attacking or struck recently (not merely holding guard)
+    // 3. For ŁKS homies, also lock onto whoever player is currently attacking or struck recently,
+    // plus any nearby RTS rivals actively confronting or fighting ŁKS members
     if (actor.groupId === 'player_lks' && !player.movement.wasted) {
       if (player.combat.punchTimer > 0 && player.combat.lockedTargetDummy) {
         addHostile(findActorById(player.combat.lockedTargetDummy.id, allActors, actorById));
@@ -775,14 +777,45 @@ export class NpcPerceptionSystem {
       ) {
         addHostile(findActorById(_reputation.lastPlayerAttackerId, allActors, actorById));
       }
+      for (let i = 0; i < allActors.length; i++) {
+        const other = allActors[i];
+        if (other.groupId !== 'rts_crew') continue;
+        const targetActor = other.aiTargetActorId
+          ? findActorById(other.aiTargetActorId, allActors, actorById)
+          : null;
+        if (
+          (other.aiMood === 'COMBAT' || other.aiMood === 'CONFRONTING' || other.combat.punchTimer > 0) &&
+          targetActor?.groupId === 'player_lks'
+        ) {
+          addHostile(other);
+        }
+      }
     }
 
-    // Include nearby active ŁKS Homies in RTS awareness so enemies respond to homies too
+    // Include nearby active ŁKS Homies and attacking player in RTS awareness
     if (actor.groupId === 'rts_crew' && !player.movement.wasted) {
       for (let i = 0; i < allActors.length; i++) {
         const other = allActors[i];
-        if (other.groupId !== 'player_lks' || other.id === player.id) continue;
-        if (other.aiMood === 'COMBAT' || other.combat.punchTimer > 0) {
+        if (other.groupId !== 'player_lks') continue;
+        if (other.id === player.id) {
+          const lockedTarget = other.combat.lockedTargetDummy
+            ? findActorById(other.combat.lockedTargetDummy.id, allActors, actorById)
+            : null;
+          if (
+            other.combat.punchTimer > 0 ||
+            (other.combat.attackModeActive && lockedTarget?.groupId === 'rts_crew')
+          ) {
+            if (other.movement.pos.distanceToSquared(actor.movement.pos) <= 30.25) {
+              addHostile(other);
+            }
+          }
+          continue;
+        }
+        if (
+          other.aiMood === 'COMBAT' ||
+          other.aiMood === 'CONFRONTING' ||
+          other.combat.punchTimer > 0
+        ) {
           addHostile(other);
         }
       }
@@ -1188,7 +1221,7 @@ export class NpcPerceptionSystem {
       const other = allActors[i];
       if (
         other === actor ||
-        other.role !== 'player' ||
+        (other.role !== 'player' && !isRivalGang(actor, other)) ||
         isFriendlyActor(actor, other) ||
         other.movement.wasted ||
         other.postKoPeaceTimer > 0
@@ -1288,6 +1321,8 @@ export class NpcPerceptionSystem {
     const muscleDiff = (bestProvoker.settings.muscle - actor.settings.muscle) / 100;
     const fear = this.computeFearScore(bestProvoker, allActors, reputation);
 
+    const isRival = isRivalGang(actor, bestProvoker);
+
     if (actor.temperament === 'timid') {
       // Timid pedestrians stay calm/wary when CJ talks or holds guard at dialogue range,
       // and flee only if punched, rushed, or directly crowded while guarding
@@ -1308,13 +1343,31 @@ export class NpcPerceptionSystem {
         if (!actor.aiStatusLabel) actor.aiStatusLabel = 'WARY';
       }
     } else if (actor.temperament === 'balanced') {
-      if (
+      if (isRival && bestProvokerDist < 3.4) {
+        state.threatActorId = bestProvoker.id;
+        state.confrontTimer += dt;
+        state.confrontHostileTimer = 1.6;
+        actor.aiStatusLabel = bestProvoker.role === 'player' ? 'CONFRONTING' : 'BEEFING';
+        const rivalAggressive =
+          bestProvoker.aiMood === 'COMBAT' ||
+          bestProvoker.combat.punchTimer > 0 ||
+          state.confrontTimer >= 2.2;
+        if (rivalAggressive) {
+          state.aggroTimer = 11.0;
+          state.guardHoldTimer = 0.55;
+          state.confrontTimer = 0;
+          state.confrontHostileTimer = 0;
+          actor.aiMood = 'COMBAT';
+          actor.aiStatusLabel = 'HOSTILE';
+          actor.aiTargetActorId = bestProvoker.id;
+        }
+      } else if (
         bestProvokerDist < 4.6 &&
         (otherGuardingAtMe || bestProvoker.aiMood === 'COMBAT')
       ) {
         state.threatActorId = bestProvoker.id;
         state.waryTimer = Math.max(state.waryTimer, 3.2);
-        if (bestProvokerDist < 1.95 && otherGuardingAtMe && fear > 0.60) {
+        if (!isRival && bestProvokerDist < 1.95 && otherGuardingAtMe && fear > 0.60) {
           state.scaredTimer = Math.max(state.scaredTimer, 5.0);
           actor.aiMood = 'SCARED';
           actor.aiStatusLabel = 'INTIMIDATED';
@@ -1322,15 +1375,20 @@ export class NpcPerceptionSystem {
       }
     } else if (actor.temperament === 'aggressive') {
       const activeAggression =
-        bestProvoker.combat.punchTimer > 0 || bestProvoker.aiMood === 'COMBAT';
-      const pressingFace = bestProvokerDist < 2.25 && otherGuardingAtMe && activeAggression;
+        bestProvoker.combat.punchTimer > 0 ||
+        bestProvoker.aiMood === 'COMBAT' ||
+        (isRival && bestProvoker.aiMood === 'CONFRONTING');
+      const pressingFace =
+        (bestProvokerDist < 2.25 && otherGuardingAtMe && activeAggression) ||
+        (isRival && bestProvokerDist < 2.8 && (otherGuardingAtMe || activeAggression));
 
       if (pressingFace) {
         state.threatActorId = bestProvoker.id;
         state.confrontTimer += dt;
         state.confrontHostileTimer = 1.6;
-        actor.aiStatusLabel = 'CONFRONTING';
-        if (state.confrontTimer >= 3.0) {
+        actor.aiStatusLabel = bestProvoker.role === 'player' ? 'CONFRONTING' : 'BEEFING';
+        const escalateTime = isRival ? 1.6 : 3.0;
+        if (state.confrontTimer >= escalateTime) {
           state.aggroTimer = 12.0;
           state.guardHoldTimer = 0.6;
           state.confrontTimer = 0;

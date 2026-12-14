@@ -96,7 +96,9 @@ export interface ProceduralTextureSet {
   denimBump: THREE.CanvasTexture;
   blackTank: THREE.CanvasTexture;
   lksBlackTank: THREE.CanvasTexture;
+  lksBlackTanks: THREE.CanvasTexture[];
   lksWhiteTank: THREE.CanvasTexture;
+  lksWhiteTanks: THREE.CanvasTexture[];
   lksAbdomenTank: THREE.CanvasTexture;
   lksSleeve: THREE.CanvasTexture;
   rtsRedTank: THREE.CanvasTexture;
@@ -330,7 +332,9 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     ribHex: string,
     stitchHex: string,
     clubPrint?: {
-      text: string;
+      frontLines: string[];
+      backText?: string;
+      backCrossedOut?: boolean;
       textColor: string;
       outlineColor: string;
       accentColor: string;
@@ -469,20 +473,84 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     tctx.setLineDash([]);
 
     if (clubPrint) {
-      const drawWordmark = (cx: number, cy: number, fontSize: number, withStripe: boolean) => {
+      const drawFrontLines = (cx: number, cy: number, lines: string[]) => {
+        if (lines.length === 0) return;
         tctx.save();
         tctx.translate(cx, cy);
         tctx.scale(0.42, 1.0);
+        const baseSize = lines.length === 1 ? 108 : lines.length === 2 ? 62 : 46;
+        tctx.font = `800 ${baseSize}px "Plus Jakarta Sans", Arial, sans-serif`;
+        let maxW = 0;
+        for (const ln of lines) {
+          maxW = Math.max(maxW, tctx.measureText(ln).width);
+        }
+        const maxAllowedUnscaled = 425;
+        const fontSize =
+          maxW > maxAllowedUnscaled
+            ? Math.max(28, Math.floor((baseSize * maxAllowedUnscaled) / maxW))
+            : baseSize;
+
         tctx.font = `800 ${fontSize}px "Plus Jakarta Sans", Arial, sans-serif`;
         tctx.textAlign = 'center';
         tctx.textBaseline = 'middle';
         tctx.lineJoin = 'round';
-        tctx.lineWidth = Math.max(5, Math.round(fontSize * 0.1));
+        tctx.lineWidth = Math.max(4, Math.round(fontSize * 0.11));
+
+        const lineStep = fontSize * 1.08;
+        const totalH = (lines.length - 1) * lineStep;
+        const startY = -totalH * 0.5 - 4;
+        for (let i = 0; i < lines.length; i++) {
+          const ly = startY + i * lineStep;
+          tctx.strokeStyle = clubPrint.outlineColor;
+          tctx.strokeText(lines[i], 0, ly);
+          tctx.fillStyle = clubPrint.textColor;
+          tctx.fillText(lines[i], 0, ly);
+        }
+
+        const barW = Math.min(340, Math.max(160, Math.round(maxW * (fontSize / baseSize) * 0.92)));
+        const barY = startY + totalH + fontSize * 0.54;
+        tctx.fillStyle = clubPrint.accentColor;
+        tctx.fillRect(-barW * 0.5, barY, barW, Math.max(7, Math.round(fontSize * 0.12)));
+        tctx.restore();
+      };
+
+      const drawBackPrint = (cx: number, cy: number, text: string, crossedOut: boolean) => {
+        tctx.save();
+        tctx.translate(cx, cy);
+        tctx.scale(0.42, 1.0);
+        const fontSize = 94;
+        tctx.font = `800 ${fontSize}px "Plus Jakarta Sans", Arial, sans-serif`;
+        tctx.textAlign = 'center';
+        tctx.textBaseline = 'middle';
+        tctx.lineJoin = 'round';
+        tctx.lineWidth = 9;
         tctx.strokeStyle = clubPrint.outlineColor;
-        tctx.strokeText(clubPrint.text, 0, 0);
+        tctx.strokeText(text, 0, 0);
         tctx.fillStyle = clubPrint.textColor;
-        tctx.fillText(clubPrint.text, 0, 0);
-        if (withStripe) {
+        tctx.fillText(text, 0, 0);
+
+        if (crossedOut) {
+          const w = Math.max(106, Math.round(tctx.measureText(text).width * 0.56));
+          const h = 44;
+          tctx.lineCap = 'round';
+          tctx.strokeStyle = '#090a0d';
+          tctx.lineWidth = 22;
+          tctx.beginPath();
+          tctx.moveTo(-w, -h);
+          tctx.lineTo(w, h);
+          tctx.moveTo(-w, h);
+          tctx.lineTo(w, -h);
+          tctx.stroke();
+
+          tctx.strokeStyle = '#ef4444';
+          tctx.lineWidth = 13;
+          tctx.beginPath();
+          tctx.moveTo(-w, -h);
+          tctx.lineTo(w, h);
+          tctx.moveTo(-w, h);
+          tctx.lineTo(w, -h);
+          tctx.stroke();
+        } else {
           const barW = Math.round(fontSize * 1.9);
           tctx.fillStyle = clubPrint.accentColor;
           tctx.fillRect(-barW * 0.5, fontSize * 0.44, barW, Math.round(fontSize * 0.13));
@@ -490,35 +558,57 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
         tctx.restore();
       };
 
-      drawWordmark(256, 206, 114, true);
-      drawWordmark(0, 188, 92, true);
-      drawWordmark(512, 188, 92, true);
+      drawFrontLines(256, 200, clubPrint.frontLines);
+      const backLabel = clubPrint.backText ?? clubPrint.frontLines.join(' ');
+      drawBackPrint(0, 188, backLabel, Boolean(clubPrint.backCrossedOut));
+      drawBackPrint(512, 188, backLabel, Boolean(clubPrint.backCrossedOut));
     }
 
     return makeTex(tc, aniso);
   };
 
+  const LKS_FRONT_SLOGANS: string[][] = [
+    ['RODOWICI', 'ŁODZIANIE'],
+    ['BIAŁO', 'CZERWONO', 'BIALI'],
+    ['ŁKS', '1908'],
+    ['TYLKO', 'ŁKS'],
+    ['ŁÓDZKI', 'KS'],
+  ];
+
   const blackTank = buildCrewChestTex('#1d2026', '#292c35', '#3c404c');
-  const lksBlackTank = buildCrewChestTex('#1d2026', '#292c35', '#3c404c', {
-    text: 'ŁKS',
-    textColor: '#f8fafc',
-    outlineColor: '#090a0d',
-    accentColor: '#d61f26',
-    skinTone: '#865439',
-  });
+  const lksBlackTanks = LKS_FRONT_SLOGANS.map((frontLines) =>
+    buildCrewChestTex('#1d2026', '#292c35', '#3c404c', {
+      frontLines,
+      backText: 'RTS',
+      backCrossedOut: true,
+      textColor: '#f8fafc',
+      outlineColor: '#090a0d',
+      accentColor: '#d61f26',
+      skinTone: '#865439',
+    })
+  );
+  const lksBlackTank = lksBlackTanks[0];
+
   // ŁKS Łódź: Biało-Czerwono-Biali (crisp white jersey, red club sash/trim & red collar rib)
-  const lksWhiteTank = buildCrewChestTex('#f4f4f6', '#d61f26', '#cbd5e1', {
-    text: 'ŁKS',
-    textColor: '#d61f26',
-    outlineColor: '#18181b',
-    accentColor: '#d61f26',
-    bandColor: '#d61f26',
-    bandBorderColor: '#18181b',
-    skinTone: '#9b6b4c',
-  });
+  const lksWhiteTanks = LKS_FRONT_SLOGANS.map((frontLines) =>
+    buildCrewChestTex('#f4f4f6', '#d61f26', '#cbd5e1', {
+      frontLines,
+      backText: 'RTS',
+      backCrossedOut: true,
+      textColor: '#d61f26',
+      outlineColor: '#18181b',
+      accentColor: '#d61f26',
+      bandColor: '#d61f26',
+      bandBorderColor: '#18181b',
+      skinTone: '#9b6b4c',
+    })
+  );
+  const lksWhiteTank = lksWhiteTanks[0];
+
   // RTS / Widzew Łódź: Czerwono-Biało-Czerwoni (crimson red jersey, crisp white sash & white collar rib)
   const rtsRedTank = buildCrewChestTex('#c8102e', '#f8fafc', '#fecdd3', {
-    text: 'RTS',
+    frontLines: ['RTS'],
+    backText: 'RTS',
     textColor: '#ffffff',
     outlineColor: '#18181b',
     accentColor: '#ffffff',
@@ -986,7 +1076,9 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     denimBump,
     blackTank,
     lksBlackTank,
+    lksBlackTanks,
     lksWhiteTank,
+    lksWhiteTanks,
     lksAbdomenTank,
     lksSleeve,
     rtsRedTank,
@@ -1008,6 +1100,13 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     head,
     contactShadow,
   };
-  const all = Object.values(set);
+  const all = new Set<THREE.Texture>();
+  for (const v of Object.values(set)) {
+    if (Array.isArray(v)) {
+      for (const tex of v) all.add(tex);
+    } else {
+      all.add(v);
+    }
+  }
   return { ...set, dispose: () => all.forEach((t) => t.dispose()) };
 }

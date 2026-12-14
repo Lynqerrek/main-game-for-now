@@ -326,6 +326,13 @@ export function isFriendlyActor(self: PedActor, other: PedActor): boolean {
   return Boolean(self.groupId && other.groupId === self.groupId);
 }
 
+export function isRivalGang(a: PedActor, b: PedActor): boolean {
+  return (
+    (a.groupId === 'player_lks' && b.groupId === 'rts_crew') ||
+    (a.groupId === 'rts_crew' && b.groupId === 'player_lks')
+  );
+}
+
 export function isActorFacingPoint(
   actor: PedActor,
   wx: number,
