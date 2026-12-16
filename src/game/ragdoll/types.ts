@@ -18,7 +18,8 @@ export type LimpEntryStyle =
   | 'DIVE_TACKLE'
   | 'LOW_TRIP'
   | 'UPPER_BONK'
-  | 'SWEEPER_HIT';
+  | 'SWEEPER_HIT'
+  | 'CARRY_THROW';
 
 export type StairRampVolume = NonNullable<WorldBoxCollider['stairRamp']>;
 

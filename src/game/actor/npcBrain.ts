@@ -6,7 +6,6 @@ import {
   clearMovementIntent,
   createNpcBrainState,
   findActorById,
-  isActorFacingPoint,
   isFriendlyActor,
   NpcBrainState,
   NpcFrameShared,
@@ -309,6 +308,33 @@ export class NpcAiBrain {
       state.conservingStamina = false;
     }
 
+    // While carried over the player's shoulder, freeze autonomous locomotion/combat/revives cleanly
+    if (actor.carriedByActorId !== null) {
+      clearMovementIntent(actor);
+      actor.combat.setAttackModeHeld(false);
+      mv.setCrouchWanted(false);
+      mv.releaseSprint();
+      state.aggroTimer = 0;
+      state.scaredTimer = 0;
+      state.confrontTimer = 0;
+      state.confrontHostileTimer = 0;
+      state.combatElapsedTimer = 0;
+      state.noExchangeTimer = 0;
+      state.unreachableTimer = 0;
+      state.comboFollowupsLeft = 0;
+      state.threatActorId = null;
+      actor.aiTargetActorId = null;
+      actor.aiMood = actor.handsTied || actor.obeyingPlayer ? 'WARY' : 'CALM';
+      actor.aiStatusLabel = actor.movement.wasted
+        ? actor.handsTied
+          ? 'KO · TIED'
+          : 'KO'
+        : actor.handsTied
+        ? 'CARRIED · TIED'
+        : 'CARRIED';
+      return;
+    }
+
     // Knocked-out NPCs drop combat aggro; captives keep remembering captivity and rope restraints upon reviving
     if (mv.wasted) {
       clearMovementIntent(actor);
@@ -344,7 +370,7 @@ export class NpcAiBrain {
       actor.aiMood = wasCaptive ? 'WARY' : 'CALM';
       actor.aiTargetActorId = wasCaptive ? player.id : null;
       actor.aiStatusLabel = actor.handsTied ? 'KO · TIED' : 'KO';
-      if (mv.wastedTimer >= 4.0) {
+      if (mv.wastedTimer >= 12.0) {
         actor.reviveInPlace();
         state.npcConflictCooldown = 20.0;
         state.conservingStamina = false;
@@ -525,10 +551,7 @@ export class NpcAiBrain {
           const threatChasing =
             threatCheck.aiTargetActorId === actor.id ||
             (tDist < 9.0 &&
-              (threatCheck.combat.attackModeActive ||
-                threatCheck.combat.punchTimer > 0 ||
-                (threatCheck.movement.lastResolvedSpeed > 3.6 &&
-                  isActorFacingPoint(threatCheck, mv.pos.x, mv.pos.z, 0.72))));
+              (threatCheck.combat.attackModeActive || threatCheck.combat.punchTimer > 0));
           if (tDist > 10.5 && !threatChasing) {
             scaredDecay = dt * 2.1;
           }
@@ -555,6 +578,7 @@ export class NpcAiBrain {
     if (
       !threatActor ||
       threatActor.movement.wasted ||
+      threatActor.carriedByActorId !== null ||
       (wasInCombat && threatActor.postKoPeaceTimer > 8.0 && !playerTargetingThreat)
     ) {
       if (wasInCombat && threatActor) {
@@ -801,7 +825,12 @@ export class NpcAiBrain {
       if (!actor.aiStatusLabel || actor.aiStatusLabel === 'HOSTILE') {
         actor.aiStatusLabel = 'SCARED';
       }
-    } else if (state.confrontHostileTimer > 0 && liveThreat && !liveThreat.movement.wasted) {
+    } else if (
+      state.confrontHostileTimer > 0 &&
+      liveThreat &&
+      !liveThreat.movement.wasted &&
+      liveThreat.carriedByActorId === null
+    ) {
       state.combatElapsedTimer = 0;
       state.noExchangeTimer = 0;
       state.unreachableTimer = 0;
@@ -810,7 +839,12 @@ export class NpcAiBrain {
       if (!actor.aiStatusLabel || actor.aiStatusLabel === 'CALM') {
         actor.aiStatusLabel = liveThreat.id === player.id ? 'CONFRONTING' : 'BEEFING';
       }
-    } else if (state.waryTimer > 0 && liveThreat && !liveThreat.movement.wasted) {
+    } else if (
+      state.waryTimer > 0 &&
+      liveThreat &&
+      !liveThreat.movement.wasted &&
+      liveThreat.carriedByActorId === null
+    ) {
       state.combatElapsedTimer = 0;
       state.noExchangeTimer = 0;
       state.unreachableTimer = 0;

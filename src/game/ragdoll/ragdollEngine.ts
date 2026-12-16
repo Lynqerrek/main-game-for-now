@@ -184,7 +184,8 @@ export class RagdollEngine {
     diveTackle = false,
     style: LimpEntryStyle = 'STANDARD',
     obstacleRelTop = 1.0,
-    sweepVel?: { x: number; y: number; z: number }
+    sweepVel?: { x: number; y: number; z: number },
+    preserveRootTransform = false
   ): void {
     const len = Math.hypot(dirX, dirZ);
     const nx = len > 1e-4 ? dirX / len : Math.sin(currentRotation);
@@ -206,8 +207,10 @@ export class RagdollEngine {
     ragState.airborneSinceImpactTime = damageAlreadyApplied ? 0 : 0.35;
     ragState.peakDownSpeed = damageAlreadyApplied ? 0 : Math.max(0, -fallVelY);
 
-    joints.root.position.set(pos.x, pos.y, pos.z);
-    joints.root.rotation.y = currentRotation;
+    if (!preserveRootTransform) {
+      joints.root.position.set(pos.x, pos.y, pos.z);
+      joints.root.rotation.y = currentRotation;
+    }
     actorRagdoll.enterLimpFromLiveRig(
       fallVelX,
       fallVelY,

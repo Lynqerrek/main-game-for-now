@@ -171,6 +171,7 @@ export class PedActor {
   public unwatchedEscapeThreshold = 3.2;
   public sittingBenchId: string | null = null;
   public sittingSeatIdx = -1;
+  public carriedByActorId: string | null = null;
   private readonly muscleRange?: [number, number];
   private readonly fatRange?: [number, number];
   public ambientChatCooldown = 3 + Math.random() * 5;
@@ -832,6 +833,19 @@ export class PedActor {
     const prevWasted = this.movement.wasted;
     const prevDamageSeq = this.damageReceivedSeq;
 
+    if (this.carriedByActorId !== null) {
+      this.dummy.x = this.movement.pos.x;
+      this.dummy.z = this.movement.pos.z;
+      this.dummy.baseY = -999;
+      this.dummy.height = 0;
+      this.dummy.health = this.movement.health;
+      this.dummy.maxHealth = this.movement.maxHealth;
+      this.dummy.infiniteHealth = this.movement.infiniteHealth;
+      this.stepDialogueAndGestures(dt);
+      this.stepOverheadHud(dt, nowSec, cameraPos);
+      return;
+    }
+
     const mInput = this.movementStepInput;
     mInput.intent = this.intent;
     mInput.settings = this.settings;
@@ -874,6 +888,69 @@ export class PedActor {
     this.stepDialogueAndGestures(dt);
     this.syncVisualsAndAnim(dt, cameraPos);
     this.stepOverheadHud(dt, nowSec, cameraPos);
+  }
+
+  public syncCarriedVisualsAndAnim(
+    dt: number,
+    carryWalkPhase: number,
+    cameraPos?: THREE.Vector3,
+    carryPhase: AnimPoseInput['carryPhase'] = 'CARRY',
+    carryActionProgress = 1,
+    carrierVelX = 0,
+    carrierVelZ = 0,
+    carrierYawRate = 0,
+    carrierState: MovementState = 'IDLE',
+    carrierVertSpeed = 0
+  ): void {
+    let camDistSq = 0;
+    if (cameraPos) {
+      const cdx = cameraPos.x - this.movement.pos.x;
+      const cdy = cameraPos.y - this.movement.pos.y;
+      const cdz = cameraPos.z - this.movement.pos.z;
+      camDistSq = cdx * cdx + cdy * cdy + cdz * cdz;
+    }
+    this.rig.setShadowCasting?.(this.role === 'player' || !cameraPos || camDistSq <= 34 * 34);
+    (this.rig.joints.contactShadow.material as THREE.MeshBasicMaterial).opacity = 0;
+
+    const aInput = this.animInput;
+    aInput.state = carrierState;
+    aInput.moveBlendRatio = 0;
+    aInput.sprintMeter = 0;
+    aInput.velX = carrierVelX;
+    aInput.velZ = carrierVelZ;
+    aInput.verticalSpeed = carrierVertSpeed;
+    aInput.yawRate = carrierYawRate;
+    aInput.muscle = this.settings.muscle;
+    aInput.fat = this.settings.fat;
+    aInput.dt = dt;
+    aInput.playerWorldY = this.movement.pos.y;
+    aInput.physicsWorldY = this.movement.pos.y;
+    aInput.landingImpact = 0;
+    aInput.landingImpactSide = 0;
+    aInput.landHardDuration = 0.72;
+    aInput.landRollKind = null;
+    aInput.rollJumpPrimed = false;
+    aInput.ladder = null;
+    aInput.doorReach = undefined;
+    aInput.doorBargeProgress = 0;
+    aInput.combatGuard = false;
+    aInput.punchProgress = 0;
+    aInput.combatTargetWorld = null;
+    aInput.sittingOnBench = false;
+    aInput.persistentSit = false;
+    aInput.persistentHandsUp = false;
+    aInput.handsTied = this.handsTied;
+    aInput.carryPhase = carryPhase;
+    aInput.carryActionProgress = carryActionProgress;
+    aInput.carriedOverShoulder = true;
+    aInput.carryWalkPhase = carryWalkPhase;
+    aInput.skipFootIk = true;
+    aInput.gestureType = 'NONE';
+    aInput.gestureProgress = 0;
+    aInput.gestureStrength = 1;
+
+    updatePlayerAnimation(this.rig.joints, this.animRuntime, aInput);
+    this.rigPoseVersion++;
   }
 
   public hideWorldStamina(): void {
@@ -1015,6 +1092,9 @@ export class PedActor {
     aInput.persistentSit = isObeySit;
     aInput.persistentHandsUp = isObeyHandsUp;
     aInput.handsTied = this.handsTied;
+    aInput.carryPhase = this.movement.carryPhase;
+    aInput.carryActionProgress = this.movement.carryActionProgress;
+    aInput.carriedOverShoulder = false;
     aInput.skipFootIk =
       this.role !== 'player' &&
       Boolean(cameraPos) &&
@@ -1202,6 +1282,7 @@ export class PedActor {
     this.unwatchedCaptiveTimer = 0;
     this.sittingBenchId = null;
     this.sittingSeatIdx = -1;
+    this.carriedByActorId = null;
     this.ambientChatCooldown = 3 + Math.random() * 5;
     this.combatTrashTalkCooldown = 2.0 + Math.random() * 2.5;
     this.scaredTalkCooldown = 0.8 + Math.random() * 1.4;

@@ -570,12 +570,12 @@ export function evaluateGetUpTargetPose(
   fillGetUpKeyPose(poseSet, i0, s, latFlare, _kf0);
   fillGetUpKeyPose(poseSet, i1, s, latFlare, _kf1);
 
-  const pelPitch = _kf0[0] + (_kf1[0] - _kf0[0]) * localU;
+  const pelPitchRaw = _kf0[0] + (_kf1[0] - _kf0[0]) * localU;
   const pelRoll = _kf0[1] + (_kf1[1] - _kf0[1]) * localU;
   const pelYaw = _kf0[2] + (_kf1[2] - _kf0[2]) * localU;
-  const torsoPitch = _kf0[3] + (_kf1[3] - _kf0[3]) * localU;
+  const torsoPitchRaw = _kf0[3] + (_kf1[3] - _kf0[3]) * localU;
   const torsoYaw = _kf0[4] + (_kf1[4] - _kf0[4]) * localU;
-  const torsoRoll = _kf0[5] + (_kf1[5] - _kf0[5]) * localU;
+  const torsoRollRaw = _kf0[5] + (_kf1[5] - _kf0[5]) * localU;
   let headPitch = _kf0[6] + (_kf1[6] - _kf0[6]) * localU;
   const headYaw = _kf0[7] + (_kf1[7] - _kf0[7]) * localU;
   const lShX = _kf0[8] + (_kf1[8] - _kf0[8]) * localU;
@@ -597,6 +597,19 @@ export function evaluateGetUpTargetPose(
 
   // Phase smoothly into exact procedural IDLE / CROUCH_IDLE bone split (zero spine roll / zero neck offset)
   const endMatch = THREE.MathUtils.smoothstep(clampedP, 0.65, 1.0);
+  let pelPitch = pelPitchRaw;
+  let torsoPitch = torsoPitchRaw;
+  let torsoRoll = torsoRollRaw;
+  if (ctx.handsTied) {
+    const struggleFade = 1 - THREE.MathUtils.smoothstep(clampedP, 0.68, 1.0);
+    const rockWave = Math.sin(clampedP * Math.PI * 5.0);
+    const swayRoll = Math.sin(clampedP * Math.PI * 4.0) * 0.20;
+    pelPitch += (0.16 + rockWave * 0.10) * struggleFade;
+    torsoPitch += (0.26 + Math.max(0, rockWave) * 0.16) * struggleFade;
+    torsoRoll += swayRoll * struggleFade;
+    headPitch += (0.18 - rockWave * 0.10) * struggleFade;
+  }
+
   const spinePitch = lowRoof
     ? THREE.MathUtils.lerp(torsoPitch * 0.62, 0.56, endMatch) + extraDuck * 0.14 * duckBlend
     : THREE.MathUtils.lerp(torsoPitch * 0.52, 0.018, endMatch);
@@ -701,7 +714,7 @@ export function evaluateGetUpTargetPose(
   minContactY = probeGetUpMinContact(ctx, SEG.R_FOOT, ctx._ptFootToe, 0.038, minContactY);
   minContactY = probeGetUpMinContact(ctx, SEG.L_THIGH, ctx._vecThighBot, 0.064, minContactY);
   minContactY = probeGetUpMinContact(ctx, SEG.R_THIGH, ctx._vecThighBot, 0.064, minContactY);
-  if (clampedP < 0.62) {
+  if (clampedP < 0.62 && !ctx.handsTied) {
     minContactY = probeGetUpMinContact(ctx, SEG.L_HAND, ctx._ptHandTip, 0.034, minContactY);
     minContactY = probeGetUpMinContact(ctx, SEG.R_HAND, ctx._ptHandTip, 0.034, minContactY);
     minContactY = probeGetUpMinContact(ctx, SEG.L_UPPER_ARM, ctx._vecUpperArmBot, 0.048, minContactY);
@@ -966,8 +979,12 @@ export function stepGetUpMode(
     ctx.standBalanceDeficit = Math.max(0, ctx.standBalanceDeficit - safeDt * deficitDecay);
   }
 
+  const preP = THREE.MathUtils.clamp(ctx.getUpTimer / Math.max(0.05, ctx.getUpDuration), 0, 1);
+  const tiedRateScale = ctx.handsTied
+    ? (preP > 0.18 && preP < 0.78 && Math.sin(preP * Math.PI * 5.0) < -0.55 ? 0.30 : 0.46)
+    : 1.0;
   const timerRate =
-    ctx.pinnedByPlayerTimer > 0 ? 0.58 : ctx.standStaggerTimer > 0 ? 0.48 : 1.0;
+    (ctx.pinnedByPlayerTimer > 0 ? 0.58 : ctx.standStaggerTimer > 0 ? 0.48 : 1.0) * tiedRateScale;
   ctx.getUpTimer += safeDt * timerRate;
   const p = THREE.MathUtils.clamp(ctx.getUpTimer / Math.max(0.05, ctx.getUpDuration), 0, 1);
   evaluateGetUpTargetPose(ctx, p, safeDt);
@@ -989,7 +1006,10 @@ export function stepGetUpMode(
       ? THREE.MathUtils.lerp(0.18, 0.72, 1 - Math.min(1, ctx.standStaggerTimer / 0.38))
       : 1.0;
   const pinCap = ctx.pinnedByPlayerTimer > 0 ? 0.25 : 1.0;
-  const assistScale = Math.min(staggerCap, pinCap);
+  const tiedCap = ctx.handsTied
+    ? THREE.MathUtils.lerp(0.28, 0.88, THREE.MathUtils.smoothstep(p, 0.42, 0.96))
+    : 1.0;
+  const assistScale = Math.min(staggerCap, pinCap, tiedCap);
   const posAssist =
     THREE.MathUtils.smoothstep(p, 0.34, 0.96) * 0.42 * assistScale +
     THREE.MathUtils.smoothstep(p, 0.88, 1.0) * 0.54 * assistScale;

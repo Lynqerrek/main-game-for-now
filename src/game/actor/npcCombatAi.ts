@@ -109,6 +109,11 @@ export class NpcCombatAiSystem {
     const mv = actor.movement;
     const tMv = target.movement;
 
+    if (target.carriedByActorId !== null || tMv.wasted) {
+      perception.enterEaseUp(tMv.pos.x, tMv.pos.z, 8.0, 'EASING UP');
+      return;
+    }
+
     const dx = tMv.pos.x - mv.pos.x;
     const dy = tMv.pos.y - mv.pos.y;
     const dz = tMv.pos.z - mv.pos.z;
@@ -224,7 +229,8 @@ export class NpcCombatAiSystem {
       return;
     }
 
-    const targetIsDown = tMv.ragdollState.active || tMv.wasted;
+    const targetIsDown =
+      tMv.ragdollState.active || tMv.wasted || target.carriedByActorId !== null || target.handsTied;
     const hpRatio = mv.health / Math.max(1, mv.maxHealth);
     const targetHpRatio = tMv.health / Math.max(1, tMv.maxHealth);
 

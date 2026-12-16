@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { CharacterControlIntent } from '../actor/types';
 import { PlayerRig } from '../playerModel';
-import { AnimRuntimeState, DoorReachInfo } from '../animation';
+import { AnimRuntimeState, CarryAnimPhase, DoorReachInfo } from '../animation';
 import { ActiveHumanoidRagdoll, PlayerRagdollState, RecoveryIkState } from '../ragdoll';
 import {
   ClimbMode,
@@ -116,6 +116,10 @@ export interface MovementRuntimeState {
   wasted: boolean;
   wastedTimer: number;
   handsTied: boolean;
+  carryingBody: boolean;
+  carryActionLock: boolean;
+  carryPhase: CarryAnimPhase;
+  carryActionProgress: number;
   stamina: number;
   exhaustedTimer: number;
   lastInputTime: number;

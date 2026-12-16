@@ -106,6 +106,49 @@ function computeHandRungWorld(
   );
 }
 
+function computeSingleHandRungWorld(
+  out: THREE.Vector3,
+  rungX: number,
+  rungZ: number,
+  outX: number,
+  outZ: number,
+  leftX: number,
+  leftZ: number,
+  rungYs: number[],
+  topY: number,
+  railHalfWidth: number,
+  u: number
+): void {
+  const stepFloat = u + 3.0;
+  const baseIdx = Math.floor(stepFloat);
+  const phase = stepFloat - baseIdx;
+  const lastRungIdx = rungYs.length - 1;
+  const lastRungY = rungYs[lastRungIdx];
+  const maxRailY = topY + 0.68;
+
+  const idx0 = baseIdx;
+  const idx1 = baseIdx + 1;
+  const onRail0 = idx0 > lastRungIdx ? 1 : 0;
+  const onRail1 = idx1 > lastRungIdx ? 1 : 0;
+
+  const moveT = phase < 0.48 ? 0 : THREE.MathUtils.smoothstep((phase - 0.48) / 0.52, 0, 1);
+  const arcOut = Math.sin(moveT * Math.PI);
+  const y =
+    THREE.MathUtils.lerp(
+      getLadderGripY(rungYs, lastRungIdx, lastRungY, maxRailY, idx0),
+      getLadderGripY(rungYs, lastRungIdx, lastRungY, maxRailY, idx1),
+      moveT
+    ) + 0.015;
+  const railBlend = THREE.MathUtils.lerp(onRail0, onRail1, moveT);
+  const pushOut = 0.02 + arcOut * 0.12;
+  const lat = -THREE.MathUtils.lerp(0.105, railHalfWidth, railBlend);
+  out.set(
+    rungX + outX * pushOut + leftX * lat,
+    y,
+    rungZ + outZ * pushOut + leftZ * lat
+  );
+}
+
 function applyLadderLimbs(
   joints: PlayerJoints,
   lfW: number,
@@ -119,8 +162,12 @@ function applyLadderLimbs(
   applyTwoBoneLegIK(joints.root, joints.pelvis, joints.leftHip, joints.leftKnee, joints.leftFoot, _lTargetWorld, 1, lfW, 0.9 * (lfW / 0.96), footPitch, 0, false);
   applyTwoBoneLegIK(joints.root, joints.pelvis, joints.rightHip, joints.rightKnee, joints.rightFoot, _rTargetWorld, -1, rfW, 0.9 * (rfW / 0.96), footPitch, 0, false);
   joints.root.updateMatrixWorld(true);
-  applyTwoBoneArmIK(joints.chest, joints.leftShoulder, joints.leftElbow, joints.leftHand, _lhTargetWorld, 1, lhW, -0.55, poleL);
-  applyTwoBoneArmIK(joints.chest, joints.rightShoulder, joints.rightElbow, joints.rightHand, _rhTargetWorld, -1, rhW, -0.55, poleR);
+  if (lhW > 0.01) {
+    applyTwoBoneArmIK(joints.chest, joints.leftShoulder, joints.leftElbow, joints.leftHand, _lhTargetWorld, 1, lhW, -0.55, poleL);
+  }
+  if (rhW > 0.01) {
+    applyTwoBoneArmIK(joints.chest, joints.rightShoulder, joints.rightElbow, joints.rightHand, _rhTargetWorld, -1, rhW, -0.55, poleR);
+  }
 }
 
 function arcOutLadderVec(v: THREE.Vector3, outX: number, outZ: number, w: number, scale: number): void {
@@ -176,18 +223,24 @@ export function applyLadderLimbIK(
   const phaseB = cycleFloatB - basePairB; // 0..1 for Right Foot & Left Hand
 
   const { rungX, rungZ, outX, outZ, topY, railHalfWidth } = ladder;
+  const isCarrying =
+    Boolean(input.carryPhase) && input.carryPhase !== 'NONE' && !input.carriedOverShoulder;
 
   computeFootRungWorld(_lTargetWorld, rungX, rungZ, outX, outZ, leftX, leftZ, rungYs, basePair, phaseA, 1, 1);
   computeFootRungWorld(_rTargetWorld, rungX, rungZ, outX, outZ, leftX, leftZ, rungYs, basePairB, phaseB, -1, 0);
   computeHandRungWorld(_lhTargetWorld, rungX, rungZ, outX, outZ, leftX, leftZ, rungYs, topY, railHalfWidth, basePairB, phaseB, 1, 0);
-  computeHandRungWorld(_rhTargetWorld, rungX, rungZ, outX, outZ, leftX, leftZ, rungYs, topY, railHalfWidth, basePair, phaseA, -1, 1);
+  if (isCarrying) {
+    computeSingleHandRungWorld(_rhTargetWorld, rungX, rungZ, outX, outZ, leftX, leftZ, rungYs, topY, railHalfWidth, u);
+  } else {
+    computeHandRungWorld(_rhTargetWorld, rungX, rungZ, outX, outZ, leftX, leftZ, rungYs, topY, railHalfWidth, basePair, phaseA, -1, 1);
+  }
 
   const mountW = ladder.mountBlend ?? 1.0;
   const catchP = ladder.airCatchProgress;
 
   if (catchP !== undefined) {
     const p = THREE.MathUtils.clamp(catchP, 0, 1);
-    const side = ladder.airCatchSide ?? 1;
+    const side = isCarrying ? -1 : ladder.airCatchSide ?? 1;
     const leadIsLeft = side === 1;
     const lastRungY = rungYs[rungYs.length - 1];
     const maxRailY = topY + 0.68;
@@ -204,7 +257,11 @@ export function applyLadderLimbIK(
     computeFootRungWorld(_lTargetWorld, rungX, rungZ, outX, outZ, leftX, leftZ, rungYs, endBaseA, endPhaseA, 1, 1);
     computeFootRungWorld(_rTargetWorld, rungX, rungZ, outX, outZ, leftX, leftZ, rungYs, endBaseB, endPhaseB, -1, 0);
     computeHandRungWorld(_lhTargetWorld, rungX, rungZ, outX, outZ, leftX, leftZ, rungYs, topY, railHalfWidth, endBaseB, endPhaseB, 1, 0);
-    computeHandRungWorld(_rhTargetWorld, rungX, rungZ, outX, outZ, leftX, leftZ, rungYs, topY, railHalfWidth, endBaseA, endPhaseA, -1, 1);
+    if (isCarrying) {
+      computeSingleHandRungWorld(_rhTargetWorld, rungX, rungZ, outX, outZ, leftX, leftZ, rungYs, topY, railHalfWidth, endU);
+    } else {
+      computeHandRungWorld(_rhTargetWorld, rungX, rungZ, outX, outZ, leftX, leftZ, rungYs, topY, railHalfWidth, endBaseA, endPhaseA, -1, 1);
+    }
 
     const settledLeadHand = leadIsLeft ? _lhTargetWorld : _rhTargetWorld;
     const settledTrailHand = leadIsLeft ? _rhTargetWorld : _lhTargetWorld;
@@ -212,7 +269,7 @@ export function applyLadderLimbIK(
     const catchHighY = Math.min(maxRailY, settledLeadHand.y + 0.34);
     const catchHighRail = catchHighY > lastRungY + 0.02 ? 1 : 0;
     const catchHighLat =
-      (leadIsLeft ? 1 : -1) * THREE.MathUtils.lerp(0.165, railHalfWidth, catchHighRail);
+      (leadIsLeft ? 1 : -1) * THREE.MathUtils.lerp(isCarrying ? 0.105 : 0.165, railHalfWidth, catchHighRail);
     const catchShockDip = Math.sin(THREE.MathUtils.clamp(p / 0.18, 0, 1) * Math.PI) * 0.022;
     _catchLeadHand.set(
       rungX + outX * 0.02 + leftX * catchHighLat,
@@ -275,7 +332,11 @@ export function applyLadderLimbIK(
     _rTargetWorld.z += outZ * Math.sin(rFootT * Math.PI) * 0.16;
 
     const leadHandW = THREE.MathUtils.lerp(0.62, 0.99, THREE.MathUtils.smoothstep(p, 0.0, 0.08));
-    const trailHandW = p < 0.12 ? 0.08 : THREE.MathUtils.lerp(0.08, 0.98, THREE.MathUtils.smoothstep(p, 0.12, 0.36));
+    const trailHandW = isCarrying
+      ? 0
+      : p < 0.12
+      ? 0.08
+      : THREE.MathUtils.lerp(0.08, 0.98, THREE.MathUtils.smoothstep(p, 0.12, 0.36));
     applyLadderLimbs(
       joints,
       0.96 * lFootT,
@@ -289,7 +350,7 @@ export function applyLadderLimbIK(
     return true;
   }
 
-  let lhMountW = 0.96;
+  let lhMountW = isCarrying ? 0 : 0.96;
   let rhMountW = 0.96;
   let lfMountW = 0.96;
   let rfMountW = 0.96;
@@ -298,16 +359,18 @@ export function applyLadderLimbIK(
       const railGripW = THREE.MathUtils.smoothstep(mountW, 0.1, 0.45);
       const railBlendOut = 1 - THREE.MathUtils.smoothstep(mountW, 0.52, 0.96);
       const railGripY = topY + 0.16;
-      lerpRailTarget(_lhTargetWorld, rungX, rungZ, outX, outZ, leftX, leftZ, railHalfWidth, railGripY, railBlendOut, 1);
+      if (!isCarrying) {
+        lerpRailTarget(_lhTargetWorld, rungX, rungZ, outX, outZ, leftX, leftZ, railHalfWidth, railGripY, railBlendOut, 1);
+      }
       lerpRailTarget(_rhTargetWorld, rungX, rungZ, outX, outZ, leftX, leftZ, railHalfWidth, railGripY, railBlendOut, -1);
-      lhMountW = 0.96 * railGripW;
+      lhMountW = isCarrying ? 0 : 0.96 * railGripW;
       rhMountW = 0.96 * railGripW;
       lfMountW = 0.96 * THREE.MathUtils.smoothstep(mountW, 0.36, 0.85);
       rfMountW = 0.96 * THREE.MathUtils.smoothstep(mountW, 0.48, 0.96);
       arcOutLadderVec(_lTargetWorld, outX, outZ, lfMountW, 0.12);
       arcOutLadderVec(_rTargetWorld, outX, outZ, rfMountW, 0.12);
     } else {
-      lhMountW = 0.96 * THREE.MathUtils.smoothstep(mountW, 0.0, 0.52);
+      lhMountW = isCarrying ? 0 : 0.96 * THREE.MathUtils.smoothstep(mountW, 0.0, 0.52);
       rhMountW = 0.96 * THREE.MathUtils.smoothstep(mountW, 0.16, 0.72);
       lfMountW = 0.96 * THREE.MathUtils.smoothstep(mountW, 0.14, 0.74);
       rfMountW = 0.96 * THREE.MathUtils.smoothstep(mountW, 0.42, 0.96);

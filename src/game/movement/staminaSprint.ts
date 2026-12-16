@@ -88,6 +88,8 @@ export class StaminaSprintController {
       state.wasted ||
       state.exhaustedTimer > 0 ||
       ragdollActive ||
+      state.carryActionLock ||
+      (state.carryPhase !== 'NONE' && state.carryPhase !== 'CARRY') ||
       state.wallSlamTimer > 0 ||
       state.landHardTimer > 0 ||
       state.climbTimer > 0 ||
@@ -177,8 +179,18 @@ export class StaminaSprintController {
       state.exhaustedTimer <= 0 &&
       (state.sprintHeld || state.sprintMeter >= 1.0);
 
-    if (isLadderSprintActive && !infiniteStamina) {
-      this.applySprintStaminaDrain(state, staminaDrainMult, dt);
+    if ((isLadderSprintActive || (state.carryingBody && climbDir > 0)) && !infiniteStamina) {
+      const carryExtraDrain = state.carryingBody && !isLadderSprintActive ? 8.5 * staminaDrainMult : 0;
+      if (isLadderSprintActive) {
+        this.applySprintStaminaDrain(state, staminaDrainMult * (state.carryingBody ? 1.25 : 1.0), dt);
+      }
+      if (carryExtraDrain > 0) {
+        state.stamina = Math.max(0, state.stamina - carryExtraDrain * dt);
+        if (state.stamina <= 0.1) {
+          state.exhaustedTimer = 2.4;
+          state.sprintMeter = 0;
+        }
+      }
     } else {
       const regen = (climbDir === 0 ? 14.0 : 7.5) * 1.75;
       state.stamina = Math.min(MAX_STAMINA, state.stamina + regen * dt);
@@ -263,15 +275,18 @@ export class StaminaSprintController {
       !blockedAgainstWall &&
       !movingBackward &&
       !state.crouching &&
+      !state.carryActionLock &&
+      (state.carryPhase === 'NONE' || state.carryPhase === 'CARRY') &&
       !combat.attackModeActive &&
       combat.punchTimer <= 0 &&
       state.grounded &&
       state.exhaustedTimer <= 0;
 
-    if (state.sprintHeld && canSprintNow && state.lastResolvedSpeed >= 1.8) {
+    if (state.sprintHeld && canSprintNow && state.lastResolvedSpeed >= (state.carryingBody ? 1.05 : 1.8)) {
+      const maxCarryMeter = state.carryingBody ? PLAYER_SPRINT_THRESHOLD : 10.0;
       if (state.sprintMeter < PLAYER_SPRINT_THRESHOLD) {
         state.sprintMeter = Math.min(
-          PLAYER_SPRINT_THRESHOLD,
+          maxCarryMeter,
           state.sprintMeter + 0.22 * timeStep
         );
       } else {
@@ -279,6 +294,9 @@ export class StaminaSprintController {
           PLAYER_SPRINT_THRESHOLD,
           state.sprintMeter - 0.08 * timeStep
         );
+      }
+      if (state.carryingBody && state.sprintMeter > PLAYER_SPRINT_THRESHOLD) {
+        state.sprintMeter = PLAYER_SPRINT_THRESHOLD;
       }
     } else {
       this.decaySprintMeter(state, timeStep, movingBackward || blockedAgainstWall);

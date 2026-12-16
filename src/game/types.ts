@@ -208,6 +208,12 @@ export interface HudTelemetry {
   dialoguePrompt?: DialoguePromptTelemetry | null;
   benchPrompt?: { label: string; occupied: boolean } | null;
   captivePrompt?: { targetId: string; targetName: string; label: string; tied: boolean } | null;
+  carryPrompt?: {
+    carrying: boolean;
+    pickupLabel?: string;
+    throwLabel?: string;
+    dropLabel?: string;
+  } | null;
   crosshairTone?: 'neutral' | 'friendly' | 'hostile';
 }
 

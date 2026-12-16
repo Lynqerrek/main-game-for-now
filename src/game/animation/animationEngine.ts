@@ -28,9 +28,11 @@ import {
   solveRagdollAndRollSurfaceContacts,
 } from './ragdollAndImpactAnim';
 import {
+  applyCarryPoseOverlay,
   applyDialogueGestureOverlay,
   applyDoorReachPoseOverlay,
   cleanupDoorReachState,
+  evaluateCarriedBodyPose,
 } from './secondaryMotion';
 import {
   AnimPoseInput,
@@ -163,6 +165,21 @@ export function updatePlayerAnimation(
 
   const ctx = resetFrameContext(muscleFactor, fatFactor, latFlare);
 
+  if (input.carriedOverShoulder) {
+    evaluateCarriedBodyPose(anim, input, ctx);
+    if (input.handsTied || anim.handsTiedBlend > 0.01) {
+      applyDialogueGestureOverlay(anim, input);
+    }
+    cleanupDoorReachState(anim, false);
+    const emptyCombatCtx = evaluateCombatOverlayPose(joints, anim, input, ctx);
+    emptyCombatCtx.guardW = 0;
+    emptyCombatCtx.hasActiveStrike = false;
+    emptyCombatCtx.isAirborneKickState = false;
+    const emptyDoorCtx = { canReachDoor: false, doorReachActive: false };
+    return finalizeAnimationFrame(joints, anim, input, ctx, emptyCombatCtx, emptyDoorCtx);
+  }
+
+  anim.carriedBodyBlend = 0;
   updateLocomotionSmoothing(joints, anim, input, ctx);
 
   if (!evaluateLocomotionStatePose(anim, input, ctx)) {
@@ -180,21 +197,35 @@ export function updatePlayerAnimation(
   applyLandingImpactSpring(anim, input, ctx);
   applyDoorBargeOverlay(input, ctx);
   applyIncomingHitFlinchOverlay(anim, input, ctx);
+  const carryCtx = applyCarryPoseOverlay(anim, input, ctx);
   const combatCtx = evaluateCombatOverlayPose(joints, anim, input, ctx);
   const doorCtx = applyDoorReachPoseOverlay(anim, input);
   const gestureW = applyDialogueGestureOverlay(anim, input);
   if (gestureW > 0.004 && !combatCtx.hasActiveStrike) {
     combatCtx.guardW *= Math.max(0, 1 - gestureW * 1.15);
   }
-  if (input.handsTied || anim.handsTiedBlend > 0.05) {
+  if (input.handsTied || anim.handsTiedBlend > 0.05 || carryCtx.activeWeight > 0.05) {
     combatCtx.guardW = 0;
   }
   if (
+    carryCtx.disableFootIk ||
     (input.sittingOnBench && anim.sitPoseBlend > 0.08) ||
     (input.skipFootIk && (ctx.footIkMode === 'STAND' || ctx.footIkMode === 'GAIT'))
   ) {
     ctx.footIkMode = 'NONE';
   }
+  return finalizeAnimationFrame(joints, anim, input, ctx, combatCtx, doorCtx);
+}
+
+function finalizeAnimationFrame(
+  joints: PlayerJoints,
+  anim: AnimRuntimeState,
+  input: AnimPoseInput,
+  ctx: ReturnType<typeof resetFrameContext>,
+  combatCtx: ReturnType<typeof evaluateCombatOverlayPose>,
+  doorCtx: ReturnType<typeof applyDoorReachPoseOverlay>
+): void {
+  const { state, dt, playerWorldY } = input;
 
   // GTA 5-style smooth cross-fade envelope between animation states (keep climb sway responsive!)
   let effLambda = ctx.blendLambda;
@@ -206,9 +237,13 @@ export function updatePlayerAnimation(
     effLambda = THREE.MathUtils.lerp(Math.min(ctx.blendLambda, minCrossLambda), ctx.blendLambda, ease);
   }
 
-  anim.basePelvisY = THREE.MathUtils.damp(anim.basePelvisY, TARGET.pelvisY, effLambda, dt);
+  anim.basePelvisY = ctx.useDirectRagdollHeight
+    ? TARGET.pelvisY
+    : THREE.MathUtils.damp(anim.basePelvisY, TARGET.pelvisY, effLambda, dt);
   if (ctx.footIkMode === 'NONE') {
-    anim.pelvisIkDrop = THREE.MathUtils.damp(anim.pelvisIkDrop, 0, 10, dt);
+    anim.pelvisIkDrop = ctx.useDirectRagdollHeight
+      ? 0
+      : THREE.MathUtils.damp(anim.pelvisIkDrop, 0, 10, dt);
     anim.lFootIkBlend = THREE.MathUtils.damp(anim.lFootIkBlend, 0, 10, dt);
     anim.rFootIkBlend = THREE.MathUtils.damp(anim.rFootIkBlend, 0, 10, dt);
     // Clear stale surface/target heights & world stance pins whenever foot IK is inactive
@@ -354,7 +389,9 @@ export function updatePlayerAnimation(
   }
 
   // 3) Procedural 2-Bone Analytical Hand-Grabbing IK on Tall Ledge / Fence Top + Door Reach + Spring Combat Guard/Strike
-  if (!input.handsTied) {
+  const isCarryingOrCarried =
+    Boolean(input.carriedOverShoulder) || (Boolean(input.carryPhase) && input.carryPhase !== 'NONE');
+  if (!input.handsTied && !isCarryingOrCarried) {
     if (applyClimbHandIK(joints, anim, state, ctx)) {
       // Climb / Vault hand IK applied
     } else if (applyDoorReachArmIK(joints, anim, input, doorCtx)) {
@@ -365,5 +402,7 @@ export function updatePlayerAnimation(
   }
   cleanupDoorReachState(anim, doorCtx.canReachDoor);
 
-  solveRagdollAndRollSurfaceContacts(joints, input, ctx);
+  if (!input.carriedOverShoulder) {
+    solveRagdollAndRollSurfaceContacts(joints, input, ctx);
+  }
 }

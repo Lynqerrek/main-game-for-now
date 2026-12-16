@@ -468,18 +468,21 @@ export class LadderController {
     const phys = getPhysiqueModifiers(ctx.settings.muscle, ctx.settings.fat);
     const physClimbMult = phys.climbSpeedMult;
     const staminaClimbFactor = this.staminaSprint.getStaminaClimbSpeedFactor(state, ctx.settings);
-    const ladderClimbMult = physClimbMult * staminaClimbFactor;
+    const carryClimbMult = state.carryingBody ? 0.62 : 1.0;
+    const carryMountMult = state.carryingBody ? 0.72 : 1.0;
+    const ladderClimbMult = physClimbMult * staminaClimbFactor * carryClimbMult;
     const yawDiff = shortestAngleDiff(state.currentRotation, ladder.facingYaw);
     state.currentRotation = normalizeAngle(state.currentRotation + yawDiff * Math.min(1, 12 * dt));
 
     if (state.ladderMountTimer > 0) {
       state.ladderSliding = false;
       this.staminaSprint.decaySprintMeter(state, dt * 50.0, false);
-      const mountRate = state.ladderAirCatch
-        ? physClimbMult * (0.45 + 0.55 * staminaClimbFactor)
-        : state.ladderTopMount
-        ? physClimbMult
-        : ladderClimbMult;
+      const mountRate =
+        (state.ladderAirCatch
+          ? physClimbMult * (0.45 + 0.55 * staminaClimbFactor)
+          : state.ladderTopMount
+          ? physClimbMult
+          : physClimbMult * staminaClimbFactor) * carryMountMult;
       state.ladderMountTimer = Math.max(0, state.ladderMountTimer - dt * mountRate);
       const mountP = THREE.MathUtils.clamp(
         1 - state.ladderMountTimer / state.ladderMountDuration,
@@ -530,8 +533,8 @@ export class LadderController {
           );
         }
 
-        if (mountP > 0.48 && (state.jumpQueued || state.ladderDropQueued)) {
-          const isJumpOff = state.jumpQueued;
+        if (mountP > 0.48 && ((state.jumpQueued && !state.carryingBody) || state.ladderDropQueued)) {
+          const isJumpOff = state.jumpQueued && !state.carryingBody;
           state.jumpQueued = false;
           state.ladderDropQueued = false;
           state.spaceMountQueued = false;
@@ -621,7 +624,7 @@ export class LadderController {
 
     const climbDir = Math.abs(ctx.intent.moveZ) > 0.25 ? Math.sign(ctx.intent.moveZ) : 0;
 
-    if (state.jumpQueued) {
+    if (state.jumpQueued && !state.carryingBody) {
       state.jumpQueued = false;
       state.ladderDropQueued = false;
       state.spaceMountQueued = false;
@@ -645,6 +648,7 @@ export class LadderController {
       state.state = 'JUMP';
       return true;
     }
+    state.jumpQueued = false;
     if (state.ladderDropQueued) {
       state.ladderDropQueued = false;
       state.jumpQueued = false;
@@ -666,7 +670,7 @@ export class LadderController {
 
     this.staminaSprint.stepLadderSprintMeter(state, climbDir, dt * 50.0);
 
-    const isSliding = climbDir < 0 && state.sprintMeter > 0;
+    const isSliding = !state.carryingBody && climbDir < 0 && state.sprintMeter > 0;
     state.ladderSliding = isSliding;
 
     const outDist = isSliding ? 0.38 : 0.34;
@@ -693,7 +697,7 @@ export class LadderController {
       ladderClimbMult;
     const speedDown = isSliding
       ? 6.4 * Math.max(0.88, physClimbMult)
-      : 1.78 * physClimbMult;
+      : 1.78 * physClimbMult * (state.carryingBody ? 0.72 : 1.0);
     const targetClimb = climbDir > 0 ? speedUp : climbDir < 0 ? -speedDown : 0;
 
     state.ladderClimbSpeed = THREE.MathUtils.damp(

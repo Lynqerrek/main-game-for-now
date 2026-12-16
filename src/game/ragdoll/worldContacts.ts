@@ -577,7 +577,7 @@ export function resolveStandingPlayerPush(
         }
       }
     }
-    if (airborne && (effVy < -0.35 || (Math.hypot(vel.x, vel.z) >= 3.0 && effVy < 1.8))) {
+    if (airborne && (effVy <= -3.2 || (Math.hypot(vel.x, vel.z) >= 3.2 && effVy < 1.2))) {
       _playerPushAirBangOut.nx = -Math.sin(ctx.currentYaw);
       _playerPushAirBangOut.nz = -Math.cos(ctx.currentYaw);
       _playerPushAirBangOut.relInto = Math.max(2.8, Math.hypot(vel.x, vel.z) + Math.max(0, -effVy) * 0.65);

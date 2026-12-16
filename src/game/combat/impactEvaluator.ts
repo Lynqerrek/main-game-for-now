@@ -212,6 +212,7 @@ export class ImpactEvaluator {
           if (pass === 0 && dummy !== locked) continue;
           if (pass === 1 && dummy === locked) continue;
           if (dummy === ctx.selfDummy) continue;
+          if (dummy.baseY < -100 || dummy.height <= 0) continue;
           if (isNpcAttacker && dummy.id !== allowedTargetId) continue;
           if (ctx.selfDummy?.groupId && dummy.groupId === ctx.selfDummy.groupId) continue;
           const dummyRag = dummy.getActiveRagdoll?.();

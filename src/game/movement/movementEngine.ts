@@ -3,9 +3,9 @@ import { CharacterControlIntent } from '../actor/types';
 import { CombatContext, CombatEngine, CombatModeCheckContext } from '../combat';
 import { PHYSICS_CONSTANTS, PhysicsEngine } from '../physics';
 import { getPhysiqueModifiers } from '../physique';
-import { DoorReachInfo, LadderPoseInfo } from '../animation';
+import { CarryAnimPhase, DoorReachInfo, LadderPoseInfo } from '../animation';
 import { PlayerRig } from '../playerModel';
-import { ActiveHumanoidRagdoll, PlayerRagdollState, RagdollEngine } from '../ragdoll';
+import { ActiveHumanoidRagdoll, LimpEntryStyle, PlayerRagdollState, RagdollEngine } from '../ragdoll';
 import {
   BenchSeat,
   ClimbMode,
@@ -183,6 +183,12 @@ export class MovementEngine implements MovementRuntimeState {
   // Bench sitting state
   public sittingBenchId: string | null = null;
   public sittingSeatIdx = -1;
+
+  // Body carry state (RDR2-style over-shoulder carry)
+  public carryingBody = false;
+  public carryActionLock = false;
+  public carryPhase: CarryAnimPhase = 'NONE';
+  public carryActionProgress = 0;
 
   // Locomotion input state
   public walkToggle = false;
@@ -552,13 +558,27 @@ export class MovementEngine implements MovementRuntimeState {
   }
 
   public queueSpaceMount(): void {
-    if (!this.ragdollState.active && !this.wasted && !this.handsTied) {
+    if (
+      !this.ragdollState.active &&
+      !this.wasted &&
+      !this.handsTied &&
+      !this.carryActionLock &&
+      (this.carryPhase === 'NONE' || this.carryPhase === 'CARRY')
+    ) {
       this.spaceMountQueued = true;
     }
   }
 
   public queueJump(movingBackward: boolean): void {
-    if (this.ragdollState.active || this.wasted) return;
+    if (
+      this.ragdollState.active ||
+      this.wasted ||
+      this.carryingBody ||
+      this.carryActionLock ||
+      this.carryPhase !== 'NONE'
+    ) {
+      return;
+    }
     this.jumpQueued = true;
     if (this.crouchChordTimer > 0 && !movingBackward) {
       this.jumpDiveChordQueued = true;
@@ -574,10 +594,17 @@ export class MovementEngine implements MovementRuntimeState {
   }
 
   public queueCrouchDiveOrDrop(movingBackward: boolean): void {
-    if (this.ragdollState.active || this.wasted) return;
+    if (this.ragdollState.active || this.wasted || this.carryActionLock) {
+      return;
+    }
     if (this.activeLadder) {
       this.ladderDropQueued = true;
-    } else if (!this.grounded && this.climbTimer <= 0) {
+      return;
+    }
+    if (this.carryingBody || this.carryPhase !== 'NONE') {
+      return;
+    }
+    if (!this.grounded && this.climbTimer <= 0) {
       const airSpd = Math.hypot(this.vel.x, this.vel.z);
       const airFwdDot =
         airSpd > 0.25
@@ -631,6 +658,40 @@ export class MovementEngine implements MovementRuntimeState {
     if (!this.ragdollState.active || playerRagdoll.mode === 'GET_UP') {
       this.manualRagdollQueued = true;
     }
+  }
+
+  public launchThrownOrDroppedRagdoll(
+    actorRagdoll: ActiveHumanoidRagdoll,
+    actorRig: PlayerRig,
+    dirX: number,
+    dirZ: number,
+    velX: number,
+    velY: number,
+    velZ: number,
+    damageAlreadyApplied: boolean,
+    combat?: CombatEngine,
+    limpStyle: LimpEntryStyle = 'STANDARD',
+    preserveRootTransform = true
+  ): void {
+    this.ragdollBridge.startFallRagdoll(
+      this,
+      this.ragdollEngine,
+      actorRagdoll,
+      actorRig,
+      dirX,
+      dirZ,
+      velX,
+      velY,
+      velZ,
+      damageAlreadyApplied,
+      false,
+      false,
+      limpStyle,
+      1.0,
+      undefined,
+      combat,
+      preserveRootTransform
+    );
   }
 
   public handleKeyDown(
@@ -698,7 +759,10 @@ export class MovementEngine implements MovementRuntimeState {
       this.ragdollState.active ||
       this.wasted ||
       this.activeLadder ||
-      this.climbTimer > 0
+      this.climbTimer > 0 ||
+      this.carryingBody ||
+      this.carryActionLock ||
+      this.carryPhase !== 'NONE'
     ) {
       return false;
     }
@@ -1807,7 +1871,14 @@ export class MovementEngine implements MovementRuntimeState {
     this.sprintRollQueued = false;
 
     // 6. Space-to-Mount Ladder / Jump / Climb / Combat Roll Trigger
-    if (this.spaceMountQueued && !this.handsTied && this.landHardTimer <= 0 && !this.combat.attackModeActive) {
+    if (
+      this.spaceMountQueued &&
+      !this.handsTied &&
+      !this.carryActionLock &&
+      (this.carryPhase === 'NONE' || this.carryPhase === 'CARRY') &&
+      this.landHardTimer <= 0 &&
+      !this.combat.attackModeActive
+    ) {
       this.spaceMountQueued = false;
       const mounted = this.ladder.tryMountLadderWithSpace(
         this,
@@ -1839,7 +1910,13 @@ export class MovementEngine implements MovementRuntimeState {
       const canExitRollJump =
         this.landHardTimer <= 0 || rollProgCur >= 0.80 || isIncipientChordRoll;
 
-      if (this.grounded && canExitRollJump) {
+      if (
+        this.grounded &&
+        !this.carryingBody &&
+        !this.carryActionLock &&
+        this.carryPhase === 'NONE' &&
+        canExitRollJump
+      ) {
         const canActionStamina = ctx.settings.infiniteStamina || this.exhaustedTimer <= 0;
         const hasStandClearance = this.physics.hasOverheadClearance(
           this.pos.x,
@@ -1910,6 +1987,8 @@ export class MovementEngine implements MovementRuntimeState {
     if (
       !this.grounded &&
       !this.handsTied &&
+      !this.carryActionLock &&
+      (this.carryPhase === 'NONE' || this.carryPhase === 'CARRY') &&
       this.ladder.tryAutoGrabLadderInAir(
         this,
         this.physics,
@@ -1924,7 +2003,15 @@ export class MovementEngine implements MovementRuntimeState {
 
     // Mid-air jumped ledge catch vs ragdoll impact arbitration
     let climbRejectedForRagdoll = false;
-    if (!this.grounded && !this.handsTied && this.vel.y > -7.2 && this.vel.y < 7.2) {
+    if (
+      !this.grounded &&
+      !this.handsTied &&
+      !this.carryingBody &&
+      !this.carryActionLock &&
+      this.carryPhase === 'NONE' &&
+      this.vel.y > -7.2 &&
+      this.vel.y < 7.2
+    ) {
       const climbEval = this.climb.evaluateAirClimbOrRagdoll(this, this.physics, ctx.settings);
       if (climbEval.plan && dir.hasMoveInput && climbEval.plan.ledgeTopY - this.pos.y <= 1.85) {
         this.climb.startClimb(this, climbEval.plan, ctx.animRuntime);
@@ -2020,14 +2107,27 @@ export class MovementEngine implements MovementRuntimeState {
       isLegStrikeType(this.combat.punchType);
     const landStepActive = this.landStepTimer > 0 && this.grounded && !rollActive;
     const landStepPassive = landStepActive && !dir.hasMoveInput;
-    const integDirX = landStepPassive ? this.landStepDirX : moveDirX;
-    const integDirZ = landStepPassive ? this.landStepDirZ : moveDirZ;
+    const throwStepActive = this.carryPhase === 'THROW' && this.grounded && !rollActive && !blockedAgainstWall;
+    const throwStepLunge = throwStepActive && this.carryActionProgress < 0.56;
+    const throwStepFollow = throwStepActive && !throwStepLunge;
+    const integDirX = throwStepActive
+      ? Math.sin(this.currentRotation)
+      : landStepPassive
+      ? this.landStepDirX
+      : moveDirX;
+    const integDirZ = throwStepActive
+      ? Math.cos(this.currentRotation)
+      : landStepPassive
+      ? this.landStepDirZ
+      : moveDirZ;
 
     const hv = this.horizVelParamsTmp;
     hv.grounded = this.grounded;
     hv.blockedAgainstWall = blockedAgainstWall;
-    hv.hasMoveInput = strikeCommitted ? false : dir.hasMoveInput || rollActive || landStepActive;
-    hv.decelerating = landStepPassive;
+    hv.hasMoveInput = strikeCommitted
+      ? false
+      : dir.hasMoveInput || rollActive || landStepActive || throwStepLunge;
+    hv.decelerating = landStepPassive || throwStepFollow;
     hv.strikeCommitted = strikeCommitted;
     hv.hitStaggerActive = this.hitStaggerTimer > 0;
     hv.desiredDirX = integDirX;

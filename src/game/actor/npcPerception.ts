@@ -550,7 +550,7 @@ export class NpcPerceptionSystem {
     const fear = this.computeFearScore(shover, allActors, reputation);
 
     if (actor.temperament === 'timid' || fear > 0.72) {
-      if (strength >= 2.1 || state.shoveAnnoyance >= 1.1) {
+      if (strength >= 3.25 || state.shoveAnnoyance >= 1.25) {
         state.easeUpTimer = 0;
         state.scaredTimer = Math.max(state.scaredTimer, 5.5);
         actor.aiMood = 'SCARED';
@@ -647,6 +647,7 @@ export class NpcPerceptionSystem {
       if (
         other.groupId !== groupId ||
         other.movement.wasted ||
+        other.carriedByActorId !== null ||
         other.postKoPeaceTimer > 0 ||
         other.obeyingPlayer ||
         other.handsTied
@@ -684,6 +685,7 @@ export class NpcPerceptionSystem {
       if (other === actor || other.groupId !== groupId) continue;
       if (
         other.movement.wasted ||
+        other.carriedByActorId !== null ||
         other.postKoPeaceTimer > 0 ||
         other.obeyingPlayer ||
         other.handsTied
@@ -725,6 +727,8 @@ export class NpcPerceptionSystem {
       const c = candidates[i];
       if (
         c.movement.wasted ||
+        c.carriedByActorId !== null ||
+        (c.handsTied && c.aiMood !== 'COMBAT') ||
         isFriendlyActor(actor, c) ||
         (c.postKoPeaceTimer > 0 && c.aiMood !== 'COMBAT' && c.combat.punchTimer <= 0)
       ) {
@@ -787,6 +791,8 @@ export class NpcPerceptionSystem {
         !cand ||
         seen.has(cand.id) ||
         cand.movement.wasted ||
+        cand.carriedByActorId !== null ||
+        (cand.handsTied && cand.aiMood !== 'COMBAT') ||
         isFriendlyActor(actor, cand)
       ) {
         return;
@@ -814,7 +820,7 @@ export class NpcPerceptionSystem {
     // 1. Enemies actively fighting/confronting/striking any free ally in our group
     for (let i = 0; i < allActors.length; i++) {
       const other = allActors[i];
-      if (isFriendlyActor(actor, other) || other.movement.wasted) {
+      if (isFriendlyActor(actor, other) || other.movement.wasted || other.carriedByActorId !== null) {
         continue;
       }
       if (
@@ -878,7 +884,14 @@ export class NpcPerceptionSystem {
             let bestSwingScore = -Infinity;
             for (let i = 0; i < allActors.length; i++) {
               const cand = allActors[i];
-              if (cand === player || cand.movement.wasted || isFriendlyActor(actor, cand)) continue;
+              if (
+                cand === player ||
+                cand.movement.wasted ||
+                cand.carriedByActorId !== null ||
+                isFriendlyActor(actor, cand)
+              ) {
+                continue;
+              }
               const cdx = cand.movement.pos.x - player.movement.pos.x;
               const cdy = Math.abs(cand.movement.pos.y - player.movement.pos.y);
               const cdz = cand.movement.pos.z - player.movement.pos.z;
@@ -912,6 +925,8 @@ export class NpcPerceptionSystem {
           if (
             cand !== player &&
             !cand.movement.wasted &&
+            cand.carriedByActorId === null &&
+            !cand.handsTied &&
             !isFriendlyActor(actor, cand) &&
             cand.lastAttackerDummyId === player.id &&
             nowPerf - cand.lastHitTimestamp < 8.0 &&
@@ -1120,6 +1135,7 @@ export class NpcPerceptionSystem {
       if (
         locked &&
         !locked.movement.wasted &&
+        locked.carriedByActorId === null &&
         locked.postKoPeaceTimer <= 0 &&
         !isFriendlyActor(actor, locked) &&
         locked.movement.pos.distanceTo(actor.movement.pos) < 12.0
@@ -1269,6 +1285,9 @@ export class NpcPerceptionSystem {
         ) {
           enemyOfPlayer = findActorById(reputation.conflictVictimId, allActors, actorById);
         }
+        if (enemyOfPlayer && enemyOfPlayer.carriedByActorId !== null) {
+          enemyOfPlayer = null;
+        }
 
         let activeCivilianAgainstPlayer = 0;
         let activeCivilianHelpers = 0;
@@ -1382,6 +1401,7 @@ export class NpcPerceptionSystem {
         (other.role !== 'player' && !isRivalGang(actor, other)) ||
         isFriendlyActor(actor, other) ||
         other.movement.wasted ||
+        other.carriedByActorId !== null ||
         other.postKoPeaceTimer > 0
       ) {
         continue;
@@ -1397,12 +1417,11 @@ export class NpcPerceptionSystem {
       const maybeGuard =
         other.combat.punchTimer > 0 ||
         (other.combat.attackModeActive && other.combat.predictiveGuardTimer <= 0);
-      const maybeCharge = dSq < 7.5625 && other.movement.lastResolvedSpeed > 5.3;
       const maybeHostile = other.aiMood === 'COMBAT';
       const maybeBeef = other.aiMood === 'CONFRONTING' && other.aiTargetActorId === actor.id;
       const maybePersonal = isNotTimid && dSq < 2.7225;
 
-      if (!maybeGuard && !maybeCharge && !maybeHostile && !maybeBeef && !maybePersonal) {
+      if (!maybeGuard && !maybeHostile && !maybeBeef && !maybePersonal) {
         continue;
       }
       if (isTargetDisengaged(state, other.id, worldTime)) {
@@ -1418,21 +1437,6 @@ export class NpcPerceptionSystem {
           ? other.combat.lockedTargetDummy.id === actor.id
           : isActorFacingPoint(other, mv.pos.x, mv.pos.z, 0.88));
 
-      let chargingAtMe = false;
-      if (maybeCharge) {
-        const toMeX = -dx;
-        const toMeZ = -dz;
-        const toMeLen = Math.hypot(toMeX, toMeZ);
-        const vLen = Math.hypot(other.movement.vel.x, other.movement.vel.z);
-        const moveIntoDot =
-          toMeLen > 1e-3 && vLen > 0.5
-            ? (other.movement.vel.x / vLen) * (toMeX / toMeLen) +
-              (other.movement.vel.z / vLen) * (toMeZ / toMeLen)
-            : 0;
-        chargingAtMe =
-          moveIntoDot >= 0.78 && isActorFacingPoint(other, mv.pos.x, mv.pos.z, 0.85);
-      }
-
       const activeHostile =
         maybeHostile && (other.aiTargetActorId === actor.id || d < 2.9);
       const beefingWithMe =
@@ -1442,13 +1446,12 @@ export class NpcPerceptionSystem {
         isActorFacingPoint(other, mv.pos.x, mv.pos.z, 0.55) &&
         isActorFacingPoint(actor, oPos.x, oPos.z, 0.55);
 
-      if (!guardingAtMe && !chargingAtMe && !activeHostile && !beefingWithMe && !inPersonalSpace) {
+      if (!guardingAtMe && !activeHostile && !beefingWithMe && !inPersonalSpace) {
         continue;
       }
 
       let score = 5.5 - d;
       if (guardingAtMe) score += 5.0;
-      if (chargingAtMe) score += 3.5;
       if (activeHostile) score += 4.5;
       if (beefingWithMe) score += 4.0;
       if (inPersonalSpace) score += 1.5;
@@ -1482,12 +1485,11 @@ export class NpcPerceptionSystem {
     const isRival = isRivalGang(actor, bestProvoker);
 
     if (actor.temperament === 'timid') {
-      // Timid pedestrians stay calm/wary when CJ talks or holds guard at dialogue range,
-      // and flee only if punched, rushed, or directly crowded while guarding
+      // Timid pedestrians stay calm/wary when CJ runs up, talks, or holds guard at dialogue range,
+      // and flee only if punched, actively attacked, or directly crowded while guarding
       const directThreat =
         bestProvoker.combat.punchTimer > 0 ||
         bestProvoker.aiMood === 'COMBAT' ||
-        bestProvoker.movement.lastResolvedSpeed > 4.2 ||
         (otherGuardingAtMe && bestProvokerDist < 1.45);
 
       if (directThreat) {
@@ -1584,6 +1586,7 @@ export class NpcPerceptionSystem {
     if (
       !candidate ||
       candidate.movement.wasted ||
+      candidate.carriedByActorId !== null ||
       isFriendlyActor(actor, candidate)
     ) {
       return null;

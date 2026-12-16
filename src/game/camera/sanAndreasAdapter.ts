@@ -109,6 +109,7 @@ export function buildSanAndreasCameraInput(
       climbProgress: animRuntime.climbProgress,
       ladderActive: Boolean(movement.activeLadder),
       ladderSliding: movement.ladderSliding,
+      carryingBody: movement.carryingBody,
       rollProgress,
       rollBankSign,
       ragdollActive: ragActive,
@@ -150,6 +151,7 @@ export function buildSanAndreasCameraInput(
   _cameraInput.climbProgress = animRuntime.climbProgress;
   _cameraInput.ladderActive = Boolean(movement.activeLadder);
   _cameraInput.ladderSliding = movement.ladderSliding;
+  _cameraInput.carryingBody = movement.carryingBody;
   _cameraInput.rollProgress = rollProgress;
   _cameraInput.rollBankSign = rollBankSign;
   _cameraInput.ragdollActive = ragActive;

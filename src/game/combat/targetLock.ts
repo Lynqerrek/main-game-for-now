@@ -97,6 +97,7 @@ export class TargetLockController {
     const allowedTargetId = ctx.desiredTargetId ?? 'player_cj';
     for (const dummy of dummies) {
       if (dummy === ctx.selfDummy) continue;
+      if (dummy.baseY < -100 || dummy.height <= 0) continue;
       if (isNpcAttacker && dummy.id !== allowedTargetId) continue;
       if (ctx.selfDummy?.groupId && dummy.groupId === ctx.selfDummy.groupId) continue;
       const dummyRag = dummy.getActiveRagdoll?.();

@@ -113,6 +113,8 @@ export interface RockstarCameraInput {
   ladderActive?: boolean;
   /** Sliding rapidly down a ladder. */
   ladderSliding?: boolean;
+  /** Carrying a heavy body on the left shoulder. */
+  carryingBody?: boolean;
   /** Active dive/combat/parkour roll progress (0..1, 0 = inactive). */
   rollProgress?: number;
   /** Roll bank direction (-1 left, +1 right, 0 forward/parkour). */
@@ -471,6 +473,7 @@ export class RockstarCameraRig {
     const climbProgress = input.climbProgress ?? 0;
     const ladderActive = input.ladderActive ?? false;
     const ladderSliding = input.ladderSliding ?? false;
+    const carryingBody = input.carryingBody ?? false;
     const rollProgress = input.rollProgress ?? 0;
     const rollBankSign = input.rollBankSign ?? 0;
     const ragdollActive = input.ragdollActive ?? false;
@@ -640,9 +643,17 @@ export class RockstarCameraRig {
     const crouchPullIn = grounded && crouching && !combatGuardActive && !aimZoomActive ? -0.22 : 0;
     const ragdollPullback = ragdollActive ? 0.36 : 0;
     const ladderPullback = ladderActive ? 0.26 : 0;
+    const carryPullback =
+      carryingBody && !aimZoomActive && !ragdollActive ? (ladderActive ? 0.14 : 0.20) : 0;
 
     const desiredDistBias =
-      sprintPullback + airPullback + crouchPullIn + ragdollPullback + ladderPullback + pitchDistBias;
+      sprintPullback +
+      airPullback +
+      crouchPullIn +
+      ragdollPullback +
+      ladderPullback +
+      carryPullback +
+      pitchDistBias;
     this.forwardDistBias = THREE.MathUtils.damp(this.forwardDistBias, desiredDistBias, 6.0, dt);
 
     const combatZoomMult = aimZoomActive ? 0.72 : 1.0;
@@ -672,8 +683,11 @@ export class RockstarCameraRig {
       !ladderActive &&
       rollProgress <= 0 &&
       horizSpeed > 0.35;
+    const carryBobMult = carryingBody ? 1.38 : 1.0;
     const gaitWeight = gaitActive
-      ? THREE.MathUtils.clamp((horizSpeed - 0.35) / 4.8, 0.15, 1.0) * (crouching ? 0.5 : 1.0)
+      ? THREE.MathUtils.clamp((horizSpeed - 0.35) / 4.8, 0.15, 1.0) *
+        (crouching ? 0.5 : 1.0) *
+        carryBobMult
       : 0;
     const gaitBobY = Math.sin(gaitPhase * 2) * 0.0085 * gaitWeight;
     const gaitSwayX = Math.cos(gaitPhase) * 0.0055 * gaitWeight;
@@ -700,7 +714,9 @@ export class RockstarCameraRig {
       : crouching
       ? cfg.shoulderMaxCrouch
       : cfg.shoulderMaxNormal;
-    const shoulderWeight = ragdollOnGround ? 0.32 : ladderActive ? 0.45 : 1.0;
+    const carryShoulderBoost = carryingBody ? (ladderActive ? 1.12 : 1.18) : 1.0;
+    const shoulderWeight =
+      (ragdollOnGround ? 0.32 : ladderActive ? 0.45 : 1.0) * carryShoulderBoost;
     const desiredRightOffset = shoulderMax * Math.pow(1 - zoomOutT, 1.25) * shoulderWeight;
 
     _playerAnchor.set(

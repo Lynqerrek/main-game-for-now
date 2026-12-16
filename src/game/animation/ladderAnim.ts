@@ -13,6 +13,8 @@ export function evaluateLadderStatePose(
 ): void {
   const { playerWorldY, ladder } = input;
   const { latFlare } = ctx;
+  const isCarrying =
+    Boolean(input.carryPhase) && input.carryPhase !== 'NONE' && !input.carriedOverShoulder;
 
   const rungPhase = ladder ? (playerWorldY - ladder.baseY) / 0.34 : 0;
   const sway = Math.sin(rungPhase * Math.PI);
@@ -22,20 +24,23 @@ export function evaluateLadderStatePose(
   if (exitP > 0) {
     const s1 = THREE.MathUtils.smoothstep(exitP, 0, 0.55);
     const s2 = THREE.MathUtils.smoothstep(exitP, 0.45, 1.0);
-    TARGET.pelvisY = -0.08 * Math.sin(exitP * Math.PI);
-    TARGET.spinePitch = 0.28 * (1 - s2);
-    TARGET.chestPitch = 0.08 * (1 - s2);
+    TARGET.pelvisY = -0.08 * Math.sin(exitP * Math.PI) - (isCarrying ? 0.04 : 0);
+    TARGET.spinePitch = (isCarrying ? 0.34 : 0.28) * (1 - s2);
+    TARGET.chestPitch = (isCarrying ? 0.14 : 0.08) * (1 - s2);
+    TARGET.chestRoll = isCarrying ? 0.12 * (1 - s2) : 0;
     TARGET.headPitch = -0.15 * (1 - s2);
     TARGET.lHipX = -0.85 * Math.sin(s1 * Math.PI);
     TARGET.lKneeX = 1.25 * Math.sin(s1 * Math.PI) + 0.08;
     TARGET.rHipX = -0.65 * Math.sin(s2 * Math.PI);
     TARGET.rKneeX = 0.95 * Math.sin(s2 * Math.PI) + 0.08;
-    TARGET.lShoulderX = -0.55 * (1 - s2);
+    if (!isCarrying) {
+      TARGET.lShoulderX = -0.55 * (1 - s2);
+    }
     TARGET.rShoulderX = -0.55 * (1 - s2);
     ctx.blendLambda = 24;
   } else if (catchP !== undefined) {
     const p = THREE.MathUtils.clamp(catchP, 0, 1);
-    const side = ladder?.airCatchSide ?? 1;
+    const side = isCarrying ? -1 : ladder?.airCatchSide ?? 1;
     const sev = ladder?.airCatchSeverity ?? 0.72;
     const leadIsLeft = side === 1;
 
@@ -57,23 +62,25 @@ export function evaluateLadderStatePose(
     TARGET.pelvisY =
       THREE.MathUtils.lerp(-0.14 - sev * 0.05, -0.04, settleClimb) *
         (0.45 + 0.55 * hangHold + 0.55 * settleClimb) -
-      slapRebound * 0.024;
+      slapRebound * 0.024 -
+      (isCarrying ? 0.03 : 0);
     TARGET.pelvisPitch = 0.22 * impactWhip - 0.22 * tuckSwing;
     TARGET.pelvisRoll =
       side * (0.18 + sev * 0.06) * oneArmTwist +
-      sway * 0.045 * settleClimb;
+      sway * 0.045 * settleClimb -
+      (isCarrying ? 0.03 : 0);
     TARGET.pelvisYaw =
       -side * (0.36 + sev * 0.10) * oneArmTwist -
       sway * 0.06 * settleClimb;
 
     TARGET.spinePitch = THREE.MathUtils.lerp(
       -0.22 * impactWhip + 0.28 * tuckSwing + slapRebound * 0.08,
-      0.09,
+      isCarrying ? 0.14 : 0.09,
       settleClimb
     );
-    TARGET.chestPitch = THREE.MathUtils.lerp(0.18 * impactWhip + slapRebound * 0.06, 0.05, settleClimb);
+    TARGET.chestPitch = THREE.MathUtils.lerp(0.18 * impactWhip + slapRebound * 0.06, isCarrying ? 0.09 : 0.05, settleClimb);
     TARGET.chestYaw = side * 0.34 * oneArmTwist + sway * 0.08 * settleClimb;
-    TARGET.chestRoll = -side * 0.15 * oneArmTwist;
+    TARGET.chestRoll = -side * 0.15 * oneArmTwist + (isCarrying ? 0.10 : 0);
     TARGET.headPitch = THREE.MathUtils.lerp(-0.56 - slapRebound * 0.08, -0.24, settleClimb);
     TARGET.headYaw = side * 0.22 * oneArmTwist;
 
@@ -91,9 +98,11 @@ export function evaluateLadderStatePose(
     const trailShZ = -side * (latFlare + 0.10 + 0.52 * freeArmSweep);
     const trailElbX = THREE.MathUtils.lerp(-0.26, -0.78, freeArmSweep);
 
-    TARGET.lShoulderX = leadIsLeft ? leadShX : trailShX;
-    TARGET.lShoulderZ = leadIsLeft ? leadShZ : trailShZ;
-    TARGET.lElbowX = leadIsLeft ? leadElbX : trailElbX;
+    if (!isCarrying) {
+      TARGET.lShoulderX = leadIsLeft ? leadShX : trailShX;
+      TARGET.lShoulderZ = leadIsLeft ? leadShZ : trailShZ;
+      TARGET.lElbowX = leadIsLeft ? leadElbX : trailElbX;
+    }
     TARGET.rShoulderX = leadIsLeft ? trailShX : leadShX;
     TARGET.rShoulderZ = leadIsLeft ? trailShZ : leadShZ;
     TARGET.rElbowX = leadIsLeft ? trailElbX : leadElbX;
@@ -123,37 +132,44 @@ export function evaluateLadderStatePose(
     const m = THREE.MathUtils.clamp(ladder.mountBlend ?? 1, 0, 1);
     const arc = Math.sin(m * Math.PI);
     if (ladder.isTopMount) {
-      TARGET.pelvisY = -0.04 - 0.2 * arc;
-      TARGET.pelvisRoll = sway * 0.045 * m;
-      TARGET.spinePitch = 0.34 * arc + 0.09 * m;
-      TARGET.chestPitch = 0.12 * arc + 0.05 * m;
+      TARGET.pelvisY = -0.04 - 0.2 * arc - (isCarrying ? 0.03 : 0);
+      TARGET.pelvisRoll = sway * 0.045 * m - (isCarrying ? 0.035 * m : 0);
+      TARGET.spinePitch = 0.34 * arc + (isCarrying ? 0.14 : 0.09) * m;
+      TARGET.chestPitch = 0.12 * arc + (isCarrying ? 0.09 : 0.05) * m;
+      TARGET.chestRoll = isCarrying ? 0.11 * m : 0;
       TARGET.headPitch = 0.24 * arc - 0.24 * m;
       TARGET.lHipX = -0.68 * arc;
       TARGET.lKneeX = 1.12 * arc;
       TARGET.rHipX = -0.52 * arc;
       TARGET.rKneeX = 0.92 * arc;
-      TARGET.lShoulderX = -1.25 * m;
+      if (!isCarrying) {
+        TARGET.lShoulderX = -1.25 * m;
+      }
       TARGET.rShoulderX = -1.25 * m;
     } else {
-      TARGET.pelvisY = -0.04 - 0.06 * arc;
-      TARGET.pelvisRoll = sway * 0.045 * m;
+      TARGET.pelvisY = -0.04 - 0.06 * arc - (isCarrying ? 0.03 : 0);
+      TARGET.pelvisRoll = sway * 0.045 * m - (isCarrying ? 0.035 * m : 0);
       TARGET.pelvisYaw = -0.1 * arc - sway * 0.06 * m;
-      TARGET.spinePitch = 0.18 * arc + 0.09 * m;
-      TARGET.chestPitch = 0.05;
+      TARGET.spinePitch = 0.18 * arc + (isCarrying ? 0.14 : 0.09) * m;
+      TARGET.chestPitch = isCarrying ? 0.09 : 0.05;
       TARGET.chestYaw = 0.12 * arc + sway * 0.08 * m;
+      TARGET.chestRoll = isCarrying ? 0.11 * m : 0;
       TARGET.headPitch = -0.26 * Math.min(1, m * 1.4);
-      TARGET.lShoulderX = -1.35 * m;
+      if (!isCarrying) {
+        TARGET.lShoulderX = -1.35 * m;
+      }
       TARGET.rShoulderX = -1.05 * m;
     }
     ctx.blendLambda = 24;
   } else {
     const sb = anim.ladderSlideBlend;
-    TARGET.pelvisY = THREE.MathUtils.lerp(-0.04, -0.09, sb);
-    TARGET.pelvisRoll = sway * 0.045 * (1 - sb);
+    TARGET.pelvisY = THREE.MathUtils.lerp(-0.04, -0.09, sb) - (isCarrying ? 0.035 : 0);
+    TARGET.pelvisRoll = sway * 0.045 * (1 - sb) - (isCarrying ? 0.038 : 0);
     TARGET.pelvisYaw = -sway * 0.06 * (1 - sb);
-    TARGET.spinePitch = THREE.MathUtils.lerp(0.09, -0.08, sb);
-    TARGET.chestPitch = THREE.MathUtils.lerp(0.05, 0.09, sb);
+    TARGET.spinePitch = THREE.MathUtils.lerp(isCarrying ? 0.14 : 0.09, -0.08, sb);
+    TARGET.chestPitch = THREE.MathUtils.lerp(isCarrying ? 0.09 : 0.05, 0.09, sb);
     TARGET.chestYaw = sway * 0.08 * (1 - sb);
+    TARGET.chestRoll = isCarrying ? 0.11 : 0;
     TARGET.headPitch = THREE.MathUtils.lerp(-0.24, 0.22, sb);
     ctx.blendLambda = 24;
   }

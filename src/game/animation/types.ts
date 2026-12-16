@@ -197,8 +197,12 @@ export interface AnimRuntimeState {
   sitPoseBlend: number;
   handsUpPoseBlend: number;
   handsTiedBlend: number;
+  carryBlend: number;
+  carriedBodyBlend: number;
   lastCombatBlockSeq: number;
 }
+
+export type CarryAnimPhase = 'NONE' | 'PICKUP' | 'CARRY' | 'DROP' | 'THROW';
 
 export interface AnimPoseInput {
   state: MovementState;
@@ -258,6 +262,10 @@ export interface AnimPoseInput {
   sittingOnBench?: boolean;
   persistentHandsUp?: boolean;
   handsTied?: boolean;
+  carryPhase?: CarryAnimPhase;
+  carryActionProgress?: number;
+  carriedOverShoulder?: boolean;
+  carryWalkPhase?: number;
   skipFootIk?: boolean;
   forceMoveFwd?: number;
   forceMoveLeft?: number;
@@ -631,6 +639,8 @@ export function createAnimRuntime(): AnimRuntimeState {
     sitPoseBlend: 0,
     handsUpPoseBlend: 0,
     handsTiedBlend: 0,
+    carryBlend: 0,
+    carriedBodyBlend: 0,
     lastCombatBlockSeq: 0,
   };
 }

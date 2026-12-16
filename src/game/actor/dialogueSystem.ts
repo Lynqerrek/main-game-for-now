@@ -2039,13 +2039,21 @@ export function buildDialoguePrompt(
             disabled: onCooldown || betrayed,
           },
           { slot: 2, action: 'SMALL_TALK', label: 'You Good?', keyHint: '2', disabled: onCooldown },
-          {
-            slot: 3,
-            action: 'TOGGLE_TIE',
-            label: target.handsTied ? 'Untie Rope' : 'Tie Hands',
-            keyHint: '3',
-            disabled: onCooldown,
-          },
+          target.handsTied || target.obeyingPlayer
+            ? {
+                slot: 3,
+                action: 'TOGGLE_TIE',
+                label: target.handsTied ? 'Untie Rope' : 'Tie Hands',
+                keyHint: '3',
+                disabled: onCooldown,
+              }
+            : {
+                slot: 3,
+                action: 'ANTAGONIZE',
+                label: 'Antagonize',
+                keyHint: '3',
+                disabled: onCooldown,
+              },
           { slot: 4, action: 'THREATEN', label: 'Stay Down', keyHint: '4', disabled: onCooldown },
         ];
   } else if (targetInNpcFight && fightParticipants.length >= 2) {
@@ -2579,6 +2587,9 @@ export function executePlayerDialogueAction(
 
   if (action === 'TOGGLE_TIE' && !isFriendlyGroup) {
     const nextTied = !target.handsTied;
+    if (nextTied && !target.obeyingPlayer) {
+      return;
+    }
     target.setHandsTied(nextTied);
     target.unwatchedCaptiveTimer = 0;
     target.captiveWaitTalkCooldown = 6.5 + Math.random() * 3.5;

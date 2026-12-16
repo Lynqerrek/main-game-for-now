@@ -373,6 +373,8 @@ const UI_COPY_EN = {
   keymapRoll: 'Combat Roll',
   keymapTalk: 'Greet, Talk, Defuse, Antagonize, Threaten',
   keymapBench: 'Sit / Stand on Bench',
+  keymapCarry: 'Pick Up / Drop · Throw Body',
+  keymapCarryKey: 'E · LMB / F',
   keymapRagdoll: 'Ragdoll / Stand Up',
   keymapWalkKey: 'Alt / Caps',
   keymapMouseKey: 'Mouse / Scroll',
@@ -445,6 +447,8 @@ const UI_COPY_PL: typeof UI_COPY_EN = {
   keymapRoll: 'Przewrót bojowy',
   keymapTalk: 'Przywitaj, Rozmowa, Załagodź, Prowokuj, Zagroź',
   keymapBench: 'Usiądź / Wstań z ławki',
+  keymapCarry: 'Podnieś / Upuść · Rzuć ciałem',
+  keymapCarryKey: 'E · LPM / F',
   keymapRagdoll: 'Bezwładność / Wstań',
   keymapWalkKey: 'Alt / Caps',
   keymapMouseKey: 'Mysz / Kółko',
@@ -636,6 +640,31 @@ export function translateCaptivePrompt(
       : `Zwiąż ręce (lina): ${tName}`;
   }
   return tied ? `Untie ${targetTitle}'s Hands` : `Tie ${targetTitle}'s Hands (Rope)`;
+}
+
+export function translateCarryPrompt(
+  carrying: boolean,
+  targetTitle: string | null,
+  lang: GameLanguage = activeLanguage
+): {
+  carrying: boolean;
+  pickupLabel?: string;
+  throwLabel?: string;
+  dropLabel?: string;
+} {
+  if (carrying) {
+    return lang === 'pl'
+      ? { carrying: true, throwLabel: 'Rzuć ciałem', dropLabel: 'Upuść ciało' }
+      : { carrying: true, throwLabel: 'Throw Body', dropLabel: 'Drop Body' };
+  }
+  if (lang === 'pl') {
+    const tName = targetTitle ? translateActorTitle(targetTitle, 'pl') : 'ciało';
+    return { carrying: false, pickupLabel: `Podnieś ciało: ${tName}` };
+  }
+  return {
+    carrying: false,
+    pickupLabel: targetTitle ? `Pick Up ${targetTitle}` : 'Pick Up Body',
+  };
 }
 
 function normKey(text: string): string {

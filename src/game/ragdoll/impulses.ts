@@ -235,6 +235,10 @@ export function tryInterruptGetUp(
   else if (strength >= 4.15) standingProb = 0.32;
   else if (strength >= 3.0) standingProb = ctx.standBalanceDeficit > 0.5 ? 0.19 : 0.045;
 
+  if (ctx.handsTied && !strikeType && strength >= 1.5) {
+    standingProb = Math.max(standingProb, THREE.MathUtils.clamp((strength - 1.3) * 0.45, 0.48, 0.95));
+  }
+
   const earlyGetUpProb = strikeType ? 1.0 : THREE.MathUtils.clamp((strength - 1.1) / 1.35, 0.25, 0.98);
   const ragdollProb = THREE.MathUtils.lerp(standingProb, earlyGetUpProb, getGetUpVulnerability(ctx));
   if (Math.random() < ragdollProb) {
@@ -604,6 +608,40 @@ export function applyLimpEntryImpulses(
       ctx.bodies[SEG.L_FOOT].angVel.copy(ctx.bodies[SEG.L_SHIN].angVel);
       ctx.bodies[SEG.R_FOOT].angVel.copy(ctx.bodies[SEG.R_SHIN].angVel);
     }
+  } else if (effectiveStyle === 'CARRY_THROW') {
+    // RDR2 heave off left shoulder: heavy unified forward arc + organic mid-air body tumble & limb spread
+    const heaveSpd = Math.hypot(baseVx, baseVz);
+    const arcGain = THREE.MathUtils.clamp(heaveSpd / 8.5, 0.5, 1.35);
+    const twistRoll = (0.9 + Math.random() * 0.55) * (asymSign > 0 ? 1 : -1);
+
+    ctx.bodies[SEG.PELVIS].vel.set(baseVx * 1.02, baseVy + 0.18, baseVz * 1.02);
+    ctx.bodies[SEG.SPINE].vel.set(baseVx * 1.06 + sideX * 0.18, baseVy + 0.26, baseVz * 1.06 + sideZ * 0.18);
+    ctx.bodies[SEG.CHEST].vel.set(baseVx * 1.12 + sideX * 0.32, baseVy + 0.38, baseVz * 1.12 + sideZ * 0.32);
+    ctx.bodies[SEG.NECK].vel.set(baseVx * 1.14 + sideX * 0.36, baseVy + 0.42, baseVz * 1.14 + sideZ * 0.36);
+    ctx.bodies[SEG.HEAD].vel.set(baseVx * 1.16 + sideX * 0.40, baseVy + 0.46, baseVz * 1.16 + sideZ * 0.40);
+
+    for (let i = 0; i < IMPULSE_LEG_SEGS.length; i++) {
+      const lb = ctx.bodies[IMPULSE_LEG_SEGS[i]];
+      lb.vel.set(
+        baseVx * 0.90 - sideX * 0.22,
+        baseVy - 0.18,
+        baseVz * 0.90 - sideZ * 0.22
+      );
+    }
+
+    ctx.bodies[SEG.PELVIS].angVel.set(tipTowardX * 2.4 * arcGain + dx * twistRoll * 0.9, -1.6 + randSpinBias * 0.5, tipTowardZ * 2.4 * arcGain + dz * twistRoll * 0.9);
+    ctx.bodies[SEG.SPINE].angVel.set(tipTowardX * 3.1 * arcGain + dx * twistRoll * 1.1, -1.8 + randSpinBias * 0.6, tipTowardZ * 3.1 * arcGain + dz * twistRoll * 1.1);
+    ctx.bodies[SEG.CHEST].angVel.set(tipTowardX * 3.8 * arcGain + dx * twistRoll * 1.25, -2.0 + randSpinBias * 0.7, tipTowardZ * 3.8 * arcGain + dz * twistRoll * 1.25);
+    ctx.bodies[SEG.NECK].angVel.set(tipTowardX * 3.5 * arcGain, 0.8 * asymSign, tipTowardZ * 3.5 * arcGain);
+    ctx.bodies[SEG.HEAD].angVel.set(tipTowardX * 3.9 * arcGain, 1.1 * asymSign, tipTowardZ * 3.9 * arcGain);
+    ctx.bodies[SEG.L_UPPER_ARM].angVel.set(tipTowardX * 2.9 * arcGain, -1.4, tipTowardZ * 2.9 * arcGain);
+    ctx.bodies[SEG.R_UPPER_ARM].angVel.set(tipTowardX * 2.5 * arcGain, 1.4, tipTowardZ * 2.5 * arcGain);
+    ctx.bodies[SEG.L_THIGH].angVel.set(tipOppX * 2.2 * arcGain, 0.4, tipOppZ * 2.2 * arcGain);
+    ctx.bodies[SEG.R_THIGH].angVel.set(tipOppX * 1.8 * arcGain, -0.4, tipOppZ * 1.8 * arcGain);
+    ctx.bodies[SEG.L_SHIN].angVel.set(tipTowardX * 3.4 * arcGain, 0, tipTowardZ * 3.4 * arcGain);
+    ctx.bodies[SEG.R_SHIN].angVel.set(tipTowardX * 2.9 * arcGain, 0, tipTowardZ * 2.9 * arcGain);
+    ctx.bodies[SEG.L_FOOT].angVel.copy(ctx.bodies[SEG.L_SHIN].angVel);
+    ctx.bodies[SEG.R_FOOT].angVel.copy(ctx.bodies[SEG.R_SHIN].angVel);
   } else {
     // Mid-air freefall entry: natural off-balance GTA 5 pitch/roll + randomized Euphoria spin
     const rollAxisX = dx;
@@ -627,9 +665,13 @@ export function applyLimpEntryImpulses(
   ctx.limpSettleTimer = 0;
   ctx.limpAirTime = nearFloor && !keepAirborne ? 0 : 0.16;
   ctx.anyGroundTouched =
-    ctx.bodies[SEG.PELVIS].pos.y - pelFloor < 1.08 && !keepAirborne;
+    effectiveStyle !== 'CARRY_THROW' &&
+    ctx.bodies[SEG.PELVIS].pos.y - pelFloor < 1.08 &&
+    !keepAirborne;
   ctx.impactStunTimer =
-    effectiveStyle === 'WALL_SLAM'
+    effectiveStyle === 'CARRY_THROW'
+      ? 0.42
+      : effectiveStyle === 'WALL_SLAM'
       ? 0.34
       : effectiveStyle === 'LOW_TRIP' ||
         effectiveStyle === 'UPPER_BONK' ||

@@ -194,10 +194,13 @@ export function evaluateLocomotionStatePose(
       );
 
       // Backward movement is strictly capped to walk (no running backwards)
+      const isCarrying =
+        !input.carriedOverShoulder &&
+        (input.carryPhase === 'CARRY' || input.carryPhase === 'PICKUP' || input.carryPhase === 'DROP');
       const rawRunMix =
         state === 'WALK'
           ? THREE.MathUtils.smoothstep(speedVal, 1.5, 2.95) * 0.25
-          : THREE.MathUtils.smoothstep(speedVal, 1.38, 2.95);
+          : THREE.MathUtils.smoothstep(speedVal, 1.38, 2.95) * (isCarrying ? 0.58 : 1.0);
       const runMix = rawRunMix * (1 - backMix * 0.96);
 
       const walkAmp = THREE.MathUtils.clamp(speedVal / 1.18, 0.42, 1.02);
@@ -326,16 +329,19 @@ export function evaluateLocomotionStatePose(
       TARGET.headYaw = L(wHeadYaw, 0, runMix);
 
       const footOutBias = L(0.055, 0.03, runMix);
+      const carryHipStance = isCarrying ? 0.028 : 0;
+      TARGET.pelvisY -= isCarrying ? 0.024 : 0;
+      TARGET.pelvisRoll *= isCarrying ? 1.32 : 1.0;
       TARGET.lHipX = L(wLHipX, rLHipX, runMix);
       TARGET.lHipY = footOutBias;
-      TARGET.lHipZ = 0.024 + Math.max(0, c * dirLeft) * 0.18 * strafeDom;
-      TARGET.lKneeX = L(wLKneeX, rLKneeX, runMix);
+      TARGET.lHipZ = 0.024 + carryHipStance + Math.max(0, c * dirLeft) * 0.18 * strafeDom;
+      TARGET.lKneeX = L(wLKneeX, rLKneeX, runMix) + (isCarrying ? 0.06 : 0);
       TARGET.lFootX = L(wLFootX, rLFootX, runMix);
 
       TARGET.rHipX = L(wRHipX, rRHipX, runMix);
       TARGET.rHipY = -footOutBias;
-      TARGET.rHipZ = -0.024 - Math.max(0, -c * dirLeft) * 0.18 * strafeDom;
-      TARGET.rKneeX = L(wRKneeX, rRKneeX, runMix);
+      TARGET.rHipZ = -0.024 - carryHipStance - Math.max(0, -c * dirLeft) * 0.18 * strafeDom;
+      TARGET.rKneeX = L(wRKneeX, rRKneeX, runMix) + (isCarrying ? 0.06 : 0);
       TARGET.rFootX = L(wRFootX, rRFootX, runMix);
 
       const armFlareExtra = backMix * 0.045 + strafeDom * 0.065;

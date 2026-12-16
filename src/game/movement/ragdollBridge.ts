@@ -174,10 +174,13 @@ export class RagdollBridgeController {
     limpStyle: LimpEntryStyle = 'STANDARD',
     obstacleRelTop = 1.0,
     sweepVel?: { x: number; y: number; z: number },
-    combat?: CombatEngine
+    combat?: CombatEngine,
+    preserveRootTransform = false
   ): void {
-    playerRig.joints.root.position.set(state.pos.x, state.pos.y, state.pos.z);
-    playerRig.joints.root.rotation.set(0, state.currentRotation, 0);
+    if (!preserveRootTransform) {
+      playerRig.joints.root.position.set(state.pos.x, state.pos.y, state.pos.z);
+      playerRig.joints.root.rotation.set(0, state.currentRotation, 0);
+    }
 
     ragdollEngine.startActorFall(
       state.ragdollState,
@@ -196,7 +199,8 @@ export class RagdollBridgeController {
       diveTackle,
       limpStyle,
       obstacleRelTop,
-      sweepVel
+      sweepVel,
+      preserveRootTransform
     );
 
     const wasOnLadder = Boolean(state.activeLadder);

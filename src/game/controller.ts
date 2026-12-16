@@ -23,6 +23,7 @@ import {
   translateActorTitle,
   translateBenchPrompt,
   translateCaptivePrompt,
+  translateCarryPrompt,
 } from './i18n';
 import { buildSanAndreasCameraInput, RockstarCameraRig } from './camera';
 import {
@@ -35,7 +36,7 @@ import { AnimClipId, AnimClipSpec, getClipSpecById } from './locomotion/spec';
 import { MAX_STAMINA } from './movement';
 import { PHYSICS_CONSTANTS, PhysicsEngine } from './physics';
 import { getPhysiqueModifiers } from './physique';
-import { createAnimRuntime } from './animation';
+import { CarryAnimPhase, createAnimRuntime } from './animation';
 import { RagdollEngine } from './ragdoll';
 import { createProceduralTextures, ProceduralTextureSet } from './textures';
 import {
@@ -204,6 +205,29 @@ export class SanAndreasController {
   private ambientBanterTimer = 0;
   private currentDialogueTarget: PedActor | null = null;
   private currentDialoguePrompt: DialoguePromptTelemetry | null = null;
+
+  private carriedNpc: PedActor | null = null;
+  private carryPhase: CarryAnimPhase = 'NONE';
+  private carryPhaseTimer = 0;
+  private carryPhaseDuration = 0.58;
+  private carryThrowReleased = false;
+  private carryDropReleased = false;
+  private carryPickupImpactDone = false;
+  private carryWalkPhase = 0;
+  private readonly carryPickupStartPos = new THREE.Vector3();
+  private readonly carryPickupStartQuat = new THREE.Quaternion();
+  private readonly carryShoulderPosTmp = new THREE.Vector3();
+  private readonly carryShoulderQuatTmp = new THREE.Quaternion();
+  private readonly carryChestWorldPosTmp = new THREE.Vector3();
+  private readonly carryChestWorldQuatTmp = new THREE.Quaternion();
+  private readonly carryThrowPosTmp = new THREE.Vector3();
+  private readonly carryDynamicOffsetTmp = new THREE.Vector3();
+  private readonly carryExtraQuatTmp = new THREE.Quaternion();
+  private readonly carryExtraEulerTmp = new THREE.Euler(0, 0, 0, 'YXZ');
+  private readonly carryLocalOffset = new THREE.Vector3(0.22, 0.25, 0.02);
+  private readonly carryShoulderRelQuat = new THREE.Quaternion().setFromEuler(
+    new THREE.Euler(Math.PI * 0.5 + 0.14, Math.PI - 0.12, 0, 'YXZ')
+  );
 
   private cleanupFns: Array<() => void> = [];
 
@@ -1546,10 +1570,14 @@ export class SanAndreasController {
         e.preventDefault();
         this.playerActor.combat.setAttackModeHeld(true);
       } else if (e.button === 0) {
-        this.syncPlayerIntent();
-        this.playerActor.combat.handlePrimaryAttackPressed(
-          this.playerActor.createCombatContext()
-        );
+        if (this.carryPhase === 'CARRY' && this.carriedNpc) {
+          this.startThrowCarriedBody();
+        } else if (this.carryPhase === 'NONE') {
+          this.syncPlayerIntent();
+          this.playerActor.combat.handlePrimaryAttackPressed(
+            this.playerActor.createCombatContext()
+          );
+        }
         this.isDraggingLook = true;
         if (!this.pointerLocked && canvas.requestPointerLock) {
           try {
@@ -1624,6 +1652,13 @@ export class SanAndreasController {
       );
 
       if (e.code === 'KeyF' && !wasPressed) {
+        if (this.carryPhase === 'CARRY' && this.carriedNpc) {
+          this.startThrowCarriedBody();
+          return;
+        }
+        if (this.carryPhase !== 'NONE') {
+          return;
+        }
         if (!this.playerActor.movement.handleKickPressed()) {
           this.syncPlayerIntent();
           this.playerActor.combat.handleKickAttackPressed(
@@ -1634,7 +1669,17 @@ export class SanAndreasController {
 
       if (e.code === 'KeyE' && !wasPressed) {
         if (!this.previewClipSpec) {
+          if (this.carryPhase === 'CARRY' && this.carriedNpc) {
+            this.dropCarriedBody();
+            return;
+          }
+          if (this.carryPhase !== 'NONE') {
+            return;
+          }
           if (this.tryToggleTieCaptive()) {
+            return;
+          }
+          if (this.tryPickUpNearbyBody()) {
             return;
           }
           if (!this.currentDialoguePrompt) {
@@ -1829,6 +1874,7 @@ export class SanAndreasController {
   }
 
   public resetPlayer(): void {
+    this.clearCarryState();
     this.playerReputation = createPlayerReputationState();
     this.ambientBanterTimer = 0;
     this.currentDialogueTarget = null;
@@ -2331,6 +2377,7 @@ export class SanAndreasController {
       this.playerActor.combat.inCombatContext = false;
 
       this.updatePredictivePlayerGuard(false);
+      this.stepBodyCarryPreUpdate(dt);
 
       this.syncPlayerIntent();
       this.playerActor.step(dt, nowSec, this.camera.position);
@@ -2372,6 +2419,8 @@ export class SanAndreasController {
         );
         this.npcBrains[i].actor.step(dt, nowSec, this.camera.position);
       }
+
+      this.stepCarriedBodyTransform(dt);
 
       // Catch frame-1 NPC punches/rushes immediately after NPC AI step so guard raises before impact
       this.updatePredictivePlayerGuard(true);
@@ -2445,7 +2494,12 @@ export class SanAndreasController {
           }
         }
         const captiveTarget =
-          !mv.wasted && !mv.ragdollState.active && !mv.activeLadder && mv.sittingBenchId === null
+          !mv.wasted &&
+          !mv.ragdollState.active &&
+          !mv.activeLadder &&
+          mv.sittingBenchId === null &&
+          !this.carriedNpc &&
+          this.carryPhase === 'NONE'
             ? this.findTieableCaptive()
             : null;
         const captivePrompt = captiveTarget
@@ -2460,8 +2514,27 @@ export class SanAndreasController {
               tied: captiveTarget.handsTied,
             }
           : null;
+        const carryTarget =
+          !captivePrompt &&
+          !mv.wasted &&
+          !mv.ragdollState.active &&
+          !mv.activeLadder &&
+          mv.sittingBenchId === null &&
+          this.carryPhase === 'NONE'
+            ? this.findCarryableBody()
+            : null;
+        const carryPrompt =
+          this.carryPhase === 'CARRY' && this.carriedNpc && !mv.activeLadder
+            ? translateCarryPrompt(true, this.carriedNpc.title, this.settings.language)
+            : carryTarget
+            ? translateCarryPrompt(false, carryTarget.title, this.settings.language)
+            : null;
         const benchPrompt =
-          !mv.wasted && !mv.ragdollState.active && !this.currentDialoguePrompt && !captivePrompt
+          !mv.wasted &&
+          !mv.ragdollState.active &&
+          !this.currentDialoguePrompt &&
+          !captivePrompt &&
+          !carryPrompt
             ? mv.sittingBenchId !== null
               ? { label: translateBenchPrompt(true, this.settings.language), occupied: true }
               : mv.findNearestFreeBenchSeat(1.65)
@@ -2508,6 +2581,7 @@ export class SanAndreasController {
             dialoguePrompt: this.currentDialoguePrompt,
             benchPrompt,
             captivePrompt,
+            carryPrompt,
             crosshairTone,
             language: this.settings.language,
           };
@@ -2551,6 +2625,7 @@ export class SanAndreasController {
           t.dialoguePrompt = this.currentDialoguePrompt;
           t.benchPrompt = benchPrompt;
           t.captivePrompt = captivePrompt;
+          t.carryPrompt = carryPrompt;
           t.crosshairTone = crosshairTone;
           t.language = this.settings.language;
         }
@@ -2567,7 +2642,14 @@ export class SanAndreasController {
 
   private findTieableCaptive(): PedActor | null {
     const pmv = this.playerActor.movement;
-    if (pmv.wasted || pmv.ragdollState.active || pmv.activeLadder || pmv.sittingBenchId !== null) {
+    if (
+      pmv.wasted ||
+      pmv.ragdollState.active ||
+      pmv.activeLadder ||
+      pmv.sittingBenchId !== null ||
+      pmv.carryingBody ||
+      pmv.carryActionLock
+    ) {
       return null;
     }
     let best: PedActor | null = null;
@@ -2576,7 +2658,9 @@ export class SanAndreasController {
       const npc = this.npcActors[i];
       if (
         npc.groupId === 'player_lks' ||
+        npc.carriedByActorId !== null ||
         npc.movement.wasted ||
+        npc.movement.ragdollState.active ||
         npc.movement.activeLadder
       ) {
         continue;
@@ -2588,24 +2672,11 @@ export class SanAndreasController {
       const dist = Math.hypot(dx, dz);
       if (dist > 2.45 || dist < 0.08) continue;
 
-      const npcFwdX = Math.sin(npc.movement.currentRotation);
-      const npcFwdZ = Math.cos(npc.movement.currentRotation);
-      const dotBehind = (dx / dist) * npcFwdX + (dz / dist) * npcFwdZ;
-      const isDowned = npc.movement.ragdollState.active;
-      const isYieldingOrStunned =
-        npc.aiMood === 'SCARED' ||
-        npc.aiMood === 'CORNERED' ||
-        npc.aiStatusLabel === 'TRYING TO DEFUSE' ||
-        npc.movement.hitStaggerTimer > 0 ||
-        npc.dialogueFear >= 45;
-      const canTieFromAnyAngle =
-        npc.handsTied || npc.obeyingPlayer || isDowned || isYieldingOrStunned;
-
-      if (!canTieFromAnyAngle && dotBehind > -0.10) {
+      if (!npc.handsTied && !npc.obeyingPlayer) {
         continue;
       }
 
-      const priorityOffset = npc.handsTied ? -0.4 : isDowned || npc.obeyingPlayer ? -0.25 : 0;
+      const priorityOffset = npc.handsTied ? -0.4 : -0.25;
       const score = dist + priorityOffset;
       if (score < bestScore) {
         bestScore = score;
@@ -2613,6 +2684,446 @@ export class SanAndreasController {
       }
     }
     return best;
+  }
+
+  private findCarryableBody(): PedActor | null {
+    const pmv = this.playerActor.movement;
+    if (
+      pmv.wasted ||
+      pmv.ragdollState.active ||
+      pmv.activeLadder ||
+      pmv.sittingBenchId !== null ||
+      pmv.climbTimer > 0 ||
+      this.carriedNpc !== null ||
+      this.carryPhase !== 'NONE'
+    ) {
+      return null;
+    }
+    let best: PedActor | null = null;
+    let bestDist = Infinity;
+    for (let i = 0; i < this.npcActors.length; i++) {
+      const npc = this.npcActors[i];
+      if (npc.carriedByActorId !== null || npc.movement.activeLadder) continue;
+      const isKoOrLaying =
+        npc.movement.wasted ||
+        (npc.movement.ragdollState.active &&
+          (npc.ragdoll.mode === 'LIMP' ||
+            (npc.handsTied && npc.ragdoll.getGetUpProgress() < 0.35)));
+      if (!isKoOrLaying) continue;
+
+      if (npc.movement.ragdollState.active) {
+        npc.ragdoll.getPelvisPosition(this.pelvisSyncTmp);
+      } else {
+        this.pelvisSyncTmp.copy(npc.movement.pos);
+      }
+      const dx = this.pelvisSyncTmp.x - pmv.pos.x;
+      const dz = this.pelvisSyncTmp.z - pmv.pos.z;
+      const dy = Math.abs(this.pelvisSyncTmp.y - pmv.pos.y);
+      if (dy > 1.35) continue;
+      const dist = Math.hypot(dx, dz);
+      if (dist <= 2.35 && dist < bestDist) {
+        bestDist = dist;
+        best = npc;
+      }
+    }
+    return best;
+  }
+
+  private tryPickUpNearbyBody(): boolean {
+    const target = this.findCarryableBody();
+    if (!target) return false;
+
+    const pmv = this.playerActor.movement;
+    pmv.crouching = false;
+    pmv.crouchWanted = false;
+    pmv.sprintHeld = false;
+    pmv.sprintMeter = 0;
+    this.playerActor.combat.setAttackModeHeld(false);
+    this.playerActor.combat.cancel();
+
+    target.rig.joints.root.updateMatrixWorld(true);
+    target.rig.joints.pelvis.getWorldPosition(this.carryPickupStartPos);
+    target.rig.joints.pelvis.getWorldQuaternion(this.carryPickupStartQuat);
+
+    const dx = this.carryPickupStartPos.x - pmv.pos.x;
+    const dz = this.carryPickupStartPos.z - pmv.pos.z;
+    if (dx * dx + dz * dz > 0.02) {
+      pmv.currentRotation = Math.atan2(dx, dz);
+      pmv.aimingRotation = pmv.currentRotation;
+    }
+
+    target.carriedByActorId = this.playerActor.id;
+    target.dummy.baseY = -999;
+    target.dummy.height = 0;
+    if (this.playerReputation.lastPlayerTargetId === target.id) {
+      this.playerReputation.lastPlayerTargetId = null;
+      this.playerReputation.lastPlayerTargetTime = -999;
+    }
+    target.sittingBenchId = null;
+    target.sittingSeatIdx = -1;
+    target.movement.sittingBenchId = null;
+    target.movement.sittingSeatIdx = -1;
+    target.movement.vel.set(0, 0, 0);
+    this.ragdollEngine.resetActorState(target.movement.ragdollState, target.ragdoll);
+    target.rig.joints.rollPivot.position.set(0, 0, 0);
+    target.rig.joints.rollPivot.rotation.set(0, 0, 0);
+    target.rig.joints.pelvis.position.set(0, 0, 0);
+    target.rig.joints.root.position.copy(this.carryPickupStartPos);
+    target.rig.joints.root.quaternion.copy(this.carryPickupStartQuat);
+
+    this.carriedNpc = target;
+    this.carryPhase = 'PICKUP';
+    this.carryPhaseDuration = 0.72;
+    this.carryPhaseTimer = this.carryPhaseDuration;
+    this.carryThrowReleased = false;
+    this.carryDropReleased = false;
+    this.carryPickupImpactDone = false;
+    this.carryWalkPhase = 0;
+
+    pmv.carryingBody = true;
+    pmv.carryActionLock = true;
+    pmv.carryPhase = 'PICKUP';
+    pmv.carryActionProgress = 0;
+    return true;
+  }
+
+  private startThrowCarriedBody(): void {
+    if (this.carryPhase !== 'CARRY' || !this.carriedNpc || this.playerActor.movement.activeLadder) {
+      return;
+    }
+    const pmv = this.playerActor.movement;
+    pmv.sprintHeld = false;
+    pmv.sprintMeter = 0;
+    pmv.aimingRotation = this.cameraRig.yaw;
+    this.playerActor.combat.setAttackModeHeld(false);
+    this.playerActor.combat.cancel();
+
+    this.carryPhase = 'THROW';
+    this.carryPhaseDuration = 0.54;
+    this.carryPhaseTimer = this.carryPhaseDuration;
+    this.carryThrowReleased = false;
+    this.carryDropReleased = false;
+
+    pmv.carryingBody = true;
+    pmv.carryActionLock = false;
+    pmv.carryPhase = 'THROW';
+    pmv.carryActionProgress = 0;
+  }
+
+  private dropCarriedBody(): void {
+    if (this.carryPhase !== 'CARRY' || !this.carriedNpc || this.playerActor.movement.activeLadder) {
+      return;
+    }
+    const pmv = this.playerActor.movement;
+    pmv.sprintHeld = false;
+    pmv.sprintMeter = 0;
+    this.playerActor.combat.setAttackModeHeld(false);
+    this.playerActor.combat.cancel();
+
+    this.carryPhase = 'DROP';
+    this.carryPhaseDuration = 0.42;
+    this.carryPhaseTimer = this.carryPhaseDuration;
+    this.carryThrowReleased = false;
+    this.carryDropReleased = false;
+
+    pmv.carryingBody = true;
+    pmv.carryActionLock = true;
+    pmv.carryPhase = 'DROP';
+    pmv.carryActionProgress = 0;
+  }
+
+  private clearCarryState(): void {
+    if (this.carriedNpc) {
+      this.carriedNpc.carriedByActorId = null;
+      this.carriedNpc = null;
+    }
+    this.carryPhase = 'NONE';
+    this.carryPhaseTimer = 0;
+    this.carryThrowReleased = false;
+    this.carryDropReleased = false;
+    this.carryPickupImpactDone = false;
+    const pmv = this.playerActor.movement;
+    pmv.carryingBody = false;
+    pmv.carryActionLock = false;
+    pmv.carryPhase = 'NONE';
+    pmv.carryActionProgress = 0;
+  }
+
+  private releaseCarriedBody(isThrow: boolean): void {
+    const npc = this.carriedNpc;
+    if (!npc) return;
+
+    const pmv = this.playerActor.movement;
+    const yaw = isThrow ? this.cameraRig.yaw : pmv.currentRotation;
+    const fwdX = Math.sin(yaw);
+    const fwdZ = Math.cos(yaw);
+
+    // Keep the carried body's live world pose while ensuring drops clear the player's capsule
+    npc.rig.joints.root.updateMatrixWorld(true);
+    const origX = npc.rig.joints.root.position.x;
+    const origY = npc.rig.joints.root.position.y;
+    const origZ = npc.rig.joints.root.position.z;
+
+    let spawnX = origX;
+    let spawnZ = origZ;
+    if (!isThrow) {
+      const dx = origX - pmv.pos.x;
+      const dz = origZ - pmv.pos.z;
+      const flatDist = Math.hypot(dx, dz);
+      const minClearDist = 0.84;
+      if (flatDist < minClearDist) {
+        const pushX = flatDist > 0.08 ? dx / flatDist : fwdX;
+        const pushZ = flatDist > 0.08 ? dz / flatDist : fwdZ;
+        spawnX = pmv.pos.x + pushX * minClearDist;
+        spawnZ = pmv.pos.z + pushZ * minClearDist;
+      }
+    }
+
+    this.carryThrowPosTmp.set(spawnX, pmv.pos.y, spawnZ);
+    this.physics.resolveStandClearance(
+      this.carryThrowPosTmp,
+      PHYSICS_CONSTANTS.CROUCH_HEIGHT
+    );
+    if (
+      !isThrow &&
+      Math.hypot(this.carryThrowPosTmp.x - pmv.pos.x, this.carryThrowPosTmp.z - pmv.pos.z) < 0.62
+    ) {
+      // If a wall faces the player, drop slightly to the right instead of directly onto the player's feet
+      this.carryThrowPosTmp.set(pmv.pos.x - fwdZ * 0.74, pmv.pos.y, pmv.pos.z + fwdX * 0.74);
+      this.physics.resolveStandClearance(
+        this.carryThrowPosTmp,
+        PHYSICS_CONSTANTS.CROUCH_HEIGHT
+      );
+    }
+
+    const floorUnder = this.physics.getFloorHeightUnder(
+      this.carryThrowPosTmp.x,
+      this.carryThrowPosTmp.z,
+      Math.max(pmv.pos.y, origY) + 0.65,
+      PHYSICS_CONSTANTS.STEP_UP_MAX_AIR,
+      undefined,
+      npc.dummy
+    );
+    const minRootY = floorUnder.y + 0.24;
+    const clampedY = Math.max(origY, minRootY);
+
+    npc.carriedByActorId = null;
+    npc.rig.joints.root.position.set(this.carryThrowPosTmp.x, clampedY, this.carryThrowPosTmp.z);
+    npc.rig.joints.root.updateMatrixWorld(true);
+    npc.movement.pos.set(this.carryThrowPosTmp.x, floorUnder.y, this.carryThrowPosTmp.z);
+    npc.movement.currentRotation = yaw;
+    npc.movement.aimingRotation = yaw;
+
+    const throwHoriz = 9.4;
+    const throwVy = THREE.MathUtils.clamp(3.25 + this.cameraRig.pitch * 3.2, 1.35, 5.1);
+    const throwVx = isThrow ? fwdX * throwHoriz + pmv.vel.x * 0.55 : fwdX * 0.75 + pmv.vel.x * 0.2;
+    const dropVy = isThrow ? throwVy : -0.4;
+    const throwVz = isThrow ? fwdZ * throwHoriz + pmv.vel.z * 0.55 : fwdZ * 0.75 + pmv.vel.z * 0.2;
+
+    if (isThrow) {
+      this.cameraRig?.addImpactVelocity(-1.75);
+      if (!npc.movement.wasted) {
+        const nowPerfSec = performance.now() * 0.001;
+        npc.lastAttackerDummyId = this.playerActor.id;
+        npc.lastHitByPlayerTime = this.worldTimeSec;
+        npc.lastHitTimestamp = nowPerfSec;
+        npc.lastKnockdownTimestamp = nowPerfSec;
+      }
+    } else {
+      this.cameraRig?.addImpactVelocity(-0.48);
+    }
+
+    npc.movement.launchThrownOrDroppedRagdoll(
+      npc.ragdoll,
+      npc.rig,
+      fwdX,
+      fwdZ,
+      throwVx,
+      dropVy,
+      throwVz,
+      !isThrow,
+      npc.combat,
+      isThrow ? 'CARRY_THROW' : 'STANDARD',
+      true
+    );
+    npc.dummy.x = npc.movement.pos.x;
+    npc.dummy.z = npc.movement.pos.z;
+    npc.dummy.baseY = Math.max(0, npc.ragdoll.getGroundBaseY());
+    npc.dummy.height = 0.48;
+    this.carriedNpc = null;
+  }
+
+  private stepBodyCarryPreUpdate(dt: number): void {
+    const pmv = this.playerActor.movement;
+    if (
+      (this.carriedNpc || this.carryPhase !== 'NONE') &&
+      (pmv.wasted || pmv.ragdollState.active || pmv.sittingBenchId !== null)
+    ) {
+      if (this.carriedNpc) {
+        this.releaseCarriedBody(false);
+      }
+      this.clearCarryState();
+      return;
+    }
+
+    if (this.carryPhase === 'NONE') {
+      pmv.carryingBody = false;
+      pmv.carryActionLock = false;
+      pmv.carryPhase = 'NONE';
+      pmv.carryActionProgress = 0;
+      return;
+    }
+
+    if (this.carryPhase === 'PICKUP') {
+      this.carryPhaseTimer = Math.max(0, this.carryPhaseTimer - dt);
+      const p = 1 - this.carryPhaseTimer / Math.max(0.01, this.carryPhaseDuration);
+      pmv.carryingBody = true;
+      pmv.carryActionLock = true;
+      pmv.carryPhase = 'PICKUP';
+      pmv.carryActionProgress = p;
+      if (!this.carryPickupImpactDone && p >= 0.78) {
+        this.carryPickupImpactDone = true;
+        this.cameraRig?.addImpactVelocity(-0.62);
+      }
+      if (this.carryPhaseTimer <= 0) {
+        this.carryPhase = 'CARRY';
+        pmv.carryActionLock = false;
+        pmv.carryPhase = 'CARRY';
+        pmv.carryActionProgress = 1;
+      }
+      return;
+    }
+
+    if (this.carryPhase === 'CARRY') {
+      pmv.carryingBody = true;
+      pmv.carryActionLock = false;
+      pmv.carryPhase = 'CARRY';
+      pmv.carryActionProgress = 1;
+      return;
+    }
+
+    if (this.carryPhase === 'DROP') {
+      this.carryPhaseTimer = Math.max(0, this.carryPhaseTimer - dt);
+      const p = 1 - this.carryPhaseTimer / Math.max(0.01, this.carryPhaseDuration);
+      pmv.carryPhase = 'DROP';
+      pmv.carryActionProgress = p;
+      pmv.carryActionLock = p < 0.78;
+      if (!this.carryDropReleased && p >= 0.62) {
+        this.carryDropReleased = true;
+        this.releaseCarriedBody(false);
+        pmv.carryingBody = false;
+      }
+      if (this.carryPhaseTimer <= 0) {
+        this.clearCarryState();
+      }
+      return;
+    }
+
+    if (this.carryPhase === 'THROW') {
+      this.carryPhaseTimer = Math.max(0, this.carryPhaseTimer - dt);
+      const p = 1 - this.carryPhaseTimer / Math.max(0.01, this.carryPhaseDuration);
+      pmv.carryPhase = 'THROW';
+      pmv.carryActionProgress = p;
+      pmv.carryActionLock = false;
+      if (!this.carryThrowReleased && p >= 0.44) {
+        this.carryThrowReleased = true;
+        this.releaseCarriedBody(true);
+        pmv.carryingBody = false;
+      }
+      if (this.carryPhaseTimer <= 0) {
+        this.clearCarryState();
+      }
+    }
+  }
+
+  private stepCarriedBodyTransform(dt: number): void {
+    const npc = this.carriedNpc;
+    if (!npc) return;
+
+    const pmv = this.playerActor.movement;
+    const carrierChest = this.playerActor.rig.joints.chest;
+    this.playerActor.rig.joints.root.updateMatrixWorld(true);
+    carrierChest.getWorldPosition(this.carryChestWorldPosTmp);
+    carrierChest.getWorldQuaternion(this.carryChestWorldQuatTmp);
+
+    this.carryDynamicOffsetTmp.copy(this.carryLocalOffset);
+    this.carryExtraEulerTmp.set(0, 0, 0);
+    const p = pmv.carryActionProgress;
+
+    if (this.carryPhase === 'DROP') {
+      const dropT = THREE.MathUtils.smoothstep(p, 0.0, 0.62);
+      this.carryDynamicOffsetTmp.x += 0.16 * dropT;
+      this.carryDynamicOffsetTmp.y -= 0.76 * dropT;
+      this.carryDynamicOffsetTmp.z += 0.64 * dropT;
+      this.carryExtraEulerTmp.set(-0.38 * dropT, 0, 0);
+    } else if (this.carryPhase === 'THROW') {
+      if (p < 0.22) {
+        const coilT = THREE.MathUtils.smoothstep(p, 0.0, 0.22);
+        this.carryDynamicOffsetTmp.z -= 0.08 * coilT;
+        this.carryDynamicOffsetTmp.y += 0.05 * coilT;
+        this.carryExtraEulerTmp.set(-0.14 * coilT, 0, 0);
+      } else {
+        const heaveT = THREE.MathUtils.smoothstep(p, 0.22, 0.44);
+        this.carryDynamicOffsetTmp.x += 0.12 * heaveT;
+        this.carryDynamicOffsetTmp.y += 0.16 * heaveT;
+        this.carryDynamicOffsetTmp.z += 0.48 * heaveT;
+        this.carryExtraEulerTmp.set(0.32 * heaveT, 0.18 * heaveT, 0);
+      }
+    } else if (pmv.activeLadder) {
+      // Tuck carried body slightly back and left while climbing so legs clear the rungs
+      this.carryDynamicOffsetTmp.x -= 0.04;
+      this.carryDynamicOffsetTmp.y += 0.04;
+      this.carryDynamicOffsetTmp.z -= 0.07;
+      this.carryExtraEulerTmp.set(-0.22, -0.06, -0.08);
+    }
+
+    this.carryShoulderPosTmp
+      .copy(this.carryDynamicOffsetTmp)
+      .applyQuaternion(this.carryChestWorldQuatTmp)
+      .add(this.carryChestWorldPosTmp);
+    this.carryShoulderQuatTmp.multiplyQuaternions(
+      this.carryChestWorldQuatTmp,
+      this.carryShoulderRelQuat
+    );
+    if (this.carryPhase === 'DROP' || this.carryPhase === 'THROW' || pmv.activeLadder) {
+      this.carryExtraQuatTmp.setFromEuler(this.carryExtraEulerTmp);
+      this.carryShoulderQuatTmp.multiply(this.carryExtraQuatTmp);
+    }
+
+    if (this.carryPhase === 'PICKUP') {
+      const liftT = THREE.MathUtils.smoothstep(p, 0.28, 0.94);
+      npc.rig.joints.root.position.lerpVectors(
+        this.carryPickupStartPos,
+        this.carryShoulderPosTmp,
+        liftT
+      );
+      // Add an outward waist-hoist arc during deadlift-to-shoulder transition
+      npc.rig.joints.root.position.y += Math.sin(liftT * Math.PI) * 0.14;
+      npc.rig.joints.root.quaternion.slerpQuaternions(
+        this.carryPickupStartQuat,
+        this.carryShoulderQuatTmp,
+        liftT
+      );
+    } else {
+      npc.rig.joints.root.position.copy(this.carryShoulderPosTmp);
+      npc.rig.joints.root.quaternion.copy(this.carryShoulderQuatTmp);
+    }
+
+    npc.movement.pos.copy(pmv.pos);
+    this.carryWalkPhase +=
+      dt * (pmv.activeLadder ? 1.2 + Math.abs(pmv.vel.y) * 5.4 : 1.8 + pmv.lastResolvedSpeed * 2.2);
+    npc.syncCarriedVisualsAndAnim(
+      dt,
+      this.carryWalkPhase,
+      this.camera.position,
+      this.carryPhase,
+      p,
+      pmv.vel.x,
+      pmv.vel.z,
+      pmv.lastYawRate,
+      pmv.state,
+      pmv.vel.y
+    );
   }
 
   private tryToggleTieCaptive(): boolean {

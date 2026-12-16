@@ -361,13 +361,15 @@ export class WorldQuerySolver {
     }
     for (const dummy of world.dummies) {
       if (dummy === excludeDummy) continue;
+      if (dummy.baseY < -100 || dummy.height <= 0) continue;
       const rag = dummy.getActiveRagdoll?.();
       if (rag && (rag.mode === 'LIMP' || rag.mode === 'GET_UP')) {
+        const ragStepAllowance = Math.min(stepAllowance, 0.14);
         const bodyTop = rag.sampleBodySupportHeight(
           x,
           z,
           PHYSICS_CONSTANTS.SUPPORT_RADIUS + 0.04,
-          currentY + stepAllowance + 0.06
+          currentY + ragStepAllowance
         );
         if (bodyTop > maxFloor) {
           maxFloor = bodyTop;

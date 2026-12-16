@@ -679,7 +679,23 @@ export class LocomotionController {
     const strikeCommitted = strikeActive && strikeProg < 0.78;
     const isKickingNow = strikeActive && isLegStrikeType(combat.punchType);
 
-    if (strikeCommitted) {
+    if (state.carryPhase === 'THROW') {
+      const p = THREE.MathUtils.clamp(state.carryActionProgress, 0, 1);
+      if (blockedAgainstWall || !state.grounded) {
+        state.moveBlendRatio = THREE.MathUtils.damp(state.moveBlendRatio, 0, 18, dt);
+        return 0;
+      }
+      if (p < 0.50) {
+        const heaveT = Math.sin((p / 0.50) * Math.PI * 0.5);
+        state.moveBlendRatio = THREE.MathUtils.lerp(0.65, 1.32, heaveT);
+        return THREE.MathUtils.lerp(1.25, 2.75, heaveT) * fatSpeedMult;
+      }
+      const followT = THREE.MathUtils.smoothstep(p, 0.50, 0.98);
+      state.moveBlendRatio = THREE.MathUtils.lerp(1.32, 0.0, followT);
+      return THREE.MathUtils.lerp(2.55, 0.0, followT) * fatSpeedMult;
+    }
+
+    if (strikeCommitted || state.carryActionLock) {
       state.moveBlendRatio = THREE.MathUtils.damp(state.moveBlendRatio, 0, 22, dt);
       if (state.moveBlendRatio < 0.02) state.moveBlendRatio = 0;
       return 0;
@@ -720,6 +736,8 @@ export class LocomotionController {
         targetBlendRatio = 0.65;
       } else if (state.crouching || state.exhaustedTimer > 0 || walkMod || movingBackward) {
         targetBlendRatio = 1.0;
+      } else if (state.carryingBody) {
+        targetBlendRatio = isSprintingActive ? 1.38 : 1.08;
       } else if (combat.attackModeActive || strikeActive) {
         targetBlendRatio = 1.38;
       } else if (isSprintingActive) {
@@ -795,6 +813,9 @@ export class LocomotionController {
       }
       if (state.hitStaggerTimer > 0) {
         targetSpeed *= 0.45;
+      }
+      if (state.carryingBody) {
+        targetSpeed *= isSprintingActive ? 0.88 : 0.82;
       }
     }
 
@@ -884,6 +905,13 @@ export class LocomotionController {
         state.currentRotation + angleDiff * Math.min(1, 14.0 * dt)
       );
       animRuntime.turnLean = THREE.MathUtils.damp(animRuntime.turnLean, 0, 16, dt);
+    } else if (state.carryPhase === 'THROW' && state.carryActionProgress < 0.58) {
+      state.aimingRotation = camYaw;
+      const angleDiff = shortestAngleDiff(state.currentRotation, camYaw);
+      state.currentRotation = normalizeAngle(
+        state.currentRotation + angleDiff * Math.min(1, 18.0 * dt)
+      );
+      animRuntime.turnLean = THREE.MathUtils.clamp(angleDiff * 0.35, -0.4, 0.4);
     } else if (hasMoveInput) {
       let desiredYaw = camYaw;
       if (

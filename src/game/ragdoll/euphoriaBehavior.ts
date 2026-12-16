@@ -497,6 +497,20 @@ export function applyForcesAndDamping(ctx: RagdollInternalContext, dt: number): 
         applyJointTorqueToward(ctx, SEG.PELVIS, SEG.R_THIGH, rHipX, 0, -0.14, 1.7 * fade, 0.52, dt, 3.6);
         applyJointTorqueToward(ctx, SEG.R_THIGH, SEG.R_SHIN, poseStyle === 2 ? 0.88 : 0.46, 0, 0, 1.7 * fade, 0.52, dt, 3.6);
       }
+    } else if (ctx.handsTied && ctx.anyGroundTouched && ctx.impactStunTimer <= 0 && ctx.limpTimer > 0.6) {
+      // Bound NPCs squirm and kick awkwardly on the ground while trying to find leverage to get up
+      applyTiedArmTuck(ctx, dt, 0.95);
+      const tSquirm = ctx.limpTimer * 3.4 + ctx.flailSeed;
+      const rollPush = Math.sin(tSquirm);
+      const kickOsc = Math.sin(tSquirm * 1.45);
+      const squirmEnv = THREE.MathUtils.clamp(Math.sin(tSquirm * 0.5) * 0.7 + 0.35, 0.1, 0.9);
+      applyJointTorqueToward(ctx, SEG.PELVIS, SEG.SPINE, 0.22 * squirmEnv, 0.18 * rollPush, 0.16 * rollPush, 2.1, 0.5, dt, 4.2);
+      applyJointTorqueToward(ctx, SEG.SPINE, SEG.CHEST, 0.24 * squirmEnv, 0.20 * rollPush, 0.14 * rollPush, 2.1, 0.5, dt, 4.2);
+      applyJointTorqueToward(ctx, SEG.CHEST, SEG.HEAD, -0.12, -0.22 * rollPush, 0, 1.6, 0.42, dt, 3.2);
+      applyJointTorqueToward(ctx, SEG.PELVIS, SEG.L_THIGH, -0.62 + kickOsc * 0.38, 0, 0.14, 2.2 * squirmEnv, 0.48, dt, 4.4);
+      applyJointTorqueToward(ctx, SEG.L_THIGH, SEG.L_SHIN, 1.05 - kickOsc * 0.44, 0, 0, 2.0 * squirmEnv, 0.46, dt, 4.0);
+      applyJointTorqueToward(ctx, SEG.PELVIS, SEG.R_THIGH, -0.58 - kickOsc * 0.38, 0, -0.14, 2.2 * squirmEnv, 0.48, dt, 4.4);
+      applyJointTorqueToward(ctx, SEG.R_THIGH, SEG.R_SHIN, 1.05 + kickOsc * 0.44, 0, 0, 2.0 * squirmEnv, 0.46, dt, 4.0);
     }
     return;
   }
@@ -643,7 +657,10 @@ export function applyForcesAndDamping(ctx: RagdollInternalContext, dt: number): 
       ? THREE.MathUtils.lerp(0.32, 0.85, 1 - Math.min(1, ctx.standStaggerTimer / 0.38))
       : 1.0;
   const pinScale = ctx.pinnedByPlayerTimer > 0 ? 0.36 : 1.0;
-  const drive = muscleDrive * staggerScale * pinScale;
+  const tiedDriveScale = ctx.handsTied
+    ? THREE.MathUtils.lerp(0.56, 0.86, THREE.MathUtils.smoothstep(p, 0.38, 0.92))
+    : 1.0;
+  const drive = muscleDrive * staggerScale * pinScale * tiedDriveScale;
 
   const coreK = THREE.MathUtils.lerp(82, 145, lateSettle) * drive;
   const legK = THREE.MathUtils.lerp(66, 128, lateSettle) * drive;
@@ -665,12 +682,16 @@ export function applyForcesAndDamping(ctx: RagdollInternalContext, dt: number): 
   orientBodyToQuat(ctx, ctx.bodies[SEG.R_SHIN], ctx.getUpTargetQuat[SEG.R_SHIN], legK * 0.92, limbD, dt);
   orientBodyToQuat(ctx, ctx.bodies[SEG.R_FOOT], ctx.getUpTargetQuat[SEG.R_FOOT], footK, limbD, dt);
 
-  orientBodyToQuat(ctx, ctx.bodies[SEG.L_UPPER_ARM], ctx.getUpTargetQuat[SEG.L_UPPER_ARM], armK, limbD * 0.85, dt);
-  orientBodyToQuat(ctx, ctx.bodies[SEG.L_FORE_ARM], ctx.getUpTargetQuat[SEG.L_FORE_ARM], armK * 0.9, limbD * 0.85, dt);
-  orientBodyToQuat(ctx, ctx.bodies[SEG.L_HAND], ctx.getUpTargetQuat[SEG.L_HAND], armK * 0.72, limbD * 0.75, dt);
-  orientBodyToQuat(ctx, ctx.bodies[SEG.R_UPPER_ARM], ctx.getUpTargetQuat[SEG.R_UPPER_ARM], armK, limbD * 0.85, dt);
-  orientBodyToQuat(ctx, ctx.bodies[SEG.R_FORE_ARM], ctx.getUpTargetQuat[SEG.R_FORE_ARM], armK * 0.9, limbD * 0.85, dt);
-  orientBodyToQuat(ctx, ctx.bodies[SEG.R_HAND], ctx.getUpTargetQuat[SEG.R_HAND], armK * 0.72, limbD * 0.75, dt);
+  if (ctx.handsTied) {
+    applyTiedArmTuck(ctx, dt, 1.15);
+  } else {
+    orientBodyToQuat(ctx, ctx.bodies[SEG.L_UPPER_ARM], ctx.getUpTargetQuat[SEG.L_UPPER_ARM], armK, limbD * 0.85, dt);
+    orientBodyToQuat(ctx, ctx.bodies[SEG.L_FORE_ARM], ctx.getUpTargetQuat[SEG.L_FORE_ARM], armK * 0.9, limbD * 0.85, dt);
+    orientBodyToQuat(ctx, ctx.bodies[SEG.L_HAND], ctx.getUpTargetQuat[SEG.L_HAND], armK * 0.72, limbD * 0.75, dt);
+    orientBodyToQuat(ctx, ctx.bodies[SEG.R_UPPER_ARM], ctx.getUpTargetQuat[SEG.R_UPPER_ARM], armK, limbD * 0.85, dt);
+    orientBodyToQuat(ctx, ctx.bodies[SEG.R_FORE_ARM], ctx.getUpTargetQuat[SEG.R_FORE_ARM], armK * 0.9, limbD * 0.85, dt);
+    orientBodyToQuat(ctx, ctx.bodies[SEG.R_HAND], ctx.getUpTargetQuat[SEG.R_HAND], armK * 0.72, limbD * 0.75, dt);
+  }
 
   // Physical floor-push lift & balance springs (yields to contacts, doors, walls, & low roofs)
   const pel = ctx.bodies[SEG.PELVIS];
@@ -683,14 +704,24 @@ export function applyForcesAndDamping(ctx: RagdollInternalContext, dt: number): 
     ctx.bodies[SEG.R_SHIN].touchedGround ||
     ctx.bodies[SEG.L_THIGH].touchedGround ||
     ctx.bodies[SEG.R_THIGH].touchedGround ||
-    ctx.bodies[SEG.L_HAND].touchedGround ||
-    ctx.bodies[SEG.R_HAND].touchedGround ||
-    ctx.bodies[SEG.L_FORE_ARM].touchedGround ||
-    ctx.bodies[SEG.R_FORE_ARM].touchedGround ||
+    (!ctx.handsTied && (
+      ctx.bodies[SEG.L_HAND].touchedGround ||
+      ctx.bodies[SEG.R_HAND].touchedGround ||
+      ctx.bodies[SEG.L_FORE_ARM].touchedGround ||
+      ctx.bodies[SEG.R_FORE_ARM].touchedGround
+    )) ||
     pel.touchedGround ||
     chest.touchedGround;
   const supportGain = anySupport ? 1.0 : 0.22;
-  const liftDrive = THREE.MathUtils.smoothstep(p, 0.08, 0.56) * staggerScale * pinScale * supportGain;
+  const tiedStruggleRhythm = ctx.handsTied
+    ? (0.64 + 0.36 * Math.sin(p * Math.PI * 5.0)) * THREE.MathUtils.lerp(0.62, 0.96, lateSettle)
+    : 1.0;
+  const liftDrive =
+    THREE.MathUtils.smoothstep(p, 0.08, 0.56) *
+    staggerScale *
+    pinScale *
+    supportGain *
+    tiedStruggleRhythm;
 
   if (liftDrive > 0.001) {
     const pelTgt = ctx.getUpTargetPos[SEG.PELVIS];
@@ -825,14 +856,14 @@ export function stepActiveStandPostPhysics(
     );
   }
   const spunOut =
-    ctx.standSpinAccum >= 0.88 ||
-    pelYawDot < 0.38 ||
-    (spinRate > 5.8 && ctx.standBalanceDeficit > 0.45);
+    ctx.standSpinAccum >= (ctx.handsTied ? 0.58 : 0.88) ||
+    pelYawDot < (ctx.handsTied ? 0.52 : 0.38) ||
+    (spinRate > (ctx.handsTied ? 4.4 : 5.8) && ctx.standBalanceDeficit > (ctx.handsTied ? 0.28 : 0.45));
   if (
-    chestUpY < 0.54 ||
-    pelClearance < 0.50 ||
+    chestUpY < (ctx.handsTied ? 0.72 : 0.54) ||
+    pelClearance < (ctx.handsTied ? 0.58 : 0.50) ||
     pelClearance > 1.45 ||
-    ctx._comVel.lengthSq() > 4.9 * 4.9 ||
+    ctx._comVel.lengthSq() > (ctx.handsTied ? 3.6 * 3.6 : 4.9 * 4.9) ||
     spunOut
   ) {
     ctx.mode = 'LIMP';
@@ -906,10 +937,15 @@ export function stepLimpPostPhysics(
       return true;
     }
 
-    const minLimpTime = ctx.pinnedByPlayerTimer > 0 ? 1.45 : 1.15;
+    const minLimpTime =
+      ctx.handsTied
+        ? Math.max(ctx.pinnedByPlayerTimer > 0 ? 2.6 : 2.35)
+        : ctx.pinnedByPlayerTimer > 0
+        ? 1.45
+        : 1.15;
     const settleReady =
-      ctx.limpSettleTimer > 0.42 ||
-      (ctx.limpTimer > 2.4 && maxSpdSq < 1.35) ||
+      ctx.limpSettleTimer > (ctx.handsTied ? 1.05 : 0.42) ||
+      (ctx.limpTimer > (ctx.handsTied ? 3.8 : 2.4) && maxSpdSq < 1.35) ||
       (ctx.pinnedByPlayerTimer > 0 && ctx.limpTimer > 1.45 && maxSpdSq < 1.8);
 
     const normalFloorGetUp =
@@ -924,13 +960,13 @@ export function stepLimpPostPhysics(
     const edgeHangGetUp =
       (anyTouchedNow || ctx.anyGroundTouched) &&
       ctx.impactStunTimer <= 0 &&
-      ctx.limpTimer > Math.max(minLimpTime, 1.95) &&
+      ctx.limpTimer > Math.max(minLimpTime, ctx.handsTied ? 3.2 : 1.95) &&
       nearVerticalRest &&
       maxSpdSq < 4.5;
 
-    // Guaranteed failsafe: stand up no matter what if not falling fast after 3.2s
+    // Guaranteed failsafe: stand up no matter what if not falling fast after 3.2s (5.4s if bound)
     const guaranteedStandFailsafe =
-      ctx.limpTimer > 3.2 &&
+      ctx.limpTimer > (ctx.handsTied ? 5.4 : 3.2) &&
       Math.abs(pel.vel.y) < 1.85 &&
       Math.abs(ctx._comVel.y) < 1.85;
 
